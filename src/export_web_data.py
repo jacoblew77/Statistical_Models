@@ -1,0 +1,54 @@
+import json
+from pathlib import Path
+import joblib
+import numpy as np
+import pandas as pd
+from train_model import add_features
+
+
+def export_for_pages(
+    stations: list[dict],
+    forecast_df: pd.DataFrame,
+    model_path: str = "models/gust_mos_lgbm.joblib",
+    metrics_path: str = "models/metrics.json",
+    out_dir: str = "docs/data",
+):
+    Path(out_dir).mkdir(parents=True, exist_ok=True)
+    model = joblib.load(model_path)
+    metrics = json.loads(Path(metrics_path).read_text())
+    meta = {s["id"]: s for s in stations}
+    feat_cols = metrics["features"]
+
+    featurized = add_features(forecast_df, meta).dropna(subset=["nwp_gust_10m"])
+    featurized["mos_gust_mph"] = np.clip(model.predict(featurized[feat_cols]), 0.0, None).round(1)
+
+    catalog = []
+    for st in stations:
+        sid = st["id"]
+        sub = featurized[featurized["station_id"] == sid].sort_values("hour_utc")
+        series = [
+            {
+                "time_utc": r["hour_utc"].isoformat(),
+                "raw_gust_mph": round(float(r["nwp_gust_10m"]), 1),
+                "mos_gust_mph": float(r["mos_gust_mph"]),
+                "speed_10m_mph": round(float(r["nwp_speed_10m"]), 1) if pd.notna(r.get("nwp_speed_10m")) else None,
+            }
+            for _, r in sub.iterrows()
+        ]
+        station_payload = {
+            **st,
+            "model_metrics": metrics,
+            "forecast": series,
+        }
+        (Path(out_dir) / f"{sid}.json").write_text(json.dumps(station_payload, indent=2))
+        catalog.append({
+            "id": sid,
+            "name": st["name"],
+            "network": st["network"],
+            "lat": st["lat"],
+            "lon": st["lon"],
+            "elevation_m": st["elevation_m"],
+            "max_mos_gust_mph": max((x["mos_gust_mph"] for x in series), default=None),
+        })
+
+    (Path(out_dir) / "stations.json").write_text(json.dumps(catalog, indent=2))
