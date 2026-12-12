@@ -327,7 +327,15 @@ def _compute_station_weights(df: pd.DataFrame) -> np.ndarray:
         net_factor = np.where(df["network_group"].to_numpy() == "CWOP", 0.85, 1.0)
     else:
         net_factor = 1.0
-    return ridge_boost * net_factor
+
+    # Gentle upper-tail boost on strong gusts to counter L1 median under-bias on >=25 mph gusts
+    if "target_gust_mph" in df.columns:
+        tgt = pd.to_numeric(df["target_gust_mph"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
+        gust_tail_boost = 1.0 + 0.50 * np.clip((tgt - 25.0) / 20.0, 0.0, 1.0)
+    else:
+        gust_tail_boost = 1.0
+
+    return ridge_boost * net_factor * gust_tail_boost
 
 
 def _predict_with_bundle(bundle: dict, df_part: pd.DataFrame, cols: list[str]) -> np.ndarray:
@@ -451,8 +459,16 @@ def _build_self_iteration_report(bundle: dict, test_df: pd.DataFrame, metrics: d
         hi = grp[grp["target_gust_mph"] >= 25.0]
         by_station_gust_ge_25[sid] = _error_metrics_for_slice(hi)
 
+    zero_target_high_nwp = test_df[(test_df["target_gust_mph"] == 0.0) & (test_df["nwp_gust_10m"] >= 25.0)]
+    zero_target_summary = {
+        "n_test_zero_target_nwp_ge_25": int(len(zero_target_high_nwp)),
+        "avg_nwp_gust_mph": round(float(zero_target_high_nwp["nwp_gust_10m"].mean()), 2) if not zero_target_high_nwp.empty else None,
+        "avg_pred_gust_mph": round(float(zero_target_high_nwp["pred_gust_mph"].mean()), 2) if not zero_target_high_nwp.empty else None,
+    }
+
     return {
         "summary_metrics": metrics,
+        "zero_target_high_nwp_check": zero_target_summary,
         "top_feature_importances": importances,
         "station_high_gust_ge_25": by_station_gust_ge_25,
         "worst_35_test_errors": worst_rows,
