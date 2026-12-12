@@ -6,7 +6,7 @@
     "lat": 35.32581,
     "lon": -111.68559,
     "elevation_m": 3522,
-    "max_mos_gust_mph": 44.9
+    "max_mos_gust_mph": 48.4
   },
   {
     "id": "KFLG",
@@ -15,6 +15,6 @@
     "lat": 35.1403,
     "lon": -111.6692,
     "elevation_m": 2137,
-    "max_mos_gust_mph": 41.6
+    "max_mos_gust_mph": 44.1
   }
 ]

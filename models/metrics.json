@@ -3,12 +3,28 @@
   "n_train": 4448,
   "n_test": 1113,
   "raw_nwp_mae_mph": 9.86,
-  "mos_mae_mph": 6.74,
+  "mos_mae_mph": 6.88,
   "raw_nwp_rmse_mph": 13.03,
-  "mos_rmse_mph": 9.25,
-  "cv_mos_mae_mph": 5.55,
+  "mos_rmse_mph": 9.51,
+  "cv_mos_mae_mph": 5.45,
   "cv_raw_mae_mph": 7.95,
   "cv_folds": 4,
+  "by_station": {
+    "ASBTP": {
+      "n_test": 580,
+      "raw_nwp_mae_mph": 12.31,
+      "mos_mae_mph": 9.85,
+      "raw_nwp_rmse_mph": 16.21,
+      "mos_rmse_mph": 12.28
+    },
+    "KFLG": {
+      "n_test": 533,
+      "raw_nwp_mae_mph": 7.19,
+      "mos_mae_mph": 3.65,
+      "raw_nwp_rmse_mph": 8.27,
+      "mos_rmse_mph": 4.97
+    }
+  },
   "features": [
     "nwp_speed_10m",
     "nwp_gust_10m",
@@ -17,8 +33,14 @@
     "nwp_gust_ramp_1h",
     "dir_sin",
     "dir_cos",
+    "ne_flow_component",
+    "ne_gust_exposure",
     "nwp_temp_2m",
+    "temp_tendency_1h",
+    "elev_temp_stability_proxy",
     "nwp_mslp",
+    "mslp_tendency_1h",
+    "mslp_tendency_3h",
     "elev_m",
     "lat",
     "lon",
