@@ -1,6 +1,6 @@
 {
   "summary_metrics": {
-    "model_key": "hrrr",
+    "model_key": "gfs",
     "enable_exp_features": true,
     "drop_zero_gust_on_high_nwp": true,
     "n_total": 43107,
@@ -168,7 +168,7 @@
         "pi80_avg_width_mph": 21.93
       }
     },
-    "diagnostic_report_path": "models/eval_report_hrrr.json",
+    "diagnostic_report_path": "models/eval_report_gfs.json",
     "features": [
       "nwp_speed_10m",
       "nwp_gust_10m",

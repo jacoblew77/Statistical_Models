@@ -24,7 +24,7 @@
     "lat": 36.9261,
     "lon": -111.4483,
     "elevation_m": 1314,
-    "max_mos_gust_mph": 17.9
+    "max_mos_gust_mph": 17.5
   },
   {
     "id": "KINW",
@@ -42,6 +42,6 @@
     "lat": 34.5186,
     "lon": -109.3783,
     "elevation_m": 1748,
-    "max_mos_gust_mph": 18.4
+    "max_mos_gust_mph": 18.2
   }
 ]
