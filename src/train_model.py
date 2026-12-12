@@ -75,9 +75,9 @@ def add_features(
     enable_exp_features: bool = True,
 ) -> pd.DataFrame:
     out = df.sort_values(["station_id", "hour_utc"]).copy()
-    out["elev_m"] = out["station_id"].map(lambda s: float(stations_meta[s]["elevation_m"]))
-    out["lat"] = out["station_id"].map(lambda s: float(stations_meta[s]["lat"]))
-    out["lon"] = out["station_id"].map(lambda s: float(stations_meta[s]["lon"]))
+    out["elev_m"] = out["station_id"].map(lambda s: float(stations_meta.get(s, {}).get("elevation_m", 1500.0)))
+    out["lat"] = out["station_id"].map(lambda s: float(stations_meta.get(s, {}).get("lat", 35.19)))
+    out["lon"] = out["station_id"].map(lambda s: float(stations_meta.get(s, {}).get("lon", -111.65)))
 
     if "forecast_lead_hours" in out.columns:
         lead_h = pd.to_numeric(out["forecast_lead_hours"], errors="coerce").fillna(24.0).clip(1.0, 120.0)
@@ -92,9 +92,9 @@ def add_features(
     if "network" in out.columns:
         raw_net_series = out["network"].fillna("")
     else:
-        raw_net_series = out["station_id"].map(lambda s: stations_meta[s].get("network", "OTHER"))
+        raw_net_series = out["station_id"].map(lambda s: stations_meta.get(s, {}).get("network", "OTHER"))
 
-    meta_net_series = out["station_id"].map(lambda s: stations_meta[s].get("network", ""))
+    meta_net_series = out["station_id"].map(lambda s: stations_meta.get(s, {}).get("network", ""))
     effective_net = np.where(
         raw_net_series.astype(str).str.strip().str.upper().isin({"", "OTHER", "SYNOPTIC", "NAN"}),
         meta_net_series.astype(str),
@@ -207,7 +207,6 @@ def add_features(
     out["nwp_gust_next_1h"] = grp.shift(-1).fillna(nwp_gust)
     out["nwp_gust_ramp_1h"] = nwp_gust - out["nwp_gust_prev_1h"]
 
-    # Strictly lagged prior observation error (t-3..t-1) when target_gust_mph is present; 0.0 at live inference
     if "target_gust_mph" in out.columns:
         raw_err = pd.to_numeric(out["target_gust_mph"], errors="coerce") - nwp_gust
         prior_3h_err = (
@@ -406,7 +405,6 @@ def _predict_interval_with_bundle(
     q10 = np.minimum(raw_q10, median_preds)
     q90 = np.maximum(raw_q90, median_preds)
 
-    # Calibrate strong-gust & lead-horizon spread without over-widening calm intervals
     if "forecast_lead_hours" in df_part.columns:
         lead_h = pd.to_numeric(df_part["forecast_lead_hours"], errors="coerce").fillna(24.0).to_numpy(dtype=float)
     else:
@@ -485,7 +483,7 @@ def _build_self_iteration_report(bundle: dict, test_df: pd.DataFrame, metrics: d
     work["hour_utc_str"] = pd.to_datetime(work["hour_utc"]).dt.strftime("%Y-%m-%d %H:%M UTC")
     worst_rows = (
         work.sort_values("abs_error_mph", ascending=False)
-        .head(35)[
+        .head(25)[
             ["station_id", "hour_utc_str", "forecast_day", "target_gust_mph", "nwp_gust_10m", "pred_gust_mph", "pred_q10_mph", "pred_q90_mph", "signed_error_mph", "abs_error_mph"]
         ]
         .to_dict(orient="records")
@@ -508,13 +506,38 @@ def _build_self_iteration_report(bundle: dict, test_df: pd.DataFrame, metrics: d
         "zero_target_high_nwp_check": zero_target_summary,
         "top_feature_importances": importances,
         "station_high_gust_ge_25": by_station_gust_ge_25,
-        "worst_35_test_errors": worst_rows,
+        "worst_25_test_errors": worst_rows,
     }
+
+
+def _write_combined_report(model_dir: str, model_key: str, model_report: dict) -> str:
+    combined_path = Path(model_dir) / "eval_report_combined.json"
+    if combined_path.exists():
+        try:
+            existing = json.loads(combined_path.read_text(encoding="utf-8"))
+            if not isinstance(existing, dict):
+                existing = {}
+        except Exception:
+            existing = {}
+    else:
+        existing = {}
+
+    models_map = existing.get("models")
+    if not isinstance(models_map, dict):
+        models_map = {}
+    models_map[model_key.lower()] = model_report
+
+    combined = {
+        "latest_model_key": model_key.lower(),
+        "models": models_map,
+    }
+    combined_path.write_text(json.dumps(combined, indent=2), encoding="utf-8")
+    return str(combined_path)
 
 
 def _print_pasteable_summary(metrics: dict) -> None:
     model_tag = metrics.get("model_key", "gfs").upper()
-    mode_tag = "CORE_58" if metrics.get("enable_exp_features") else "BASE_50"
+    mode_tag = "CORE_59" if metrics.get("enable_exp_features") else "BASE_51"
     lines = [
         f"=== GUST MOS EVALUATION SUMMARY ({model_tag} | {mode_tag}) ===",
         f"Rows: total={metrics['n_total']} train={metrics['n_train']} test={metrics['n_test']} features={len(metrics['features'])}",
@@ -606,8 +629,8 @@ def _fit_bundle_on_split(
                 station_strategy[sid] = "weighted"
         else:
             station_strategy[sid] = "weighted"
-        _log(f"{prefix_lbl}  Station {_progress_bar(s_idx, len(stations))} {sid}: {station_strategy[sid]}")
 
+    _log(f"{prefix_lbl}  Completed per-station routing for {len(stations)} stations.")
     return {
         "cols": cols,
         "pooled_model": pooled_model,
@@ -726,7 +749,7 @@ def train_and_evaluate(
         ),
     }
 
-    diag_path = Path(model_dir) / f"eval_report_{prefix}.json"
+    combined_diag_path = str(Path(model_dir) / "eval_report_combined.json")
     metrics = {
         "model_key": model_key,
         "enable_exp_features": enable_exp_features,
@@ -751,19 +774,18 @@ def train_and_evaluate(
         "by_station": by_station,
         "by_forecast_day": by_forecast_day,
         "error_slices": error_slices,
-        "diagnostic_report_path": str(diag_path),
+        "diagnostic_report_path": combined_diag_path,
         "features": cols,
     }
 
     joblib.dump(bundle, Path(model_dir) / f"gust_mos_{prefix}.joblib")
     (Path(model_dir) / f"metrics_{prefix}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     diag_payload = _build_self_iteration_report(bundle, test_df, metrics, cols)
-    diag_path.write_text(json.dumps(diag_payload, indent=2), encoding="utf-8")
+    _write_combined_report(model_dir, model_key, diag_payload)
 
     if save_canonical:
         joblib.dump(bundle, Path(model_dir) / "gust_mos_lgbm.joblib")
         (Path(model_dir) / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-        (Path(model_dir) / "eval_report_latest.json").write_text(json.dumps(diag_payload, indent=2), encoding="utf-8")
 
     _print_pasteable_summary(metrics)
     return bundle, metrics
