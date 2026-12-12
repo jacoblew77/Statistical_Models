@@ -107,16 +107,25 @@ def add_features(
     out["sensor_mast_factor_prior"] = out["network_group"].map(NETWORK_MAST_PRIOR).fillna(1.0).astype(float)
     out["sensor_gust_bias_prior"] = out["network_group"].map(NETWORK_GUST_BIAS_PRIOR).fillna(0.0).astype(float)
 
-    nwp_gust = out["nwp_gust_10m"].fillna(0.0)
-    spd10 = out["nwp_speed_10m"].fillna(0.0)
+    nwp_gust = pd.to_numeric(out["nwp_gust_10m"], errors="coerce").fillna(0.0)
+    spd10 = pd.to_numeric(out["nwp_speed_10m"], errors="coerce").fillna(0.0)
     out["sensor_scaled_gust_prior"] = nwp_gust * out["sensor_mast_factor_prior"] + out["sensor_gust_bias_prior"]
     out["network_x_nwp_gust"] = out["network_group_code"].astype(float) * nwp_gust
     out["lead_x_nwp_gust"] = out["forecast_lead_hours"] * nwp_gust
 
     if "obs_sample_count" in out.columns:
         out["obs_sample_count"] = pd.to_numeric(out["obs_sample_count"], errors="coerce").fillna(1.0)
+    else:
+        out["obs_sample_count"] = 1.0
     if "obs_has_gust_flag" in out.columns:
         out["obs_has_gust_flag"] = pd.to_numeric(out["obs_has_gust_flag"], errors="coerce").fillna(1.0)
+    else:
+        out["obs_has_gust_flag"] = 1.0
+
+    if "obs_zero_gust_high_nwp_flag" in out.columns:
+        out["obs_zero_gust_high_nwp_flag"] = pd.to_numeric(out["obs_zero_gust_high_nwp_flag"], errors="coerce").fillna(0.0)
+    else:
+        out["obs_zero_gust_high_nwp_flag"] = 0.0
 
     station_ids_sorted = sorted(stations_meta.keys())
     sid_to_code = {sid: idx for idx, sid in enumerate(station_ids_sorted)}
@@ -125,7 +134,7 @@ def add_features(
     out["is_high_ridge"] = (out["elev_m"] >= 2800.0).astype(float)
     out["elev_diff_from_flg_m"] = out["elev_m"] - 2137.0
 
-    dir_deg = out["nwp_dir_10m"].fillna(0.0).to_numpy(dtype=float)
+    dir_deg = pd.to_numeric(out["nwp_dir_10m"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
     rad = np.deg2rad(dir_deg)
     out["dir_sin"] = np.sin(rad)
     out["dir_cos"] = np.cos(rad)
@@ -142,7 +151,7 @@ def add_features(
     out["canyon_channel_cos"] = np.cos(canyon_rad)
     out["canyon_channel_gust"] = out["canyon_channel_cos"] * nwp_gust * (1.0 - out["is_high_ridge"])
 
-    t2m = out["nwp_temp_2m"].fillna(0.0)
+    t2m = pd.to_numeric(out["nwp_temp_2m"], errors="coerce").fillna(0.0)
     out["hour_of_day"] = out["hour_utc"].dt.hour
     out["month"] = out["hour_utc"].dt.month
 
@@ -167,12 +176,12 @@ def add_features(
 
     base_inv_m = 250.0 + 35.0 * spd10 + 45.0 * np.maximum(0.0, out["temp_tendency_3h"])
     if "nwp_speed_80m" in out.columns:
-        spd80 = out["nwp_speed_80m"].fillna(spd10)
+        spd80 = pd.to_numeric(out["nwp_speed_80m"], errors="coerce").fillna(spd10)
         out["wind_shear_80_10"] = spd80 - spd10
         base_inv_m = base_inv_m + 4.0 * np.maximum(0.0, out["wind_shear_80_10"])
     if "temp_700mb_f" in out.columns and "nwp_temp_2m" in out.columns:
         dz_km = np.maximum(0.25, (3000.0 - out["elev_m"]) / 1000.0)
-        lapse_c_per_km = ((t2m - out["temp_700mb_f"].fillna(t2m)) * 5.0 / 9.0) / dz_km
+        lapse_c_per_km = ((t2m - pd.to_numeric(out["temp_700mb_f"], errors="coerce").fillna(t2m)) * 5.0 / 9.0) / dz_km
         out["lapse_rate_c_km"] = lapse_c_per_km
         base_inv_m = base_inv_m + np.clip((lapse_c_per_km - 5.5) * 180.0, -600.0, 900.0)
 
@@ -186,17 +195,32 @@ def add_features(
     out["elev_temp_stability_proxy"] = t2m * (out["elev_m"] / 1000.0)
 
     if "nwp_mslp" in out.columns:
-        mslp = out["nwp_mslp"].fillna(0.0)
+        mslp = pd.to_numeric(out["nwp_mslp"], errors="coerce").fillna(0.0)
         out["mslp_tendency_1h"] = mslp - out.groupby("station_id")["nwp_mslp"].shift(1).fillna(mslp)
         out["mslp_tendency_3h"] = mslp - out.groupby("station_id")["nwp_mslp"].shift(3).fillna(mslp)
 
     if "nwp_gust_10m" in out.columns and "nwp_speed_10m" in out.columns:
-        out["gust_factor_nwp"] = out["nwp_gust_10m"] / (out["nwp_speed_10m"] + 1.0)
+        out["gust_factor_nwp"] = nwp_gust / (spd10 + 1.0)
 
     grp = out.groupby("station_id")["nwp_gust_10m"]
-    out["nwp_gust_prev_1h"] = grp.shift(1).fillna(out["nwp_gust_10m"])
-    out["nwp_gust_next_1h"] = grp.shift(-1).fillna(out["nwp_gust_10m"])
-    out["nwp_gust_ramp_1h"] = out["nwp_gust_10m"] - out["nwp_gust_prev_1h"]
+    out["nwp_gust_prev_1h"] = grp.shift(1).fillna(nwp_gust)
+    out["nwp_gust_next_1h"] = grp.shift(-1).fillna(nwp_gust)
+    out["nwp_gust_ramp_1h"] = nwp_gust - out["nwp_gust_prev_1h"]
+
+    # Strictly lagged prior observation error (t-3..t-1) when target_gust_mph is present; 0.0 at live inference
+    if "target_gust_mph" in out.columns:
+        raw_err = pd.to_numeric(out["target_gust_mph"], errors="coerce") - nwp_gust
+        prior_3h_err = (
+            raw_err.groupby(out["station_id"])
+            .transform(lambda s: s.shift(1).rolling(3, min_periods=1).mean())
+            .fillna(0.0)
+            .clip(-12.0, 12.0)
+        )
+    else:
+        prior_3h_err = pd.Series(0.0, index=out.index, dtype=float)
+
+    decay_12h = np.exp(-out["forecast_lead_hours"] / 12.0)
+    out["decayed_obs_residual_mph"] = prior_3h_err * decay_12h
 
     if enable_exp_features:
         out["exp_gust_excess_mph"] = nwp_gust - spd10
@@ -207,7 +231,7 @@ def add_features(
         out["exp_dir_shift_x_gust"] = out["exp_dir_shift_1h_abs"] * nwp_gust
 
         if "nwp_speed_80m" in out.columns:
-            spd80 = out["nwp_speed_80m"].fillna(spd10)
+            spd80 = pd.to_numeric(out["nwp_speed_80m"], errors="coerce").fillna(spd10)
             out["exp_ratio_80_10"] = spd80 / np.maximum(spd10, 0.5)
             out["exp_ne_lee_shear_80_10"] = out["ne_lee_mask"] * (spd80 - spd10)
             out["exp_ridge_lee_jet_proxy"] = (
@@ -236,6 +260,7 @@ BASE_FEATURE_COLS = [
     "nwp_gust_prev_1h",
     "nwp_gust_next_1h",
     "nwp_gust_ramp_1h",
+    "decayed_obs_residual_mph",
     "forecast_lead_hours",
     "forecast_day",
     "lead_x_nwp_gust",
@@ -284,6 +309,7 @@ OPTIONAL_FEATURE_COLS = [
     "lapse_rate_c_km",
     "obs_sample_count",
     "obs_has_gust_flag",
+    "obs_zero_gust_high_nwp_flag",
 ]
 
 EXP_FEATURE_COLS = [
@@ -328,7 +354,6 @@ def _compute_station_weights(df: pd.DataFrame) -> np.ndarray:
     else:
         net_factor = 1.0
 
-    # Upper-tail gust boost starting at 28 mph to help counter L1 under-bias on >=35 mph gusts
     if "target_gust_mph" in df.columns:
         tgt = pd.to_numeric(df["target_gust_mph"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
         gust_tail_boost = 1.0 + 0.65 * np.clip((tgt - 28.0) / 17.0, 0.0, 1.0)
@@ -380,7 +405,19 @@ def _predict_interval_with_bundle(
     raw_q90 = np.clip(q90_model.predict(df_part[cols]), 0.0, None)
     q10 = np.minimum(raw_q10, median_preds)
     q90 = np.maximum(raw_q90, median_preds)
-    return q10, q90
+
+    # Calibrate strong-gust & lead-horizon spread without over-widening calm intervals
+    if "forecast_lead_hours" in df_part.columns:
+        lead_h = pd.to_numeric(df_part["forecast_lead_hours"], errors="coerce").fillna(24.0).to_numpy(dtype=float)
+    else:
+        lead_h = np.full(len(df_part), 24.0, dtype=float)
+    gust_scale = 1.0 + 0.12 * np.clip((median_preds - 25.0) / 15.0, 0.0, 1.0)
+    lead_scale = 1.0 + 0.05 * np.clip(lead_h / 120.0, 0.0, 1.0)
+    scale = gust_scale * lead_scale
+
+    cal_q10 = np.clip(median_preds - (median_preds - q10) * scale, 0.0, None)
+    cal_q90 = np.clip(median_preds + (q90 - median_preds) * scale, median_preds, None)
+    return cal_q10, cal_q90
 
 
 def _error_metrics_for_slice(sub_df: pd.DataFrame) -> dict:
@@ -477,7 +514,7 @@ def _build_self_iteration_report(bundle: dict, test_df: pd.DataFrame, metrics: d
 
 def _print_pasteable_summary(metrics: dict) -> None:
     model_tag = metrics.get("model_key", "gfs").upper()
-    mode_tag = "CORE_57" if metrics.get("enable_exp_features") else "BASE_49"
+    mode_tag = "CORE_58" if metrics.get("enable_exp_features") else "BASE_50"
     lines = [
         f"=== GUST MOS EVALUATION SUMMARY ({model_tag} | {mode_tag}) ===",
         f"Rows: total={metrics['n_total']} train={metrics['n_train']} test={metrics['n_test']} features={len(metrics['features'])}",
@@ -600,18 +637,21 @@ def train_and_evaluate(
         f"[{model_key.upper()}] Preparing features "
         f"(enable_exp_features={enable_exp_features}, drop_zero_gust_on_high_nwp={drop_zero_gust_on_high_nwp})..."
     )
+    work_df = merged_df.dropna(subset=["target_gust_mph", "nwp_gust_10m"]).copy()
+    work_df = work_df[(work_df["target_gust_mph"] >= 0.0) & (work_df["target_gust_mph"] <= 160.0)].copy()
+
+    zero_high_mask = (work_df["target_gust_mph"] == 0.0) & (work_df["nwp_gust_10m"] >= 25.0)
+    zero_high_count = int(zero_high_mask.sum())
+    work_df["obs_zero_gust_high_nwp_flag"] = zero_high_mask.astype(float)
+
     df = (
-        add_features(merged_df, meta, enable_exp_features=enable_exp_features)
-        .dropna(subset=["target_gust_mph", "nwp_gust_10m"])
+        add_features(work_df, meta, enable_exp_features=enable_exp_features)
         .sort_values("hour_utc")
         .reset_index(drop=True)
     )
-    df = df[(df["target_gust_mph"] >= 0.0) & (df["target_gust_mph"] <= 160.0)].reset_index(drop=True)
 
-    zero_high_mask = (df["target_gust_mph"] == 0.0) & (df["nwp_gust_10m"] >= 25.0)
-    zero_high_count = int(zero_high_mask.sum())
     if drop_zero_gust_on_high_nwp and zero_high_count > 0:
-        df = df[~zero_high_mask].reset_index(drop=True)
+        df = df[df["obs_zero_gust_high_nwp_flag"] < 0.5].reset_index(drop=True)
         _log(f"[{model_key.upper()}] Filtered {zero_high_count} zero-target high-NWP rows; {len(df)} rows remaining.")
     else:
         _log(f"[{model_key.upper()}] Found {zero_high_count} zero-target high-NWP rows (kept={not drop_zero_gust_on_high_nwp}).")
