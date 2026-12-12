@@ -64,6 +64,17 @@ def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
     out["lat"] = out["station_id"].map(lambda s: float(stations_meta[s]["lat"]))
     out["lon"] = out["station_id"].map(lambda s: float(stations_meta[s]["lon"]))
 
+    # Lead-time conditioning (1..120h / Day 1..5)
+    if "forecast_lead_hours" in out.columns:
+        lead_h = pd.to_numeric(out["forecast_lead_hours"], errors="coerce").fillna(24.0).clip(1.0, 120.0)
+    else:
+        lead_h = pd.Series(24.0, index=out.index, dtype=float)
+    out["forecast_lead_hours"] = lead_h
+    if "forecast_day" in out.columns:
+        out["forecast_day"] = pd.to_numeric(out["forecast_day"], errors="coerce").fillna(1.0).clip(1.0, 5.0).astype(int)
+    else:
+        out["forecast_day"] = np.clip(np.ceil(out["forecast_lead_hours"] / 24.0), 1.0, 5.0).astype(int)
+
     if "network" in out.columns:
         raw_net_series = out["network"].fillna("")
     else:
@@ -85,6 +96,7 @@ def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
     nwp_gust = out["nwp_gust_10m"].fillna(0.0)
     out["sensor_scaled_gust_prior"] = nwp_gust * out["sensor_mast_factor_prior"] + out["sensor_gust_bias_prior"]
     out["network_x_nwp_gust"] = out["network_group_code"].astype(float) * nwp_gust
+    out["lead_x_nwp_gust"] = out["forecast_lead_hours"] * nwp_gust
 
     if "obs_sample_count" in out.columns:
         out["obs_sample_count"] = pd.to_numeric(out["obs_sample_count"], errors="coerce").fillna(1.0)
@@ -181,6 +193,9 @@ BASE_FEATURE_COLS = [
     "nwp_gust_prev_1h",
     "nwp_gust_next_1h",
     "nwp_gust_ramp_1h",
+    "forecast_lead_hours",
+    "forecast_day",
+    "lead_x_nwp_gust",
     "dir_sin",
     "dir_cos",
     "ne_flow_alignment",
@@ -301,21 +316,17 @@ def _predict_interval_with_bundle(
 
     raw_q10 = np.clip(q10_model.predict(df_part[cols]), 0.0, None)
     raw_q90 = np.clip(q90_model.predict(df_part[cols]), 0.0, None)
-
-    # Enforce monotonic ordering q10 <= median <= q90
     q10 = np.minimum(raw_q10, median_preds)
     q90 = np.maximum(raw_q90, median_preds)
     return q10, q90
 
 
-def _station_error_summary(sub_df: pd.DataFrame) -> dict:
+def _error_metrics_for_slice(sub_df: pd.DataFrame) -> dict:
     if sub_df.empty:
         return {
-            "n_test": 0,
+            "n": 0,
             "raw_nwp_mae_mph": None,
             "mos_mae_mph": None,
-            "weighted_mae_mph": None,
-            "raw_nwp_rmse_mph": None,
             "mos_rmse_mph": None,
             "pi80_coverage": None,
             "pi80_avg_width_mph": None,
@@ -323,25 +334,37 @@ def _station_error_summary(sub_df: pd.DataFrame) -> dict:
     actual = sub_df["target_gust_mph"].to_numpy()
     raw = sub_df["nwp_gust_10m"].to_numpy()
     pred = sub_df["pred_gust_mph"].to_numpy()
-    w_pred = sub_df["weighted_pred_mph"].to_numpy()
     q10 = sub_df["pred_q10_mph"].to_numpy()
     q90 = sub_df["pred_q90_mph"].to_numpy()
     in_band = (actual >= q10) & (actual <= q90)
 
     return {
-        "n_test": int(len(sub_df)),
+        "n": int(len(sub_df)),
         "raw_nwp_mae_mph": round(float(mean_absolute_error(actual, raw)), 2),
         "mos_mae_mph": round(float(mean_absolute_error(actual, pred)), 2),
-        "weighted_mae_mph": round(float(mean_absolute_error(actual, w_pred)), 2),
-        "raw_nwp_rmse_mph": round(float(root_mean_squared_error(actual, raw)), 2),
         "mos_rmse_mph": round(float(root_mean_squared_error(actual, pred)), 2),
         "pi80_coverage": round(float(np.mean(in_band)), 3),
         "pi80_avg_width_mph": round(float(np.mean(q90 - q10)), 2),
     }
 
 
+def _station_error_summary(sub_df: pd.DataFrame) -> dict:
+    base = _error_metrics_for_slice(sub_df)
+    w_pred = sub_df["weighted_pred_mph"].to_numpy() if not sub_df.empty else np.array([])
+    return {
+        "n_test": base["n"],
+        "raw_nwp_mae_mph": base["raw_nwp_mae_mph"],
+        "mos_mae_mph": base["mos_mae_mph"],
+        "weighted_mae_mph": round(float(mean_absolute_error(sub_df["target_gust_mph"].to_numpy(), w_pred)), 2) if len(w_pred) else None,
+        "raw_nwp_rmse_mph": round(float(root_mean_squared_error(sub_df["target_gust_mph"].to_numpy(), sub_df["nwp_gust_10m"].to_numpy())), 2) if len(w_pred) else None,
+        "mos_rmse_mph": base["mos_rmse_mph"],
+        "pi80_coverage": base["pi80_coverage"],
+        "pi80_avg_width_mph": base["pi80_avg_width_mph"],
+    }
+
+
 def _print_pasteable_summary(metrics: dict) -> None:
-    model_tag = metrics.get("model_key", "hrrr").upper()
+    model_tag = metrics.get("model_key", "gfs").upper()
     lines = [
         f"=== GUST MOS EVALUATION SUMMARY ({model_tag}) ===",
         f"Rows: total={metrics['n_total']} train={metrics['n_train']} test={metrics['n_test']} features={len(metrics['features'])}",
@@ -353,6 +376,11 @@ def _print_pasteable_summary(metrics: dict) -> None:
         lines.append(
             f"Rolling CV  : MOS={metrics['cv_mos_mae_mph']} mph (Weighted={metrics['cv_weighted_mae_mph']} mph, Pooled={metrics['cv_pooled_mae_mph']} mph) vs Raw={metrics['cv_raw_mae_mph']} mph ({metrics['cv_folds']} folds)"
         )
+    for d_key, dm in (metrics.get("by_forecast_day") or {}).items():
+        if dm.get("mos_mae_mph") is not None:
+            lines.append(
+                f"Lead {d_key:6s} : n={dm['n']:4d} | MOS MAE={dm['mos_mae_mph']} mph vs Raw MAE={dm['raw_nwp_mae_mph']} mph | PI80={dm['pi80_coverage']}"
+            )
     for sid, sm in (metrics.get("by_station") or {}).items():
         strat = metrics.get("station_strategy", {}).get(sid, "weighted")
         lines.append(
@@ -427,11 +455,14 @@ def train_and_evaluate(
     merged_df: pd.DataFrame,
     stations: list[dict],
     model_dir: str = "models",
-    model_key: str = "hrrr",
+    model_key: str = "gfs",
+    artifact_prefix: str | None = None,
 ):
     Path(model_dir).mkdir(parents=True, exist_ok=True)
     meta = {s["id"]: s for s in stations}
+    prefix = (artifact_prefix or model_key).strip().lower()
 
+    print(f"[{model_key.upper()}] Preparing features and filtering observations...")
     df = (
         add_features(merged_df, meta)
         .dropna(subset=["target_gust_mph", "nwp_gust_10m"])
@@ -448,7 +479,8 @@ def train_and_evaluate(
     if len(df) >= 120:
         n_splits = min(4, max(2, len(df) // 60))
         tscv = TimeSeriesSplit(n_splits=n_splits)
-        for tr_idx, va_idx in tscv.split(df):
+        for fold_idx, (tr_idx, va_idx) in enumerate(tscv.split(df), start=1):
+            print(f"[{model_key.upper()}] Rolling CV fold {fold_idx}/{n_splits}...")
             tr_part = df.iloc[tr_idx]
             va_part = df.iloc[va_idx]
             fold_bundle = _fit_bundle_on_split(tr_part, cols, stations)
@@ -463,6 +495,7 @@ def train_and_evaluate(
             cv_pooled_maes.append(float(mean_absolute_error(va_actual, va_p)))
             cv_raw_maes.append(float(mean_absolute_error(va_actual, va_raw)))
 
+    print(f"[{model_key.upper()}] Fitting full chronological train split + quantile bounds...")
     split_idx = int(len(df) * 0.8)
     train_df, test_df = df.iloc[:split_idx].copy(), df.iloc[split_idx:].copy()
 
@@ -487,6 +520,10 @@ def train_and_evaluate(
         st["id"]: _station_error_summary(test_df[test_df["station_id"] == st["id"]])
         for st in stations
     }
+    by_forecast_day = {
+        f"day_{d}": _error_metrics_for_slice(test_df[test_df["forecast_day"] == d])
+        for d in range(1, 6)
+    }
 
     metrics = {
         "model_key": model_key,
@@ -508,10 +545,18 @@ def train_and_evaluate(
         "cv_folds": len(cv_maes),
         "station_strategy": bundle["station_strategy"],
         "by_station": by_station,
+        "by_forecast_day": by_forecast_day,
         "features": cols,
     }
 
+    model_path = Path(model_dir) / f"gust_mos_{prefix}.joblib"
+    metrics_path = Path(model_dir) / f"metrics_{prefix}.json"
+    joblib.dump(bundle, model_path)
+    metrics_path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+
+    # Keep canonical model/metrics aliases in sync for default readers
     joblib.dump(bundle, Path(model_dir) / "gust_mos_lgbm.joblib")
     (Path(model_dir) / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+
     _print_pasteable_summary(metrics)
     return bundle, metrics
