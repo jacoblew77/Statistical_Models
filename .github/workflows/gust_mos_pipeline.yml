@@ -47,8 +47,10 @@ jobs:
             data/obs_hourly.parquet
             data/nwp_gfs_hist.parquet
             data/nwp_hrrr_hist.parquet
-          key: gust-mos-cache-v1-${{ inputs.model_key || 'gfs' }}-${{ runner.os }}
+          key: gust-mos-cache-v2-${{ inputs.model_key || 'gfs' }}-${{ runner.os }}
           restore-keys: |
+            gust-mos-cache-v2-gfs-${{ runner.os }}
+            gust-mos-cache-v2-hrrr-${{ runner.os }}
             gust-mos-cache-v1-gfs-${{ runner.os }}
             gust-mos-cache-v1-hrrr-${{ runner.os }}
             gust-mos-cache-v1-
@@ -82,11 +84,24 @@ jobs:
           obs_parquet = Path("data/obs_hourly.parquet")
           hist_cache_parquet = Path(f"data/nwp_{model_key}_hist.parquet")
 
-          if exp_test and obs_parquet.exists() and hist_cache_parquet.exists():
-              print(f"[{model_key.upper()}][EXP_TEST] Using cached obs + {hist_cache_parquet} (0 new API calls)...")
+          if exp_test:
+              if not (obs_parquet.exists() and hist_cache_parquet.exists()):
+                  raise RuntimeError(
+                      f"Missing cached files for EXP_TEST ({obs_parquet} or {hist_cache_parquet}). "
+                      "Run a full GFS retrain first with test_exp_features unchecked."
+                  )
               obs_df = pd.read_parquet(obs_parquet)
               hist_nwp_df = pd.read_parquet(hist_cache_parquet)
               merged = pd.merge(obs_df, hist_nwp_df, on=["station_id", "hour_utc"], how="inner")
+              print(
+                  f"[{model_key.upper()}][EXP_TEST] Loaded obs={len(obs_df)} rows, "
+                  f"hist_nwp={len(hist_nwp_df)} rows, inner_merged={len(merged)} rows."
+              )
+              if len(merged) < 20000:
+                  raise RuntimeError(
+                      f"Aborting EXP_TEST: inner-merged dataset has only {len(merged)} rows "
+                      "(expected ~43,242 rows for 5 stations x 365 days). Run a full GFS retrain first."
+                  )
               train_and_evaluate(
                   merged,
                   stations,
@@ -135,7 +150,7 @@ jobs:
                       stations,
                       model_key=model_key,
                       artifact_prefix=model_key,
-                      enable_exp_features=exp_test,
+                      enable_exp_features=False,
                       save_canonical=True,
                   )
 
