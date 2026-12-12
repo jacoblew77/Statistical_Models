@@ -26,7 +26,13 @@ def export_for_pages(
     feat_cols = metrics["features"]
     by_station_metrics = metrics.get("by_station", {})
 
-    featurized = add_features(forecast_df, meta).dropna(subset=["nwp_gust_10m"]).copy()
+    fc_prep = forecast_df.copy()
+    if "obs_sample_count" not in fc_prep.columns:
+        fc_prep["obs_sample_count"] = 1.0
+    if "obs_has_gust_flag" not in fc_prep.columns:
+        fc_prep["obs_has_gust_flag"] = 1.0
+
+    featurized = add_features(fc_prep, meta).dropna(subset=["nwp_gust_10m"]).copy()
     featurized["mos_gust_mph"] = _generate_mos_predictions(model_obj, featurized, feat_cols).round(1)
 
     catalog = []
