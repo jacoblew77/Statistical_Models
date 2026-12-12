@@ -1,30 +1,12 @@
 [
   {
-    "id": "ASBTP",
-    "name": "Snowbowl Top Patrol",
-    "network": "AVALANCHE / MESONET",
-    "lat": 35.32581,
-    "lon": -111.68559,
-    "elevation_m": 3522,
-    "max_mos_gust_mph": 58.0
-  },
-  {
     "id": "KFLG",
     "name": "Flagstaff Pulliam Airport",
     "network": "ASOS",
     "lat": 35.1403,
     "lon": -111.6692,
-    "elevation_m": 2137,
-    "max_mos_gust_mph": 39.0
-  },
-  {
-    "id": "KPGA",
-    "name": "Page Municipal Airport",
-    "network": "ASOS",
-    "lat": 36.9261,
-    "lon": -111.4483,
-    "elevation_m": 1314,
-    "max_mos_gust_mph": 16.7
+    "elevation_m": 2137.0,
+    "max_mos_gust_mph": 36.2
   },
   {
     "id": "KINW",
@@ -32,8 +14,17 @@
     "network": "ASOS",
     "lat": 35.0219,
     "lon": -110.7225,
-    "elevation_m": 1505,
-    "max_mos_gust_mph": 18.8
+    "elevation_m": 1505.0,
+    "max_mos_gust_mph": 19.3
+  },
+  {
+    "id": "KPGA",
+    "name": "Page Municipal Airport",
+    "network": "ASOS",
+    "lat": 36.9261,
+    "lon": -111.4483,
+    "elevation_m": 1314.0,
+    "max_mos_gust_mph": 16.6
   },
   {
     "id": "KSJN",
@@ -41,7 +32,1132 @@
     "network": "ASOS",
     "lat": 34.5186,
     "lon": -109.3783,
-    "elevation_m": 1748,
+    "elevation_m": 1748.0,
+    "max_mos_gust_mph": 17.0
+  },
+  {
+    "id": "ASBTP",
+    "name": "Snowbowl Top Patrol",
+    "network": "AVALANCHE / MESONET",
+    "lat": 35.32581,
+    "lon": -111.68559,
+    "elevation_m": 3522.0,
+    "max_mos_gust_mph": 48.5
+  },
+  {
+    "id": "KGCN",
+    "name": "Grand Canyon National Park Airport",
+    "network": "1",
+    "lat": 35.94582,
+    "lon": -112.15538,
+    "elevation_m": 2011.1,
+    "max_mos_gust_mph": 27.8
+  },
+  {
+    "id": "KPRC",
+    "name": "Prescott, Love Field",
+    "network": "1",
+    "lat": 34.64917,
+    "lon": -112.42222,
+    "elevation_m": 1537.1,
+    "max_mos_gust_mph": 26.1
+  },
+  {
+    "id": "KRQE",
+    "name": "Window Rock, Window Rock Airport",
+    "network": "1",
+    "lat": 35.65,
+    "lon": -109.06667,
+    "elevation_m": 2055.0,
+    "max_mos_gust_mph": 26.2
+  },
+  {
+    "id": "KSOW",
+    "name": "Show Low, Show Low Regional Airport",
+    "network": "1",
+    "lat": 34.26528,
+    "lon": -110.00556,
+    "elevation_m": 1955.0,
+    "max_mos_gust_mph": 23.6
+  },
+  {
+    "id": "MAHB",
+    "name": "Horsethief Basin",
+    "network": "21",
+    "lat": 34.16239,
+    "lon": -112.27058,
+    "elevation_m": 2043.7,
+    "max_mos_gust_mph": 18.2
+  },
+  {
+    "id": "MAMU",
+    "name": "Mt. Union",
+    "network": "21",
+    "lat": 34.41508,
+    "lon": -112.40469,
+    "elevation_m": 2432.3,
+    "max_mos_gust_mph": 33.7
+  },
+  {
+    "id": "XHJA3",
+    "name": "HAPPY JACK",
+    "network": "25",
+    "lat": 34.74598,
+    "lon": -111.41207,
+    "elevation_m": 2325.6,
+    "max_mos_gust_mph": 11.6
+  },
+  {
+    "id": "XSCA3",
+    "name": "SNOWSLIDE CANYON",
+    "network": "25",
+    "lat": 35.3416,
+    "lon": -111.65058,
+    "elevation_m": 2965.7,
+    "max_mos_gust_mph": 13.9
+  },
+  {
+    "id": "QBAA3",
+    "name": "BRIGHT ANGEL",
+    "network": "2",
+    "lat": 36.20472,
+    "lon": -112.06222,
+    "elevation_m": 2479.2,
+    "max_mos_gust_mph": 19.1
+  },
+  {
+    "id": "QBMA3",
+    "name": "BUCKSKIN MTN",
+    "network": "2",
+    "lat": 36.91808,
+    "lon": -112.19981,
+    "elevation_m": 1930.6,
+    "max_mos_gust_mph": 19.7
+  },
+  {
+    "id": "CHEA3",
+    "name": "CHERRY",
+    "network": "2",
+    "lat": 34.59661,
+    "lon": -112.04761,
+    "elevation_m": 1568.8,
+    "max_mos_gust_mph": 28.2
+  },
+  {
+    "id": "QCKA3",
+    "name": "CROWN KING",
+    "network": "2",
+    "lat": 34.20336,
+    "lon": -112.34561,
+    "elevation_m": 1881.5,
+    "max_mos_gust_mph": 21.8
+  },
+  {
+    "id": "QDPA3",
+    "name": "DRY PARK",
+    "network": "2",
+    "lat": 36.45308,
+    "lon": -112.23819,
+    "elevation_m": 2651.8,
+    "max_mos_gust_mph": 21.9
+  },
+  {
+    "id": "QFSA3",
+    "name": "FOUR SPRINGS",
+    "network": "2",
+    "lat": 36.79367,
+    "lon": -112.04239,
+    "elevation_m": 1999.5,
+    "max_mos_gust_mph": 40.1
+  },
+  {
+    "id": "QGRA3",
+    "name": "GREER",
+    "network": "2",
+    "lat": 34.05853,
+    "lon": -109.44097,
+    "elevation_m": 2511.6,
+    "max_mos_gust_mph": 32.9
+  },
+  {
+    "id": "QGSA3",
+    "name": "GUNSIGHT",
+    "network": "2",
+    "lat": 36.70464,
+    "lon": -112.5835,
+    "elevation_m": 1610.6,
+    "max_mos_gust_mph": 20.6
+  },
+  {
+    "id": "QHBA3",
+    "name": "HUMBUG CREEK",
+    "network": "2",
+    "lat": 34.11,
+    "lon": -112.3,
+    "elevation_m": 1600.2,
+    "max_mos_gust_mph": 43.3
+  },
+  {
+    "id": "QLCA3",
+    "name": "LIMESTONE CANYON",
+    "network": "2",
+    "lat": 34.17786,
+    "lon": -110.27663,
+    "elevation_m": 2164.7,
+    "max_mos_gust_mph": 30.2
+  },
+  {
+    "id": "QLBA3",
+    "name": "LINDBERGH HILL",
+    "network": "2",
+    "lat": 36.28556,
+    "lon": -112.07861,
+    "elevation_m": 2682.2,
+    "max_mos_gust_mph": 22.6
+  },
+  {
+    "id": "QOCA3",
+    "name": "OAK CREEK",
+    "network": "2",
+    "lat": 34.94686,
+    "lon": -111.75444,
+    "elevation_m": 1464.3,
+    "max_mos_gust_mph": 22.9
+  },
+  {
+    "id": "QPPA3",
+    "name": "PARIA POINT",
+    "network": "2",
+    "lat": 36.72753,
+    "lon": -111.822,
+    "elevation_m": 2165.9,
+    "max_mos_gust_mph": 27.5
+  },
+  {
+    "id": "QPAA3",
+    "name": "PAYSON",
+    "network": "2",
+    "lat": 34.24614,
+    "lon": -111.2935,
+    "elevation_m": 1543.5,
+    "max_mos_gust_mph": 18.1
+  },
+  {
+    "id": "QPVA3",
+    "name": "PLEASANT VALLEY",
+    "network": "2",
+    "lat": 34.08858,
+    "lon": -110.94225,
+    "elevation_m": 1594.7,
+    "max_mos_gust_mph": 19.0
+  },
+  {
+    "id": "QPRA3",
+    "name": "PROMONTORY",
+    "network": "2",
+    "lat": 34.36528,
+    "lon": -111.01444,
+    "elevation_m": 2390.2,
+    "max_mos_gust_mph": 25.1
+  },
+  {
+    "id": "QSTA3",
+    "name": "STANTON",
+    "network": "2",
+    "lat": 34.16403,
+    "lon": -112.73486,
+    "elevation_m": 1097.3,
+    "max_mos_gust_mph": 33.8
+  },
+  {
+    "id": "QSPA3",
+    "name": "SUNSET POINT",
+    "network": "2",
+    "lat": 34.18847,
+    "lon": -112.13467,
+    "elevation_m": 1030.2,
+    "max_mos_gust_mph": 24.4
+  },
+  {
+    "id": "QVDA3",
+    "name": "VERDE",
+    "network": "2",
+    "lat": 34.54917,
+    "lon": -111.84417,
+    "elevation_m": 945.2,
+    "max_mos_gust_mph": 19.8
+  },
+  {
+    "id": "QWSA3",
+    "name": "WARM SPRINGS CANYON",
+    "network": "2",
+    "lat": 36.70117,
+    "lon": -112.22689,
+    "elevation_m": 2424.1,
+    "max_mos_gust_mph": 18.2
+  },
+  {
+    "id": "ALRA3",
+    "name": "ALPINE",
+    "network": "2",
+    "lat": 33.84272,
+    "lon": -109.11161,
+    "elevation_m": 2501.5,
+    "max_mos_gust_mph": 22.8
+  },
+  {
+    "id": "FZWA3",
+    "name": "FRAZIER WELLS",
+    "network": "2",
+    "lat": 35.84551,
+    "lon": -113.05501,
+    "elevation_m": 2071.4,
+    "max_mos_gust_mph": 20.5
+  },
+  {
+    "id": "QHEA3",
+    "name": "HEBER",
+    "network": "2",
+    "lat": 34.39778,
+    "lon": -110.56444,
+    "elevation_m": 2022.3,
+    "max_mos_gust_mph": 20.3
+  },
+  {
+    "id": "QGBA3",
+    "name": "GREENBASE",
+    "network": "2",
+    "lat": 35.27619,
+    "lon": -112.06325,
+    "elevation_m": 2110.1,
+    "max_mos_gust_mph": 24.5
+  },
+  {
+    "id": "MALP",
+    "name": "Lake Pleasant North",
+    "network": "21",
+    "lat": 33.90464,
+    "lon": -112.27083,
+    "elevation_m": 533.4,
+    "max_mos_gust_mph": 28.1
+  },
+  {
+    "id": "QHJA3",
+    "name": "HAPPY JACK",
+    "network": "2",
+    "lat": 34.61797,
+    "lon": -111.34239,
+    "elevation_m": 2076.3,
+    "max_mos_gust_mph": 29.4
+  },
+  {
+    "id": "QMOA3",
+    "name": "MORMON LAKE",
+    "network": "2",
+    "lat": 34.90972,
+    "lon": -111.43842,
+    "elevation_m": 2162.3,
+    "max_mos_gust_mph": 24.5
+  },
+  {
+    "id": "QFLA3",
+    "name": "FLAGSTAFF",
+    "network": "2",
+    "lat": 35.14111,
+    "lon": -111.6725,
+    "elevation_m": 2104.0,
+    "max_mos_gust_mph": 30.5
+  },
+  {
+    "id": "QISA3",
+    "name": "IRON SPRINGS",
+    "network": "2",
+    "lat": 34.59361,
+    "lon": -112.51139,
+    "elevation_m": 1641.3,
+    "max_mos_gust_mph": 26.1
+  },
+  {
+    "id": "QLKA3",
+    "name": "LAKESIDE",
+    "network": "2",
+    "lat": 34.16283,
+    "lon": -109.87639,
+    "elevation_m": 2215.0,
+    "max_mos_gust_mph": 17.3
+  },
+  {
+    "id": "QLMA3",
+    "name": "MOUNTAIN LION",
+    "network": "2",
+    "lat": 33.69511,
+    "lon": -109.71078,
+    "elevation_m": 2215.6,
+    "max_mos_gust_mph": 10.3
+  },
+  {
+    "id": "QTUA3",
+    "name": "TUSAYAN",
+    "network": "2",
+    "lat": 35.98833,
+    "lon": -112.12056,
+    "elevation_m": 2002.5,
+    "max_mos_gust_mph": 18.3
+  },
+  {
+    "id": "QHIA3",
+    "name": "HOPI",
+    "network": "2",
+    "lat": 35.86292,
+    "lon": -110.61495,
+    "elevation_m": 1700.5,
+    "max_mos_gust_mph": 21.4
+  },
+  {
+    "id": "QPHA3",
+    "name": "PINEY HILL",
+    "network": "2",
+    "lat": 35.76111,
+    "lon": -109.16917,
+    "elevation_m": 2462.5,
+    "max_mos_gust_mph": 20.0
+  },
+  {
+    "id": "AZM32",
+    "name": "Payson",
+    "network": "39",
+    "lat": 34.2325,
+    "lon": -111.34503,
+    "elevation_m": 1478.9,
+    "max_mos_gust_mph": 19.2
+  },
+  {
+    "id": "AR412",
+    "name": "KL1SF-7 Grand Canyon",
+    "network": "65",
+    "lat": 36.048,
+    "lon": -112.1245,
+    "elevation_m": 2126.6,
+    "max_mos_gust_mph": 10.3
+  },
+  {
+    "id": "QRLA3",
+    "name": "RED LAKE",
+    "network": "2",
+    "lat": 34.18133,
+    "lon": -110.78919,
+    "elevation_m": 1988.5,
+    "max_mos_gust_mph": 16.0
+  },
+  {
+    "id": "KSEZ",
+    "name": "Sedona Airport",
+    "network": "1",
+    "lat": 34.85,
+    "lon": -111.78333,
+    "elevation_m": 1471.0,
+    "max_mos_gust_mph": 32.1
+  },
+  {
+    "id": "AZPA3",
+    "name": "AZTCA_PORT1",
+    "network": "2",
+    "lat": 35.67167,
+    "lon": -113.12167,
+    "elevation_m": 1975.1,
+    "max_mos_gust_mph": 19.6
+  },
+  {
+    "id": "C4534",
+    "name": "CW4534 Camp Verde",
+    "network": "65",
+    "lat": 34.55683,
+    "lon": -111.8715,
+    "elevation_m": 989.6,
+    "max_mos_gust_mph": 18.9
+  },
+  {
+    "id": "AS035",
+    "name": "AI7R Payson",
+    "network": "65",
+    "lat": 34.37817,
+    "lon": -111.22383,
+    "elevation_m": 1816.5,
+    "max_mos_gust_mph": 27.5
+  },
+  {
+    "id": "C6521",
+    "name": "CW6521 Cornville",
+    "network": "65",
+    "lat": 34.72827,
+    "lon": -111.96971,
+    "elevation_m": 1029.9,
+    "max_mos_gust_mph": 15.4
+  },
+  {
+    "id": "JE294",
+    "name": "Rio de Flag at Sinclair Wash",
+    "network": "235",
+    "lat": 35.18802,
+    "lon": -111.64616,
+    "elevation_m": 2090.6,
+    "max_mos_gust_mph": 30.9
+  },
+  {
+    "id": "JE293",
+    "name": "West Ave Wash",
+    "network": "235",
+    "lat": 35.21334,
+    "lon": -111.62333,
+    "elevation_m": 2104.9,
+    "max_mos_gust_mph": 29.9
+  },
+  {
+    "id": "AS520",
+    "name": "N7CW Prescott",
+    "network": "65",
+    "lat": 34.5705,
+    "lon": -112.51467,
+    "elevation_m": 1692.2,
+    "max_mos_gust_mph": 19.9
+  },
+  {
+    "id": "AS699",
+    "name": "KC7KGF Young",
+    "network": "65",
+    "lat": 34.103,
+    "lon": -110.993,
+    "elevation_m": 1594.5,
+    "max_mos_gust_mph": 18.3
+  },
+  {
+    "id": "AZ82",
+    "name": "MOGOLLON",
+    "network": "108",
+    "lat": 34.39726,
+    "lon": -110.52985,
+    "elevation_m": 2029.1,
+    "max_mos_gust_mph": 24.8
+  },
+  {
+    "id": "AZT02",
+    "name": "I-40 @ Crookton",
+    "network": "119",
+    "lat": 35.2586,
+    "lon": -112.71378,
+    "elevation_m": 1761.7,
+    "max_mos_gust_mph": 30.9
+  },
+  {
+    "id": "AZT03",
+    "name": "I-40 @ Ash Fork Hill",
+    "network": "119",
+    "lat": 35.21985,
+    "lon": -112.33792,
+    "elevation_m": 1898.9,
+    "max_mos_gust_mph": 26.9
+  },
+  {
+    "id": "AZT04",
+    "name": "I-40 @ Pine Springs",
+    "network": "119",
+    "lat": 35.2229,
+    "lon": -112.2542,
+    "elevation_m": 2087.9,
+    "max_mos_gust_mph": 29.4
+  },
+  {
+    "id": "AZT05",
+    "name": "I-40 @ Roirdan Overpass",
+    "network": "119",
+    "lat": 35.19525,
+    "lon": -111.73903,
+    "elevation_m": 2222.0,
+    "max_mos_gust_mph": 29.6
+  },
+  {
+    "id": "AZT06",
+    "name": "I-40 @ Little Colorado",
+    "network": "119",
+    "lat": 35.01235,
+    "lon": -110.65553,
+    "elevation_m": 1479.8,
+    "max_mos_gust_mph": 16.9
+  },
+  {
+    "id": "AZT07",
+    "name": "I-40 @ Lupton",
+    "network": "119",
+    "lat": 35.35408,
+    "lon": -109.05525,
+    "elevation_m": 1886.7,
+    "max_mos_gust_mph": 21.4
+  },
+  {
+    "id": "AZT09",
+    "name": "I-40 @ Two Guns",
+    "network": "119",
+    "lat": 35.1177,
+    "lon": -111.09912,
+    "elevation_m": 1661.2,
+    "max_mos_gust_mph": 22.2
+  },
+  {
+    "id": "AZT10",
+    "name": "SR-277 @ SR-377",
+    "network": "119",
+    "lat": 34.46487,
+    "lon": -110.47615,
+    "elevation_m": 1938.5,
+    "max_mos_gust_mph": 24.1
+  },
+  {
+    "id": "AZT11",
+    "name": "I-40 @ Jackrabbit",
+    "network": "119",
+    "lat": 34.96858,
+    "lon": -110.4337,
+    "elevation_m": 1505.7,
+    "max_mos_gust_mph": 17.8
+  },
+  {
+    "id": "AZT12",
+    "name": "SR-77 - 14 Mile Hill",
+    "network": "119",
+    "lat": 34.71915,
+    "lon": -110.11385,
+    "elevation_m": 1658.1,
+    "max_mos_gust_mph": 20.3
+  },
+  {
+    "id": "AZT13",
+    "name": "I-40 @ Painted Desert NP HQ",
+    "network": "119",
+    "lat": 35.0637,
+    "lon": -109.77562,
+    "elevation_m": 1751.1,
+    "max_mos_gust_mph": 18.6
+  },
+  {
+    "id": "AZT14",
+    "name": "SR-264 @ Summit Campground",
+    "network": "119",
+    "lat": 35.67922,
+    "lon": -109.20555,
+    "elevation_m": 2353.1,
+    "max_mos_gust_mph": 20.5
+  },
+  {
+    "id": "AZT17",
+    "name": "SR-87 @ Clints Well",
+    "network": "119",
+    "lat": 34.5542,
+    "lon": -111.3098,
+    "elevation_m": 2090.9,
+    "max_mos_gust_mph": 26.3
+  },
+  {
+    "id": "QSRA3",
+    "name": "SHADOW RIM",
+    "network": "2",
+    "lat": 34.40586,
+    "lon": -111.28319,
+    "elevation_m": 1725.2,
+    "max_mos_gust_mph": 15.4
+  },
+  {
+    "id": "TS876",
+    "name": "PRESCOTT PORTABLE #1",
+    "network": "2",
+    "lat": 34.92189,
+    "lon": -112.84519,
+    "elevation_m": 1571.9,
+    "max_mos_gust_mph": 19.4
+  },
+  {
+    "id": "D3979",
+    "name": "DW3979 Cottonwood",
+    "network": "65",
+    "lat": 34.68617,
+    "lon": -112.05833,
+    "elevation_m": 1295.9,
+    "max_mos_gust_mph": 14.4
+  },
+  {
+    "id": "D4348",
+    "name": "DW4348 Clarkdale",
+    "network": "65",
+    "lat": 34.74033,
+    "lon": -112.05833,
+    "elevation_m": 1135.9,
+    "max_mos_gust_mph": 12.7
+  },
+  {
+    "id": "KPAN",
+    "name": "Payson Airport",
+    "network": "1",
+    "lat": 34.25684,
+    "lon": -111.33926,
+    "elevation_m": 1571.9,
+    "max_mos_gust_mph": 27.1
+  },
+  {
+    "id": "KCMR",
+    "name": "Williams/Clark Memorial Airport",
+    "network": "1",
+    "lat": 35.30547,
+    "lon": -112.19439,
+    "elevation_m": 2036.1,
+    "max_mos_gust_mph": 33.2
+  },
+  {
+    "id": "QNMA3",
+    "name": "NAVAJO MONUMENT",
+    "network": "2",
+    "lat": 36.67667,
+    "lon": -110.54389,
+    "elevation_m": 2195.8,
+    "max_mos_gust_mph": 16.8
+  },
+  {
+    "id": "D5827",
+    "name": "DW5827 Munds Park",
+    "network": "65",
+    "lat": 34.945,
+    "lon": -111.633,
+    "elevation_m": 2024.7,
+    "max_mos_gust_mph": 19.3
+  },
+  {
+    "id": "HPFA3",
+    "name": "PETRIFIED FOREST NATIONAL PARK NEAR HOLBROOK 17ESE (FORME",
+    "network": "62",
+    "lat": 34.82222,
+    "lon": -109.89278,
+    "elevation_m": 1710.2,
+    "max_mos_gust_mph": 19.2
+  },
+  {
+    "id": "BBRA3",
+    "name": "USCRN SITE AT BABBITT RANCHES NEAR WILLIAMS 35NNW",
+    "network": "106",
+    "lat": 35.755,
+    "lon": -112.33722,
+    "elevation_m": 1823.9,
+    "max_mos_gust_mph": 20.6
+  },
+  {
+    "id": "AT907",
+    "name": "WX7FGZ-3 Tsaile",
+    "network": "65",
+    "lat": 36.29533,
+    "lon": -109.22267,
+    "elevation_m": 2146.9,
+    "max_mos_gust_mph": 13.6
+  },
+  {
+    "id": "D6970",
+    "name": "DW6970 Payson",
+    "network": "65",
+    "lat": 34.23367,
+    "lon": -111.30433,
+    "elevation_m": 1523.7,
+    "max_mos_gust_mph": 17.7
+  },
+  {
+    "id": "D7267",
+    "name": "DW7267 Strawberry",
+    "network": "65",
+    "lat": 34.401,
+    "lon": -111.54017,
+    "elevation_m": 1740.0,
+    "max_mos_gust_mph": 22.6
+  },
+  {
+    "id": "D9216",
+    "name": "DW9216 Cleator",
+    "network": "65",
+    "lat": 34.28267,
+    "lon": -112.19933,
+    "elevation_m": 984.1,
+    "max_mos_gust_mph": 21.5
+  },
+  {
+    "id": "AU373",
+    "name": "WX7FGZ-6 Snowbowl",
+    "network": "65",
+    "lat": 35.32667,
+    "lon": -111.69167,
+    "elevation_m": 3309.0,
+    "max_mos_gust_mph": 36.7
+  },
+  {
+    "id": "WTRA3",
+    "name": "FIRE MANAGEMENT FACILITY NEAR WHITERIVER 1SW",
+    "network": "123",
+    "lat": 33.82056,
+    "lon": -109.98417,
+    "elevation_m": 1577.9,
+    "max_mos_gust_mph": 27.1
+  },
+  {
+    "id": "AU480",
+    "name": "KC6UTR Sedona",
+    "network": "65",
+    "lat": 34.85717,
+    "lon": -111.816,
+    "elevation_m": 1352.0,
+    "max_mos_gust_mph": 23.5
+  },
+  {
+    "id": "QPNA3",
+    "name": "PINE",
+    "network": "2",
+    "lat": 34.37181,
+    "lon": -111.4555,
+    "elevation_m": 1619.4,
+    "max_mos_gust_mph": 22.9
+  },
+  {
+    "id": "E1448",
+    "name": "EW1448 Cottonwood",
+    "network": "65",
+    "lat": 34.68667,
+    "lon": -112.03133,
+    "elevation_m": 1153.9,
+    "max_mos_gust_mph": 12.4
+  },
+  {
+    "id": "E3049",
+    "name": "EW3049 Overgaard",
+    "network": "65",
+    "lat": 34.40583,
+    "lon": -110.56717,
+    "elevation_m": 2000.1,
+    "max_mos_gust_mph": 15.8
+  },
+  {
+    "id": "AU751",
+    "name": "W7BNW Paulden",
+    "network": "65",
+    "lat": 34.856,
+    "lon": -112.45167,
+    "elevation_m": 1348.1,
     "max_mos_gust_mph": 17.5
+  },
+  {
+    "id": "E4246",
+    "name": "EW4246 PRESCOTT VALLEY",
+    "network": "65",
+    "lat": 34.609,
+    "lon": -112.36517,
+    "elevation_m": 24.7,
+    "max_mos_gust_mph": 16.4
+  },
+  {
+    "id": "KP52",
+    "name": "Cottonwood Airport",
+    "network": "1",
+    "lat": 34.73006,
+    "lon": -112.03514,
+    "elevation_m": 1085.1,
+    "max_mos_gust_mph": 18.7
+  },
+  {
+    "id": "E7398",
+    "name": "EW7398 Prescott Valley",
+    "network": "65",
+    "lat": 34.66483,
+    "lon": -112.33083,
+    "elevation_m": 1491.1,
+    "max_mos_gust_mph": 23.4
+  },
+  {
+    "id": "KJTC",
+    "name": "Springerville Municipal Airport",
+    "network": "1",
+    "lat": 34.1294,
+    "lon": -109.3109,
+    "elevation_m": 2150.1,
+    "max_mos_gust_mph": 19.4
+  },
+  {
+    "id": "TT417",
+    "name": "TONTO PORTABLE #1",
+    "network": "2",
+    "lat": 34.005,
+    "lon": -110.99639,
+    "elevation_m": 1704.7,
+    "max_mos_gust_mph": 17.4
+  },
+  {
+    "id": "E9903",
+    "name": "EW9903 Sedona",
+    "network": "65",
+    "lat": 34.8765,
+    "lon": -111.7625,
+    "elevation_m": 1338.6,
+    "max_mos_gust_mph": 23.2
+  },
+  {
+    "id": "ASBA3",
+    "name": "ASPEN BUTTE PRECIP NEAR GREET 15SW",
+    "network": "106",
+    "lat": 33.81889,
+    "lon": -109.61389,
+    "elevation_m": 2812.7,
+    "max_mos_gust_mph": 31.9
+  },
+  {
+    "id": "F1362",
+    "name": "AL3A Flagstaff",
+    "network": "65",
+    "lat": 35.25617,
+    "lon": -111.728,
+    "elevation_m": 2235.1,
+    "max_mos_gust_mph": 22.9
+  },
+  {
+    "id": "F1196",
+    "name": "FW1196 Payson",
+    "network": "65",
+    "lat": 34.263,
+    "lon": -111.30817,
+    "elevation_m": 1559.6,
+    "max_mos_gust_mph": 18.3
+  },
+  {
+    "id": "ASBLS",
+    "name": "Little Spruce",
+    "network": "6",
+    "lat": 35.33224,
+    "lon": -111.70983,
+    "elevation_m": 2858.7,
+    "max_mos_gust_mph": 36.0
+  },
+  {
+    "id": "F3074",
+    "name": "FW3074 Cordes Lakes",
+    "network": "65",
+    "lat": 34.29917,
+    "lon": -112.10433,
+    "elevation_m": 1119.4,
+    "max_mos_gust_mph": 23.6
+  },
+  {
+    "id": "AV444",
+    "name": "N6TKA2 Williams",
+    "network": "65",
+    "lat": 35.52517,
+    "lon": -112.18883,
+    "elevation_m": 1853.7,
+    "max_mos_gust_mph": 26.1
+  },
+  {
+    "id": "JE065",
+    "name": "Holbrook at Complex",
+    "network": "235",
+    "lat": 34.87056,
+    "lon": -110.15361,
+    "elevation_m": 1608.4,
+    "max_mos_gust_mph": 13.8
+  },
+  {
+    "id": "JE128",
+    "name": "Flagstaff Landfill",
+    "network": "235",
+    "lat": 35.30722,
+    "lon": -111.52,
+    "elevation_m": 2022.3,
+    "max_mos_gust_mph": 24.5
+  },
+  {
+    "id": "F4060",
+    "name": "FW4060 Lakeside",
+    "network": "65",
+    "lat": 34.18967,
+    "lon": -110.01317,
+    "elevation_m": 2011.0,
+    "max_mos_gust_mph": 18.1
+  },
+  {
+    "id": "AV459",
+    "name": "WX7FGZ-7 Tuba City",
+    "network": "65",
+    "lat": 36.13617,
+    "lon": -111.242,
+    "elevation_m": 1517.9,
+    "max_mos_gust_mph": 15.8
+  },
+  {
+    "id": "E2593",
+    "name": "EW2593 Prescott",
+    "network": "65",
+    "lat": 34.5765,
+    "lon": -112.51283,
+    "elevation_m": 1716.9,
+    "max_mos_gust_mph": 22.3
+  },
+  {
+    "id": "F0633",
+    "name": "FW0633 Prescott",
+    "network": "65",
+    "lat": 34.59917,
+    "lon": -112.46167,
+    "elevation_m": 1580.2,
+    "max_mos_gust_mph": 17.6
+  },
+  {
+    "id": "KTYL",
+    "name": "Taylor Airport",
+    "network": "1",
+    "lat": 34.45272,
+    "lon": -110.11503,
+    "elevation_m": 1774.9,
+    "max_mos_gust_mph": 21.5
+  },
+  {
+    "id": "F4370",
+    "name": "FW4370 Prescott",
+    "network": "65",
+    "lat": 34.724,
+    "lon": -112.55267,
+    "elevation_m": 1581.4,
+    "max_mos_gust_mph": 17.2
+  },
+  {
+    "id": "F5186",
+    "name": "FW5186 Nutrioso",
+    "network": "65",
+    "lat": 33.94667,
+    "lon": -109.245,
+    "elevation_m": 2403.3,
+    "max_mos_gust_mph": 19.3
+  },
+  {
+    "id": "ASBSB",
+    "name": "Snowbowl Primary Pump House",
+    "network": "6",
+    "lat": 35.32572,
+    "lon": -111.70248,
+    "elevation_m": 3038.6,
+    "max_mos_gust_mph": 40.1
+  },
+  {
+    "id": "AV601",
+    "name": "WX7FGZ-5 BELLEMONT",
+    "network": "65",
+    "lat": 35.23033,
+    "lon": -111.82217,
+    "elevation_m": 2150.0,
+    "max_mos_gust_mph": 22.8
+  },
+  {
+    "id": "AV622",
+    "name": "N7CEE Flagstaff",
+    "network": "65",
+    "lat": 35.2165,
+    "lon": -111.645,
+    "elevation_m": 2150.0,
+    "max_mos_gust_mph": 13.6
+  },
+  {
+    "id": "F7304",
+    "name": "FW7304 Prescott",
+    "network": "65",
+    "lat": 34.665,
+    "lon": -112.53383,
+    "elevation_m": 1550.0,
+    "max_mos_gust_mph": 20.2
+  },
+  {
+    "id": "F9626",
+    "name": "FW9626 Mayer",
+    "network": "65",
+    "lat": 34.3445,
+    "lon": -112.15733,
+    "elevation_m": 1204.5,
+    "max_mos_gust_mph": 22.1
+  },
+  {
+    "id": "F4034",
+    "name": "FW4034 Flagstaff",
+    "network": "65",
+    "lat": 35.17317,
+    "lon": -111.67933,
+    "elevation_m": 2146.0,
+    "max_mos_gust_mph": 15.5
+  },
+  {
+    "id": "F6645",
+    "name": "FW6645 Page",
+    "network": "65",
+    "lat": 36.9085,
+    "lon": -111.45383,
+    "elevation_m": 1433.0,
+    "max_mos_gust_mph": 14.1
+  },
+  {
+    "id": "F6534",
+    "name": "FW6534 Paulden",
+    "network": "65",
+    "lat": 34.917,
+    "lon": -112.4395,
+    "elevation_m": 1392.0,
+    "max_mos_gust_mph": 16.9
+  },
+  {
+    "id": "F9992",
+    "name": "FW9992 Happy Jack",
+    "network": "65",
+    "lat": 34.74433,
+    "lon": -111.4225,
+    "elevation_m": 2365.0,
+    "max_mos_gust_mph": 32.5
+  },
+  {
+    "id": "G0069",
+    "name": "GW0069 Flagstaff",
+    "network": "65",
+    "lat": 35.20283,
+    "lon": -111.66467,
+    "elevation_m": 2205.3,
+    "max_mos_gust_mph": 29.2
+  },
+  {
+    "id": "G0224",
+    "name": "GW0224 Williams",
+    "network": "65",
+    "lat": 35.21333,
+    "lon": -112.08417,
+    "elevation_m": 2108.9,
+    "max_mos_gust_mph": 20.5
+  },
+  {
+    "id": "G0245",
+    "name": "GW0245 Clarkdale",
+    "network": "65",
+    "lat": 34.73383,
+    "lon": -112.06433,
+    "elevation_m": 1175.6,
+    "max_mos_gust_mph": 12.7
+  },
+  {
+    "id": "G0679",
+    "name": "GW0679 Page",
+    "network": "65",
+    "lat": 36.93417,
+    "lon": -111.46283,
+    "elevation_m": 1269.5,
+    "max_mos_gust_mph": 16.8
+  },
+  {
+    "id": "AZT18",
+    "name": "SR-260 @ MP-378",
+    "network": "119",
+    "lat": 34.04726,
+    "lon": -109.58415,
+    "elevation_m": 2781.0,
+    "max_mos_gust_mph": 27.8
   }
 ]
