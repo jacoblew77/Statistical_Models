@@ -17,6 +17,7 @@
       --fc: #22c55e;
       --band: rgba(34, 197, 94, 0.16);
       --overlap: #f43f5e;
+      --accent: #3b82f6;
     }
     * { box-sizing: border-box; }
     body {
@@ -37,6 +38,31 @@
     }
     h1 { margin: 0; font-size: 1.15rem; }
     .sub { color: var(--muted); font-size: 0.85rem; }
+    .header-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+    }
+    .toggle-group {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--panel);
+    }
+    .toggle-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 0;
+      padding: 7px 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .toggle-btn.active {
+      background: var(--accent);
+      color: #ffffff;
+    }
     .layout {
       display: grid;
       grid-template-columns: 300px 1fr;
@@ -143,9 +169,16 @@
   <header>
     <div>
       <h1>Northern Arizona Gust MOS — Station Forecast & Obs Evolution</h1>
-      <div class="sub">Click a station for native/10-min gust obs noise, 3h rolling max, MOS forecast + PI80 band, and forecast/obs overlap</div>
+      <div class="sub">Click a station for all reliable native/10-min gust obs noise, 3h rolling max, MOS forecast + PI80 band, and overlap</div>
     </div>
-    <div class="sub" id="status-label">Loading stations...</div>
+    <div class="header-right">
+      <div class="toggle-group" role="group" aria-label="Model selector">
+        <button id="btn-gfs" class="toggle-btn active" onclick="setModel('gfs')">GFS</button>
+        <button id="btn-hrrr" class="toggle-btn" onclick="setModel('hrrr')">HRRR</button>
+      </div>
+      <div class="sub" id="updated-label">Updated: —</div>
+      <div class="sub" id="status-label">Loading stations...</div>
+    </div>
   </header>
 
   <div class="layout">
@@ -160,9 +193,10 @@
             <h2 id="station-title" style="margin:0;font-size:1.2rem;">Select a station</h2>
             <div class="sub" id="station-subtitle"></div>
           </div>
+          <div class="sub" id="active-model-badge">Model: GFS</div>
         </div>
         <div class="legend">
-          <span><i class="dot" style="background:var(--obs)"></i>Every Reliable Obs Gust (10-min / native)</span>
+          <span><i class="dot" style="background:var(--obs)"></i>All Reliable Obs Gusts (10-min / native)</span>
           <span><i class="dot" style="background:var(--roll3)"></i>3h Rolling Max Obs</span>
           <span><i class="dot" style="background:var(--fc)"></i>MOS Gust Forecast + PI80</span>
           <span><i class="dot" style="background:var(--overlap)"></i>Forecast / Obs Overlap</span>
@@ -179,7 +213,13 @@
   <div id="tooltip" class="tooltip"></div>
 
   <script>
-    const state = { stations: [], activeId: null, filterText: "" };
+    const state = {
+      stations: [],
+      activeId: null,
+      activeModel: "gfs",
+      filterText: "",
+      currentPayload: null
+    };
     const tooltip = document.getElementById("tooltip");
 
     function showTip(evt, html) {
@@ -189,6 +229,14 @@
       tooltip.style.top = `${Math.min(window.innerHeight - 130, evt.clientY + 14)}px`;
     }
     function hideTip() { tooltip.style.display = "none"; }
+
+    function getForecastForModel(payload, modelKey) {
+      if (!payload) return [];
+      const m = payload.models || {};
+      if (modelKey === "hrrr" && Array.isArray(m.hrrr) && m.hrrr.length) return m.hrrr;
+      if (modelKey === "gfs" && Array.isArray(m.gfs) && m.gfs.length) return m.gfs;
+      return Array.isArray(payload.forecast) ? payload.forecast : [];
+    }
 
     function renderStationList() {
       const box = document.getElementById("station-list");
@@ -234,11 +282,11 @@
         t: new Date(d.hour_utc).getTime(),
         label: d.hour_utc.slice(5, 16).replace("T", " "),
         obs: d.obs_gust_mph,
-        roll3: d.rolling_3h_max_mph,
-        priorFc: d.prior_forecast_gust_mph
+        roll3: d.rolling_3h_max_mph
       })).filter(d => !Number.isNaN(d.t));
 
-      const fcList = (payload.forecast || []).map(d => ({
+      const rawFc = getForecastForModel(payload, state.activeModel);
+      const fcList = rawFc.map(d => ({
         t: new Date(d.hour_utc).getTime(),
         label: d.hour_utc.slice(5, 16).replace("T", " "),
         mos: d.mos_gust_mph,
@@ -251,7 +299,7 @@
       const allTimes = [...subObs.map(d => d.t), ...obsList.map(d => d.t), ...fcList.map(d => d.t)];
       const allVals = [
         ...subObs.map(d => d.obs),
-        ...obsList.flatMap(d => [d.obs, d.roll3, d.priorFc]),
+        ...obsList.flatMap(d => [d.obs, d.roll3]),
         ...fcList.flatMap(d => [d.mos, d.q10, d.q90, d.overlapObs])
       ].filter(v => v != null && !Number.isNaN(v));
 
@@ -306,13 +354,13 @@
       // Every reliable native/10-min observation gust (noisy series)
       if (subObs.length > 1) {
         const sPath = subObs.map((d, i) => `${i === 0 ? "M" : "L"}${xScale(d.t).toFixed(1)},${yScale(d.obs).toFixed(1)}`).join(" ");
-        svg.innerHTML += `<path d="${sPath}" fill="none" stroke="#f59e0b" stroke-width="1.4" opacity="0.9" />`;
+        svg.innerHTML += `<path d="${sPath}" fill="none" stroke="#f59e0b" stroke-width="1.35" opacity="0.9" />`;
       }
       for (const d of subObs) {
         const cx = xScale(d.t).toFixed(1);
         const cy = yScale(d.obs).toFixed(1);
         svg.innerHTML += `
-          <circle cx="${cx}" cy="${cy}" r="2.2" fill="#f59e0b" opacity="0.9"
+          <circle cx="${cx}" cy="${cy}" r="2.2" fill="#f59e0b" opacity="0.92"
             onmousemove="showTip(event, '<strong>${d.label} UTC (Native Obs)</strong><br/>Gust: <b>${d.obs} mph</b>${d.spd != null ? `<br/>Wind Speed: <b>${d.spd} mph</b>` : ""}')"
             onmouseleave="hideTip()" />
         `;
@@ -329,7 +377,7 @@
         const cy = yScale(d.mos).toFixed(1);
         svg.innerHTML += `
           <circle cx="${cx}" cy="${cy}" r="3" fill="#22c55e" opacity="0.85"
-            onmousemove="showTip(event, '<strong>${d.label} UTC (Fcst)</strong><br/>MOS Gust: <b>${d.mos} mph</b><br/>PI80: <b>${d.q10} – ${d.q90} mph</b><br/>Raw NWP: <b>${d.raw} mph</b>${d.overlapObs != null ? `<br/><span style=color:#f43f5e>Overlap Obs: <b>${d.overlapObs} mph</b></span>` : ""}')"
+            onmousemove="showTip(event, '<strong>${d.label} UTC (${state.activeModel.toUpperCase()} Fcst)</strong><br/>MOS Gust: <b>${d.mos} mph</b><br/>PI80: <b>${d.q10} – ${d.q90} mph</b><br/>Raw NWP: <b>${d.raw} mph</b>${d.overlapObs != null ? `<br/><span style=color:#f43f5e>Overlap Obs: <b>${d.overlapObs} mph</b></span>` : ""}')"
             onmouseleave="hideTip()" />
         `;
         if (d.overlapObs != null) {
@@ -346,7 +394,7 @@
     function renderStats(payload) {
       const subObs = payload.subhourly_obs || [];
       const obs = payload.recent_obs || [];
-      const fc = payload.forecast || [];
+      const fc = getForecastForModel(payload, state.activeModel);
       const lastSub = subObs.length ? subObs[subObs.length - 1] : null;
       const lastObs = obs.length ? obs[obs.length - 1] : null;
       const peakFc = fc.length ? Math.max(...fc.map(x => x.mos_gust_mph ?? 0)) : null;
@@ -359,9 +407,20 @@
       document.getElementById("station-stats").innerHTML = `
         <div class="stat"><div class="k">Latest Obs Gust</div><div class="v">${latestVal != null ? latestVal + " mph" : "—"}</div></div>
         <div class="stat"><div class="k">Native Obs Points</div><div class="v">${subObs.length}</div></div>
-        <div class="stat"><div class="k">Peak Forecast Gust</div><div class="v">${peakFc != null ? peakFc.toFixed(1) + " mph" : "—"}</div></div>
-        <div class="stat"><div class="k">Overlap Bias (Fcst-Obs)</div><div class="v">${avgOverlapErr !== "—" ? avgOverlapErr + " mph" : "—"}</div></div>
+        <div class="stat"><div class="k">Peak ${state.activeModel.toUpperCase()} Gust</div><div class="v">${peakFc != null ? peakFc.toFixed(1) + " mph" : "—"}</div></div>
+        <div class="stat"><div class="k">Model Updated</div><div class="v" style="font-size:0.9rem;">${payload.model_updated_utc || "—"}</div></div>
       `;
+    }
+
+    function setModel(modelKey) {
+      state.activeModel = modelKey;
+      document.getElementById("btn-gfs").classList.toggle("active", modelKey === "gfs");
+      document.getElementById("btn-hrrr").classList.toggle("active", modelKey === "hrrr");
+      document.getElementById("active-model-badge").textContent = `Model: ${modelKey.toUpperCase()}`;
+      if (state.currentPayload) {
+        drawChart(state.currentPayload);
+        renderStats(state.currentPayload);
+      }
     }
 
     async function selectStation(sid) {
@@ -374,13 +433,22 @@
 
       const resp = await fetch(`data/${sid}.json?t=${Date.now()}`);
       const payload = await resp.json();
+      state.currentPayload = payload;
+      if (payload.model_updated_utc) {
+        document.getElementById("updated-label").textContent = `Updated: ${payload.model_updated_utc}`;
+      }
       drawChart(payload);
       renderStats(payload);
     }
 
     async function init() {
       const resp = await fetch(`data/stations_index.json?t=${Date.now()}`);
-      state.stations = await resp.json();
+      const data = await resp.json();
+      const list = Array.isArray(data) ? data : (data.stations || []);
+      state.stations = list;
+      if (!Array.isArray(data) && data.model_updated_utc) {
+        document.getElementById("updated-label").textContent = `Updated: ${data.model_updated_utc}`;
+      }
       document.getElementById("status-label").textContent = `${state.stations.length} stations loaded`;
       renderStationList();
       if (state.stations.length) {
