@@ -328,10 +328,10 @@ def _compute_station_weights(df: pd.DataFrame) -> np.ndarray:
     else:
         net_factor = 1.0
 
-    # Gentle upper-tail boost on strong gusts to counter L1 median under-bias on >=25 mph gusts
+    # Upper-tail gust boost starting at 28 mph to help counter L1 under-bias on >=35 mph gusts
     if "target_gust_mph" in df.columns:
         tgt = pd.to_numeric(df["target_gust_mph"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
-        gust_tail_boost = 1.0 + 0.50 * np.clip((tgt - 25.0) / 20.0, 0.0, 1.0)
+        gust_tail_boost = 1.0 + 0.65 * np.clip((tgt - 28.0) / 17.0, 0.0, 1.0)
     else:
         gust_tail_boost = 1.0
 
@@ -590,12 +590,16 @@ def train_and_evaluate(
     artifact_prefix: str | None = None,
     enable_exp_features: bool = True,
     save_canonical: bool = True,
+    drop_zero_gust_on_high_nwp: bool = False,
 ):
     Path(model_dir).mkdir(parents=True, exist_ok=True)
     meta = {s["id"]: s for s in stations}
     prefix = (artifact_prefix or model_key).strip().lower()
 
-    _log(f"[{model_key.upper()}] Preparing features (enable_exp_features={enable_exp_features})...")
+    _log(
+        f"[{model_key.upper()}] Preparing features "
+        f"(enable_exp_features={enable_exp_features}, drop_zero_gust_on_high_nwp={drop_zero_gust_on_high_nwp})..."
+    )
     df = (
         add_features(merged_df, meta, enable_exp_features=enable_exp_features)
         .dropna(subset=["target_gust_mph", "nwp_gust_10m"])
@@ -603,6 +607,14 @@ def train_and_evaluate(
         .reset_index(drop=True)
     )
     df = df[(df["target_gust_mph"] >= 0.0) & (df["target_gust_mph"] <= 160.0)].reset_index(drop=True)
+
+    zero_high_mask = (df["target_gust_mph"] == 0.0) & (df["nwp_gust_10m"] >= 25.0)
+    zero_high_count = int(zero_high_mask.sum())
+    if drop_zero_gust_on_high_nwp and zero_high_count > 0:
+        df = df[~zero_high_mask].reset_index(drop=True)
+        _log(f"[{model_key.upper()}] Filtered {zero_high_count} zero-target high-NWP rows; {len(df)} rows remaining.")
+    else:
+        _log(f"[{model_key.upper()}] Found {zero_high_count} zero-target high-NWP rows (kept={not drop_zero_gust_on_high_nwp}).")
 
     cols = [c for c in BASE_FEATURE_COLS if c in df.columns] + [
         c for c in OPTIONAL_FEATURE_COLS if c in df.columns
@@ -640,6 +652,7 @@ def train_and_evaluate(
     bundle = _fit_bundle_on_split(train_df, cols, stations, tag=f"{model_key.upper()}|FULL")
     bundle["model_key"] = model_key
     bundle["enable_exp_features"] = enable_exp_features
+    bundle["drop_zero_gust_on_high_nwp"] = drop_zero_gust_on_high_nwp
 
     _log(f"[{model_key.upper()}] Scoring {len(test_df)} holdout rows & computing error slices...")
     test_df["pred_gust_mph"] = _predict_with_bundle(bundle, test_df, cols)
@@ -677,6 +690,7 @@ def train_and_evaluate(
     metrics = {
         "model_key": model_key,
         "enable_exp_features": enable_exp_features,
+        "drop_zero_gust_on_high_nwp": drop_zero_gust_on_high_nwp,
         "n_total": int(len(df)),
         "n_train": int(len(train_df)),
         "n_test": int(len(test_df)),
