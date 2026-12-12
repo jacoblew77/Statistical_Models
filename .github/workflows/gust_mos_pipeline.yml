@@ -9,12 +9,16 @@ on:
         description: "Retrain the LightGBM gust MOS model before generating forecasts"
         type: boolean
         default: true
+      run_cv:
+        description: "Run 4-fold rolling CV during retrain (slower; false recommended for multi-year/large station runs)"
+        type: boolean
+        default: false
       obs_days:
-        description: "Historical observation days to fetch/cache when retraining (365 for 1-year tests)"
+        description: "Historical observation days to fetch/cache when retraining (e.g. 365 or 1826 for 5y)"
         type: string
         default: "365"
       nwp_days:
-        description: "Historical Open-Meteo archive days to fetch/cache when retraining (365 for 1-year tests)"
+        description: "Historical Open-Meteo archive days to fetch/cache when retraining (e.g. 365 or 1826 for 5y)"
         type: string
         default: "365"
       model_key:
@@ -28,6 +32,7 @@ permissions:
 jobs:
   pipeline:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -61,6 +66,7 @@ jobs:
           PYTHONPATH: src
           PYTHONUNBUFFERED: "1"
           RETRAIN_MODEL: ${{ inputs.retrain_model }}
+          RUN_CV: ${{ inputs.run_cv }}
           OBS_DAYS: ${{ inputs.obs_days }}
           NWP_DAYS: ${{ inputs.nwp_days }}
           NWP_MODEL_KEY: ${{ inputs.model_key || 'both' }}
@@ -95,10 +101,15 @@ jobs:
               raise ValueError(f"Unsupported model_key '{raw_model_key}'. Expected 'gfs', 'hrrr', or 'both'.")
 
           retrain_flag = str(os.environ.get("RETRAIN_MODEL", "true")).lower() == "true"
+          run_cv_flag = str(os.environ.get("RUN_CV", "false")).lower() == "true"
           model_missing = not (Path("models/gust_mos_lgbm.joblib").exists() and Path("models/metrics.json").exists())
           obs_days = int(os.environ.get("OBS_DAYS", "365"))
           nwp_days = int(os.environ.get("NWP_DAYS", "365"))
-          log(f"Stations count={len(stations)} ({stids}), models={models_to_run}, obs_days={obs_days}, nwp_days={nwp_days}")
+          nwp_chunk_days = 90 if nwp_days >= 180 else 30
+          log(
+              f"Stations count={len(stations)}, models={models_to_run}, "
+              f"obs_days={obs_days}, nwp_days={nwp_days}, nwp_chunk_days={nwp_chunk_days}, run_cv={run_cv_flag}"
+          )
 
           if retrain_flag or model_missing:
               log(f"[OBS] {bar(1, len(models_to_run) + 1)} Syncing {obs_days}d Synoptic observations...")
@@ -123,11 +134,11 @@ jobs:
                       log(f"[{m_key.upper()}] Loaded {len(existing_hist)} cached historical rows from {hist_cache_parquet}")
 
                   for s_idx, st in enumerate(stations, start=1):
-                      log(f"[{m_key.upper()}] {bar(s_idx, len(stations))} Fetching history for {st['id']}...")
-                      hdf = fetch_station_historical(hist_client, st, days_back=nwp_days, model_key=m_key, chunk_days=30)
+                      hdf = fetch_station_historical(hist_client, st, days_back=nwp_days, model_key=m_key, chunk_days=nwp_chunk_days)
                       if not hdf.empty:
                           hist_parts.append(hdf)
-                      log(f"[{m_key.upper()}] {bar(s_idx, len(stations))} Completed {st['id']} ({len(hdf)} rows fetched)")
+                      if s_idx == 1 or s_idx == len(stations) or s_idx % 25 == 0:
+                          log(f"[{m_key.upper()}] {bar(s_idx, len(stations))} History progress ({st['id']}, {len(hdf)} rows)")
 
                   if not hist_parts:
                       raise RuntimeError(f"No historical {m_key.upper()} rows returned from Open-Meteo.")
@@ -154,16 +165,18 @@ jobs:
                       artifact_prefix=m_key,
                       enable_exp_features=True,
                       save_canonical=is_primary_export,
+                      run_cv=run_cv_flag,
                   )
 
               log(f"[{m_key.upper()}] Fetching {forecast_days}-day live {m_key.upper()} forecast...")
               fc_client = CachedRateLimitedClient(min_delay_s=2.0, label=f"{m_key.upper()}_FC")
               fc_parts = []
               for s_idx, st in enumerate(stations, start=1):
-                  log(f"[{m_key.upper()}] Live forecast {bar(s_idx, len(stations))} for {st['id']}...")
                   fdf = fetch_station_forecast(fc_client, st, model_key=m_key, forecast_days=forecast_days)
                   if not fdf.empty:
                       fc_parts.append(fdf)
+                  if s_idx == 1 or s_idx == len(stations) or s_idx % 25 == 0:
+                      log(f"[{m_key.upper()}] Live forecast {bar(s_idx, len(stations))} ({st['id']})")
               if not fc_parts:
                   raise RuntimeError(f"No forecast {m_key.upper()} rows returned from Open-Meteo.")
               fc_df = pd.concat(fc_parts, ignore_index=True)
@@ -174,6 +187,19 @@ jobs:
               else:
                   log(f"[{m_key.upper()}] Secondary model forecast fetched ({len(fc_df)} rows).")
           EOF
+
+      - name: Save cache even if job stops early
+        if: always()
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/cache
+            data/obs_hourly.parquet
+            data/nwp_gfs_hist.parquet
+            data/nwp_hrrr_hist.parquet
+            data/merged_gfs_full.parquet
+            data/merged_hrrr_full.parquet
+          key: gust-mos-cache-v3-${{ inputs.model_key || 'both' }}-${{ runner.os }}-${{ github.run_id }}
 
       - name: Upload single combined diagnostic report artifact
         if: always()
@@ -188,5 +214,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -f config/stations.json models/gust_mos_lgbm.joblib models/gust_mos_gfs.joblib models/gust_mos_hrrr.joblib models/metrics.json models/metrics_gfs.json models/metrics_hrrr.json models/eval_report_combined.json docs/data
-          git diff --staged --quiet || git commit -m "Expand stations and update dual-model gust MOS forecasts"
+          git diff --staged --quiet || git commit -m "Speed-optimized dual-model gust MOS run"
           git push
