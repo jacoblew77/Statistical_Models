@@ -12,11 +12,11 @@ on:
       obs_days:
         description: "Historical observation days to fetch/cache when retraining"
         type: string
-        default: "120"
+        default: "365"
       nwp_days:
         description: "Historical Open-Meteo archive days to fetch/cache when retraining"
         type: string
-        default: "120"
+        default: "365"
 
 permissions:
   contents: write
@@ -56,9 +56,9 @@ jobs:
           model_missing = not (Path("models/gust_mos_lgbm.joblib").exists() and Path("models/metrics.json").exists())
 
           if retrain_flag or model_missing:
-              obs_days = int(os.environ.get("OBS_DAYS", "120"))
-              nwp_days = int(os.environ.get("NWP_DAYS", "120"))
-              backfill_synoptic(stids, days=obs_days, chunk_days=14, out_path="data/obs_hourly.parquet")
+              obs_days = int(os.environ.get("OBS_DAYS", "365"))
+              nwp_days = int(os.environ.get("NWP_DAYS", "365"))
+              backfill_synoptic(stids, days=obs_days, chunk_days=14, out_path="data/obs_hourly.parquet", stations_path="config/stations.json")
               obs_df = pd.read_parquet("data/obs_hourly.parquet")
 
               hist_client = CachedRateLimitedClient(min_delay_s=1.5)
@@ -73,7 +73,7 @@ jobs:
               merged = pd.merge(obs_df, hist_nwp_df, on=["station_id", "hour_utc"], how="inner")
               train_and_evaluate(merged, stations)
 
-          backfill_synoptic(stids, days=14, chunk_days=7, out_path="data/obs_hourly.parquet")
+          backfill_synoptic(stids, days=14, chunk_days=7, out_path="data/obs_hourly.parquet", stations_path="config/stations.json")
           fc_client = CachedRateLimitedClient(min_delay_s=1.5)
           fc_parts = []
           for st in stations:
