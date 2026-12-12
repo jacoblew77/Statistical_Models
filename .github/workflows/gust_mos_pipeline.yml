@@ -47,6 +47,8 @@ jobs:
             data/obs_hourly.parquet
             data/nwp_gfs_hist.parquet
             data/nwp_hrrr_hist.parquet
+            data/merged_gfs_full.parquet
+            data/merged_hrrr_full.parquet
           key: gust-mos-cache-v2-${{ inputs.model_key || 'gfs' }}-${{ runner.os }}
           restore-keys: |
             gust-mos-cache-v2-gfs-${{ runner.os }}
@@ -83,24 +85,20 @@ jobs:
 
           obs_parquet = Path("data/obs_hourly.parquet")
           hist_cache_parquet = Path(f"data/nwp_{model_key}_hist.parquet")
+          merged_cache_parquet = Path(f"data/merged_{model_key}_full.parquet")
 
           if exp_test:
-              if not (obs_parquet.exists() and hist_cache_parquet.exists()):
+              if not merged_cache_parquet.exists():
                   raise RuntimeError(
-                      f"Missing cached files for EXP_TEST ({obs_parquet} or {hist_cache_parquet}). "
-                      "Run a full GFS retrain first with test_exp_features unchecked."
+                      f"Full merged dataset not found at {merged_cache_parquet}. "
+                      "Run a full workflow first with test_exp_features unchecked."
                   )
-              obs_df = pd.read_parquet(obs_parquet)
-              hist_nwp_df = pd.read_parquet(hist_cache_parquet)
-              merged = pd.merge(obs_df, hist_nwp_df, on=["station_id", "hour_utc"], how="inner")
-              print(
-                  f"[{model_key.upper()}][EXP_TEST] Loaded obs={len(obs_df)} rows, "
-                  f"hist_nwp={len(hist_nwp_df)} rows, inner_merged={len(merged)} rows."
-              )
+              merged = pd.read_parquet(merged_cache_parquet)
+              print(f"[{model_key.upper()}][EXP_TEST] Loaded full cached merge: {len(merged)} rows from {merged_cache_parquet}")
               if len(merged) < 20000:
                   raise RuntimeError(
-                      f"Aborting EXP_TEST: inner-merged dataset has only {len(merged)} rows "
-                      "(expected ~43,242 rows for 5 stations x 365 days). Run a full GFS retrain first."
+                      f"Aborting EXP_TEST: {merged_cache_parquet} has only {len(merged)} rows "
+                      "(expected ~43,242 rows for 5 stations x 365 days)."
                   )
               train_and_evaluate(
                   merged,
@@ -145,6 +143,12 @@ jobs:
 
                   print(f"[{model_key.upper()}] Step 3/4: Merging & training MOS + lead-time stats...")
                   merged = pd.merge(obs_df, hist_nwp_df, on=["station_id", "hour_utc"], how="inner")
+                  if len(merged) >= 20000:
+                      merged.to_parquet(merged_cache_parquet, index=False)
+                      print(f"[{model_key.upper()}] Saved full merged dataset ({len(merged)} rows) -> {merged_cache_parquet}")
+                  else:
+                      print(f"[{model_key.upper()}] WARNING: merged only has {len(merged)} rows; not overwriting {merged_cache_parquet}.")
+
                   train_and_evaluate(
                       merged,
                       stations,
