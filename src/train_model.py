@@ -8,6 +8,17 @@ from sklearn.metrics import mean_absolute_error, root_mean_squared_error
 from sklearn.model_selection import TimeSeriesSplit
 
 
+def _log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def _progress_bar(current: int, total: int, width: int = 20) -> str:
+    safe_total = max(1, int(total))
+    safe_cur = max(0, min(int(current), safe_total))
+    filled = int(round((safe_cur / safe_total) * width))
+    return f"[{'#' * filled}{'-' * (width - filled)}] {safe_cur}/{safe_total}"
+
+
 NETWORK_GROUPS = (
     "ASOS_AWOS",
     "RAWS",
@@ -61,7 +72,7 @@ def _circular_diff_deg(a_deg: np.ndarray, b_deg: float | np.ndarray) -> np.ndarr
 def add_features(
     df: pd.DataFrame,
     stations_meta: dict,
-    enable_exp_features: bool = False,
+    enable_exp_features: bool = True,
 ) -> pd.DataFrame:
     out = df.sort_values(["station_id", "hour_utc"]).copy()
     out["elev_m"] = out["station_id"].map(lambda s: float(stations_meta[s]["elevation_m"]))
@@ -187,7 +198,6 @@ def add_features(
     out["nwp_gust_next_1h"] = grp.shift(-1).fillna(out["nwp_gust_10m"])
     out["nwp_gust_ramp_1h"] = out["nwp_gust_10m"] - out["nwp_gust_prev_1h"]
 
-    # Optional experimental features for controlled A/B testing
     if enable_exp_features:
         out["exp_gust_excess_mph"] = nwp_gust - spd10
         out["exp_gust_excess_ratio"] = nwp_gust / np.maximum(spd10, 0.5)
@@ -410,11 +420,50 @@ def _station_error_summary(sub_df: pd.DataFrame) -> dict:
     }
 
 
+def _build_self_iteration_report(bundle: dict, test_df: pd.DataFrame, metrics: dict, cols: list[str]) -> dict:
+    importances = {}
+    for name in ("weighted_model", "pooled_model", "q10_model", "q90_model"):
+        m = bundle.get(name)
+        if m is not None and hasattr(m, "feature_importances_"):
+            pairs = sorted(
+                zip(cols, [int(v) for v in m.feature_importances_]),
+                key=lambda x: x[1],
+                reverse=True,
+            )
+            importances[name] = [{"feature": k, "split_gain_count": v} for k, v in pairs[:20]]
+
+    err = test_df["pred_gust_mph"].to_numpy() - test_df["target_gust_mph"].to_numpy()
+    abs_err = np.abs(err)
+    work = test_df[["station_id", "hour_utc", "forecast_day", "target_gust_mph", "nwp_gust_10m", "pred_gust_mph", "pred_q10_mph", "pred_q90_mph"]].copy()
+    work["signed_error_mph"] = np.round(err, 2)
+    work["abs_error_mph"] = np.round(abs_err, 2)
+    work["hour_utc_str"] = pd.to_datetime(work["hour_utc"]).dt.strftime("%Y-%m-%d %H:%M UTC")
+    worst_rows = (
+        work.sort_values("abs_error_mph", ascending=False)
+        .head(35)[
+            ["station_id", "hour_utc_str", "forecast_day", "target_gust_mph", "nwp_gust_10m", "pred_gust_mph", "pred_q10_mph", "pred_q90_mph", "signed_error_mph", "abs_error_mph"]
+        ]
+        .to_dict(orient="records")
+    )
+
+    by_station_gust_ge_25 = {}
+    for sid, grp in test_df.groupby("station_id"):
+        hi = grp[grp["target_gust_mph"] >= 25.0]
+        by_station_gust_ge_25[sid] = _error_metrics_for_slice(hi)
+
+    return {
+        "summary_metrics": metrics,
+        "top_feature_importances": importances,
+        "station_high_gust_ge_25": by_station_gust_ge_25,
+        "worst_35_test_errors": worst_rows,
+    }
+
+
 def _print_pasteable_summary(metrics: dict) -> None:
     model_tag = metrics.get("model_key", "gfs").upper()
-    exp_tag = "EXP_ON" if metrics.get("enable_exp_features") else "EXP_OFF"
+    mode_tag = "CORE_57" if metrics.get("enable_exp_features") else "BASE_49"
     lines = [
-        f"=== GUST MOS EVALUATION SUMMARY ({model_tag} | {exp_tag}) ===",
+        f"=== GUST MOS EVALUATION SUMMARY ({model_tag} | {mode_tag}) ===",
         f"Rows: total={metrics['n_total']} train={metrics['n_train']} test={metrics['n_test']} features={len(metrics['features'])}",
         f"Holdout MAE : MOS={metrics['mos_mae_mph']} mph (Weighted={metrics['weighted_holdout_mae_mph']} mph, Pooled={metrics['pooled_holdout_mae_mph']} mph) vs Raw={metrics['raw_nwp_mae_mph']} mph",
         f"Holdout RMSE: MOS={metrics['mos_rmse_mph']} mph vs Raw={metrics['raw_nwp_rmse_mph']} mph",
@@ -439,18 +488,29 @@ def _print_pasteable_summary(metrics: dict) -> None:
         lines.append(
             f"Station {sid:6s}: n_test={sm['n_test']} strat={strat:18s} | MOS MAE={sm['mos_mae_mph']} mph (bias={sm['mos_bias_mph']}) vs Raw MAE={sm['raw_nwp_mae_mph']} mph | PI80={sm['pi80_coverage']} (w={sm['pi80_avg_width_mph']} mph)"
         )
+    if metrics.get("diagnostic_report_path"):
+        lines.append(f"Diagnostic  : {metrics['diagnostic_report_path']}")
     lines.append("=== END SUMMARY ===")
-    print("\n" + "\n".join(lines) + "\n")
+    _log("\n" + "\n".join(lines) + "\n")
 
 
-def _fit_bundle_on_split(train_df: pd.DataFrame, cols: list[str], stations: list[dict]) -> dict:
+def _fit_bundle_on_split(
+    train_df: pd.DataFrame,
+    cols: list[str],
+    stations: list[dict],
+    tag: str = "",
+) -> dict:
+    prefix_lbl = f"[{tag}] " if tag else ""
+    _log(f"{prefix_lbl}{_progress_bar(1, 4)} Fitting pooled L1 model...")
     pooled_model = _make_regressor("regression_l1", n_estimators=250, num_leaves=23, min_child_samples=30)
     pooled_model.fit(train_df[cols], train_df["target_gust_mph"])
 
     weights = _compute_station_weights(train_df)
+    _log(f"{prefix_lbl}{_progress_bar(2, 4)} Fitting station-weighted L1 model...")
     weighted_model = _make_regressor("regression_l1", n_estimators=250, num_leaves=23, min_child_samples=30)
     weighted_model.fit(train_df[cols], train_df["target_gust_mph"], sample_weight=weights)
 
+    _log(f"{prefix_lbl}{_progress_bar(3, 4)} Fitting Q10 & Q90 interval models...")
     q10_model = _make_regressor("quantile", alpha=0.10, n_estimators=200, num_leaves=19, min_child_samples=35)
     q10_model.fit(train_df[cols], train_df["target_gust_mph"], sample_weight=weights)
 
@@ -460,7 +520,8 @@ def _fit_bundle_on_split(train_df: pd.DataFrame, cols: list[str], stations: list
     per_station_models = {}
     station_strategy = {}
 
-    for st in stations:
+    _log(f"{prefix_lbl}{_progress_bar(4, 4)} Evaluating per-station routing across {len(stations)} stations...")
+    for s_idx, st in enumerate(stations, start=1):
         sid = st["id"]
         st_tr = train_df[train_df["station_id"] == sid]
         if len(st_tr) < 250:
@@ -492,6 +553,7 @@ def _fit_bundle_on_split(train_df: pd.DataFrame, cols: list[str], stations: list
                 station_strategy[sid] = "weighted"
         else:
             station_strategy[sid] = "weighted"
+        _log(f"{prefix_lbl}  Station {_progress_bar(s_idx, len(stations))} {sid}: {station_strategy[sid]}")
 
     return {
         "cols": cols,
@@ -510,14 +572,14 @@ def train_and_evaluate(
     model_dir: str = "models",
     model_key: str = "gfs",
     artifact_prefix: str | None = None,
-    enable_exp_features: bool = False,
+    enable_exp_features: bool = True,
     save_canonical: bool = True,
 ):
     Path(model_dir).mkdir(parents=True, exist_ok=True)
     meta = {s["id"]: s for s in stations}
     prefix = (artifact_prefix or model_key).strip().lower()
 
-    print(f"[{model_key.upper()}] Preparing features (enable_exp_features={enable_exp_features})...")
+    _log(f"[{model_key.upper()}] Preparing features (enable_exp_features={enable_exp_features})...")
     df = (
         add_features(merged_df, meta, enable_exp_features=enable_exp_features)
         .dropna(subset=["target_gust_mph", "nwp_gust_10m"])
@@ -531,35 +593,39 @@ def train_and_evaluate(
     ]
     if enable_exp_features:
         cols += [c for c in EXP_FEATURE_COLS if c in df.columns]
+    _log(f"[{model_key.upper()}] Active feature count: {len(cols)} across {len(df)} valid rows.")
 
     cv_maes, cv_weighted_maes, cv_pooled_maes, cv_raw_maes = [], [], [], []
     if len(df) >= 120:
         n_splits = min(4, max(2, len(df) // 60))
         tscv = TimeSeriesSplit(n_splits=n_splits)
         for fold_idx, (tr_idx, va_idx) in enumerate(tscv.split(df), start=1):
-            print(f"[{model_key.upper()}] Rolling CV fold {fold_idx}/{n_splits}...")
+            _log(f"[{model_key.upper()}] Rolling CV {_progress_bar(fold_idx, n_splits)} (train={len(tr_idx)}, val={len(va_idx)})...")
             tr_part = df.iloc[tr_idx]
             va_part = df.iloc[va_idx]
-            fold_bundle = _fit_bundle_on_split(tr_part, cols, stations)
+            fold_bundle = _fit_bundle_on_split(tr_part, cols, stations, tag=f"{model_key.upper()}|CV{fold_idx}")
             va_pred = _predict_with_bundle(fold_bundle, va_part, cols)
             va_w = np.clip(fold_bundle["weighted_model"].predict(va_part[cols]), 0.0, None)
             va_p = np.clip(fold_bundle["pooled_model"].predict(va_part[cols]), 0.0, None)
             va_actual = va_part["target_gust_mph"].to_numpy()
             va_raw = va_part["nwp_gust_10m"].to_numpy()
 
-            cv_maes.append(float(mean_absolute_error(va_actual, va_pred)))
+            fold_mae = float(mean_absolute_error(va_actual, va_pred))
+            cv_maes.append(fold_mae)
             cv_weighted_maes.append(float(mean_absolute_error(va_actual, va_w)))
             cv_pooled_maes.append(float(mean_absolute_error(va_actual, va_p)))
             cv_raw_maes.append(float(mean_absolute_error(va_actual, va_raw)))
+            _log(f"[{model_key.upper()}] CV fold {fold_idx}/{n_splits} complete -> MOS MAE={fold_mae:.2f} mph")
 
-    print(f"[{model_key.upper()}] Fitting full chronological train split + quantile bounds...")
+    _log(f"[{model_key.upper()}] Fitting full chronological train split + quantile bounds...")
     split_idx = int(len(df) * 0.8)
     train_df, test_df = df.iloc[:split_idx].copy(), df.iloc[split_idx:].copy()
 
-    bundle = _fit_bundle_on_split(train_df, cols, stations)
+    bundle = _fit_bundle_on_split(train_df, cols, stations, tag=f"{model_key.upper()}|FULL")
     bundle["model_key"] = model_key
     bundle["enable_exp_features"] = enable_exp_features
 
+    _log(f"[{model_key.upper()}] Scoring {len(test_df)} holdout rows & computing error slices...")
     test_df["pred_gust_mph"] = _predict_with_bundle(bundle, test_df, cols)
     q10_test, q90_test = _predict_interval_with_bundle(bundle, test_df, cols, test_df["pred_gust_mph"].to_numpy())
     test_df["pred_q10_mph"] = q10_test
@@ -591,6 +657,7 @@ def train_and_evaluate(
         ),
     }
 
+    diag_path = Path(model_dir) / f"eval_report_{prefix}.json"
     metrics = {
         "model_key": model_key,
         "enable_exp_features": enable_exp_features,
@@ -614,15 +681,19 @@ def train_and_evaluate(
         "by_station": by_station,
         "by_forecast_day": by_forecast_day,
         "error_slices": error_slices,
+        "diagnostic_report_path": str(diag_path),
         "features": cols,
     }
 
     joblib.dump(bundle, Path(model_dir) / f"gust_mos_{prefix}.joblib")
     (Path(model_dir) / f"metrics_{prefix}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    diag_payload = _build_self_iteration_report(bundle, test_df, metrics, cols)
+    diag_path.write_text(json.dumps(diag_payload, indent=2), encoding="utf-8")
 
     if save_canonical:
         joblib.dump(bundle, Path(model_dir) / "gust_mos_lgbm.joblib")
         (Path(model_dir) / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+        (Path(model_dir) / "eval_report_latest.json").write_text(json.dumps(diag_payload, indent=2), encoding="utf-8")
 
     _print_pasteable_summary(metrics)
     return bundle, metrics
