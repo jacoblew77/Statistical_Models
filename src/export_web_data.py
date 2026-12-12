@@ -3,7 +3,13 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from train_model import add_features
+from train_model import _predict_with_bundle, add_features
+
+
+def _generate_mos_predictions(model_or_bundle, featurized_df: pd.DataFrame, feat_cols: list[str]) -> np.ndarray:
+    if isinstance(model_or_bundle, dict) and "weighted_model" in model_or_bundle and "pooled_model" in model_or_bundle:
+        return np.clip(_predict_with_bundle(model_or_bundle, featurized_df, feat_cols), 0.0, None)
+    return np.clip(model_or_bundle.predict(featurized_df[feat_cols]), 0.0, None)
 
 
 def export_for_pages(
@@ -14,14 +20,14 @@ def export_for_pages(
     out_dir: str = "docs/data",
 ):
     Path(out_dir).mkdir(parents=True, exist_ok=True)
-    model = joblib.load(model_path)
+    model_obj = joblib.load(model_path)
     metrics = json.loads(Path(metrics_path).read_text(encoding="utf-8"))
     meta = {s["id"]: s for s in stations}
     feat_cols = metrics["features"]
     by_station_metrics = metrics.get("by_station", {})
 
-    featurized = add_features(forecast_df, meta).dropna(subset=["nwp_gust_10m"])
-    featurized["mos_gust_mph"] = np.clip(model.predict(featurized[feat_cols]), 0.0, None).round(1)
+    featurized = add_features(forecast_df, meta).dropna(subset=["nwp_gust_10m"]).copy()
+    featurized["mos_gust_mph"] = _generate_mos_predictions(model_obj, featurized, feat_cols).round(1)
 
     catalog = []
     for st in stations:
