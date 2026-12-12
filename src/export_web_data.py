@@ -15,9 +15,10 @@ def export_for_pages(
 ):
     Path(out_dir).mkdir(parents=True, exist_ok=True)
     model = joblib.load(model_path)
-    metrics = json.loads(Path(metrics_path).read_text())
+    metrics = json.loads(Path(metrics_path).read_text(encoding="utf-8"))
     meta = {s["id"]: s for s in stations}
     feat_cols = metrics["features"]
+    by_station_metrics = metrics.get("by_station", {})
 
     featurized = add_features(forecast_df, meta).dropna(subset=["nwp_gust_10m"])
     featurized["mos_gust_mph"] = np.clip(model.predict(featurized[feat_cols]), 0.0, None).round(1)
@@ -35,12 +36,17 @@ def export_for_pages(
             }
             for _, r in sub.iterrows()
         ]
+        st_metrics = by_station_metrics.get(sid) or {
+            "mos_mae_mph": metrics.get("mos_mae_mph"),
+            "raw_nwp_mae_mph": metrics.get("raw_nwp_mae_mph"),
+        }
         station_payload = {
             **st,
             "model_metrics": metrics,
+            "station_metrics": st_metrics,
             "forecast": series,
         }
-        (Path(out_dir) / f"{sid}.json").write_text(json.dumps(station_payload, indent=2))
+        (Path(out_dir) / f"{sid}.json").write_text(json.dumps(station_payload, indent=2), encoding="utf-8")
         catalog.append({
             "id": sid,
             "name": st["name"],
@@ -51,4 +57,4 @@ def export_for_pages(
             "max_mos_gust_mph": max((x["mos_gust_mph"] for x in series), default=None),
         })
 
-    (Path(out_dir) / "stations.json").write_text(json.dumps(catalog, indent=2))
+    (Path(out_dir) / "stations.json").write_text(json.dumps(catalog, indent=2), encoding="utf-8")
