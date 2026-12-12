@@ -1,0 +1,20 @@
+[
+  {
+    "id": "ASBTP",
+    "name": "Snowbowl Top Patrol",
+    "network": "AVALANCHE / MESONET",
+    "lat": 35.32581,
+    "lon": -111.68559,
+    "elevation_m": 3522,
+    "max_mos_gust_mph": 35.8
+  },
+  {
+    "id": "KFLG",
+    "name": "Flagstaff Pulliam Airport",
+    "network": "ASOS",
+    "lat": 35.1403,
+    "lon": -111.6692,
+    "elevation_m": 2137,
+    "max_mos_gust_mph": 28.2
+  }
+]
