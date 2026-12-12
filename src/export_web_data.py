@@ -77,13 +77,23 @@ def _predict_series(
     return np.round(med, 2), np.round(q10, 2), np.round(q90, 2)
 
 
-def _fetch_recent_raw_gusts(stids: list[str], lookback_hours: int = 24) -> dict[str, list[dict]]:
-    """Fetch every reliable native/10-minute wind gust observation over the last `lookback_hours`."""
+def _fetch_recent_subhourly_gusts(stids: list[str], lookback_hours: int = 24) -> dict[str, list[dict]]:
+    """Fetch dense native/10-minute gust observations over `lookback_hours` with local cache reuse."""
     token = (os.environ.get("SYNOPTIC_TOKEN") or "").strip()
-    if not token or not stids:
-        return {}
+    cache_file = Path("data/cache/recent_subhourly_gusts.json")
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
 
     now_utc = datetime.now(timezone.utc)
+    if not token:
+        if cache_file.exists():
+            try:
+                cached = json.loads(cache_file.read_text(encoding="utf-8"))
+                if isinstance(cached, dict):
+                    return cached.get("stations") or {}
+            except Exception:
+                pass
+        return {}
+
     start_dt = now_utc - timedelta(hours=max(1, int(lookback_hours)))
     params = {
         "token": token,
@@ -95,10 +105,17 @@ def _fetch_recent_raw_gusts(stids: list[str], lookback_hours: int = 24) -> dict[
         "output": "json",
     }
     try:
-        resp = requests.get(SYNOPTIC_TS_URL, params=params, timeout=45)
+        resp = requests.get(SYNOPTIC_TS_URL, params=params, timeout=60)
         resp.raise_for_status()
         payload = resp.json()
     except Exception:
+        if cache_file.exists():
+            try:
+                cached = json.loads(cache_file.read_text(encoding="utf-8"))
+                if isinstance(cached, dict):
+                    return cached.get("stations") or {}
+            except Exception:
+                pass
         return {}
 
     by_sid: dict[str, list[dict]] = {sid: [] for sid in stids}
@@ -144,27 +161,20 @@ def _fetch_recent_raw_gusts(stids: list[str], lookback_hours: int = 24) -> dict[
 
         by_sid[sid].sort(key=lambda item: item["timestamp_utc"])
 
+    cache_file.write_text(
+        json.dumps({"fetched_at_utc": now_utc.isoformat(), "stations": by_sid}),
+        encoding="utf-8",
+    )
     return by_sid
 
 
-def export_for_pages(
-    stations: list[dict],
+def _score_model_forecast(
     fc_df: pd.DataFrame,
-    obs_path: str = "data/obs_hourly.parquet",
-    model_path: str = "models/gust_mos_lgbm.joblib",
-    out_dir: str = "docs/data",
-    model_key: str = "gfs",
-    history_archive_path: str | None = None,
-    subhourly_lookback_hours: int = 24,
-) -> None:
-    out_root = Path(out_dir)
-    out_root.mkdir(parents=True, exist_ok=True)
-    for old_json in out_root.glob("*.json"):
-        old_json.unlink()
-
+    stations: list[dict],
+    bundle: dict,
+    obs_lookup: dict[tuple[str, pd.Timestamp], float],
+) -> dict[str, list[dict]]:
     meta = {s["id"]: s for s in stations}
-    stids = [s["id"] for s in stations]
-    bundle = joblib.load(model_path)
     enable_exp = bool(bundle.get("enable_exp_features", True))
 
     work_fc = fc_df.copy()
@@ -186,34 +196,50 @@ def export_for_pages(
         pd.to_numeric(feat_df.get("nwp_gust_10m", 0.0), errors="coerce").fillna(0.0), 2
     )
 
-    hist_file = Path(history_archive_path or f"data/cache/forecast_archive_{model_key.lower()}.parquet")
-    hist_file.parent.mkdir(parents=True, exist_ok=True)
-    snap_cols = [
-        "station_id",
-        "hour_utc",
-        "mos_gust_mph",
-        "pred_q10_mph",
-        "pred_q90_mph",
-        "raw_nwp_gust_mph",
-        "forecast_lead_hours",
-    ]
-    avail_snap_cols = [c for c in snap_cols if c in feat_df.columns]
-    snap_df = feat_df[avail_snap_cols].copy()
-    snap_df["model_key"] = model_key.lower()
-    if hist_file.exists():
-        try:
-            prev_snap = pd.read_parquet(hist_file)
-            prev_snap["hour_utc"] = pd.to_datetime(prev_snap["hour_utc"], utc=True, errors="coerce")
-            combined_snap = (
-                pd.concat([prev_snap, snap_df], ignore_index=True)
-                .drop_duplicates(subset=["station_id", "hour_utc"], keep="last")
-                .sort_values(["station_id", "hour_utc"])
+    out_by_sid: dict[str, list[dict]] = {}
+    for st in stations:
+        sid = st["id"]
+        st_fc = feat_df[feat_df["station_id"] == sid].sort_values("hour_utc")
+        records = []
+        for r in st_fc.itertuples(index=False):
+            ts_utc = pd.Timestamp(r.hour_utc)
+            overlap_obs = obs_lookup.get((sid, ts_utc))
+            records.append(
+                {
+                    "hour_utc": ts_utc.isoformat(),
+                    "forecast_day": int(getattr(r, "forecast_day", 1)),
+                    "mos_gust_mph": float(r.mos_gust_mph),
+                    "pred_q10_mph": float(r.pred_q10_mph),
+                    "pred_q90_mph": float(r.pred_q90_mph),
+                    "raw_nwp_gust_mph": float(r.raw_nwp_gust_mph),
+                    "overlap_obs_gust_mph": overlap_obs,
+                }
             )
-        except Exception:
-            combined_snap = snap_df
-    else:
-        combined_snap = snap_df
-    combined_snap.to_parquet(hist_file, index=False)
+        out_by_sid[sid] = records
+    return out_by_sid
+
+
+def export_for_pages(
+    stations: list[dict],
+    fc_df: pd.DataFrame,
+    obs_path: str = "data/obs_hourly.parquet",
+    model_path: str = "models/gust_mos_lgbm.joblib",
+    out_dir: str = "docs/data",
+    model_key: str = "gfs",
+    history_archive_path: str | None = None,
+    subhourly_lookback_hours: int = 24,
+    hrrr_fc_df: pd.DataFrame | None = None,
+    hrrr_model_path: str = "models/gust_mos_hrrr.joblib",
+    gfs_fc_df: pd.DataFrame | None = None,
+    gfs_model_path: str = "models/gust_mos_gfs.joblib",
+) -> None:
+    out_root = Path(out_dir)
+    out_root.mkdir(parents=True, exist_ok=True)
+    for old_json in out_root.glob("*.json"):
+        old_json.unlink()
+
+    stids = [s["id"] for s in stations]
+    updated_at_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     obs_file = Path(obs_path)
     if obs_file.exists():
@@ -230,7 +256,25 @@ def export_for_pages(
             if pd.notna(g_val):
                 obs_lookup[(str(row.station_id), pd.Timestamp(row.hour_utc))] = round(float(g_val), 2)
 
-    subhourly_by_sid = _fetch_recent_raw_gusts(stids, lookback_hours=subhourly_lookback_hours)
+    subhourly_by_sid = _fetch_recent_subhourly_gusts(stids, lookback_hours=subhourly_lookback_hours)
+
+    # Load GFS bundle & forecast series
+    gfs_bundle_file = Path(gfs_model_path if Path(gfs_model_path).exists() else model_path)
+    gfs_bundle = joblib.load(gfs_bundle_file)
+    gfs_source_df = gfs_fc_df if (gfs_fc_df is not None and not gfs_fc_df.empty) else fc_df
+    gfs_series_by_sid = _score_model_forecast(gfs_source_df, stations, gfs_bundle, obs_lookup)
+
+    # Load HRRR bundle & forecast series if available
+    hrrr_bundle_file = Path(hrrr_model_path)
+    hrrr_series_by_sid: dict[str, list[dict]] = {}
+    if hrrr_bundle_file.exists():
+        hrrr_bundle = joblib.load(hrrr_bundle_file)
+        if hrrr_fc_df is not None and not hrrr_fc_df.empty:
+            hrrr_series_by_sid = _score_model_forecast(hrrr_fc_df, stations, hrrr_bundle, obs_lookup)
+
+    default_key = model_key.lower() if model_key.lower() in {"gfs", "hrrr"} and (
+        model_key.lower() != "hrrr" or bool(hrrr_series_by_sid)
+    ) else "gfs"
 
     index_items = []
     for st in stations:
@@ -245,24 +289,14 @@ def export_for_pages(
                 ts_utc = pd.Timestamp(r.hour_utc)
                 g_raw = gust_series.iloc[r_idx]
                 r3_val = roll3_max.iloc[r_idx]
-                hist_match = combined_snap[
-                    (combined_snap["station_id"] == sid) & (combined_snap["hour_utc"] == ts_utc)
-                ]
-                prev_fc_gust = (
-                    round(float(hist_match.iloc[-1]["mos_gust_mph"]), 2)
-                    if not hist_match.empty and pd.notna(hist_match.iloc[-1].get("mos_gust_mph"))
-                    else None
-                )
                 recent_obs_records.append(
                     {
                         "hour_utc": ts_utc.isoformat(),
                         "obs_gust_mph": round(float(g_raw), 2) if pd.notna(g_raw) else None,
                         "rolling_3h_max_mph": round(float(r3_val), 2) if pd.notna(r3_val) else None,
-                        "prior_forecast_gust_mph": prev_fc_gust,
                     }
                 )
 
-        # Fallback to hourly obs points if native sub-hourly fetch returned empty for a station
         raw_sub = subhourly_by_sid.get(sid) or []
         if not raw_sub and recent_obs_records:
             raw_sub = [
@@ -275,29 +309,16 @@ def export_for_pages(
                 if rec["obs_gust_mph"] is not None
             ]
 
-        st_fc = feat_df[feat_df["station_id"] == sid].sort_values("hour_utc")
-        forecast_records = []
-        for r in st_fc.itertuples(index=False):
-            ts_utc = pd.Timestamp(r.hour_utc)
-            overlap_obs = obs_lookup.get((sid, ts_utc))
-            forecast_records.append(
-                {
-                    "hour_utc": ts_utc.isoformat(),
-                    "forecast_day": int(getattr(r, "forecast_day", 1)),
-                    "mos_gust_mph": float(r.mos_gust_mph),
-                    "pred_q10_mph": float(r.pred_q10_mph),
-                    "pred_q90_mph": float(r.pred_q90_mph),
-                    "raw_nwp_gust_mph": float(r.raw_nwp_gust_mph),
-                    "overlap_obs_gust_mph": overlap_obs,
-                }
-            )
+        gfs_fc = gfs_series_by_sid.get(sid, [])
+        hrrr_fc = hrrr_series_by_sid.get(sid, [])
+        active_fc = hrrr_fc if (default_key == "hrrr" and hrrr_fc) else gfs_fc
 
         latest_obs_gust = (
             raw_sub[-1]["obs_gust_mph"]
             if raw_sub
             else (recent_obs_records[-1]["obs_gust_mph"] if recent_obs_records else None)
         )
-        peak_fc_gust = max((item["mos_gust_mph"] for item in forecast_records), default=None)
+        peak_fc_gust = max((item["mos_gust_mph"] for item in active_fc), default=None)
 
         station_payload = {
             "station_id": sid,
@@ -307,10 +328,15 @@ def export_for_pages(
             "elevation_m": st.get("elevation_m"),
             "network_group": st.get("network_group", "OTHER"),
             "station_role": st.get("station_role", "candidate_station"),
-            "model_key": model_key.lower(),
+            "default_model_key": default_key,
+            "model_updated_utc": updated_at_utc,
             "recent_obs": recent_obs_records,
             "subhourly_obs": raw_sub,
-            "forecast": forecast_records,
+            "forecast": active_fc,
+            "models": {
+                "gfs": gfs_fc,
+                "hrrr": hrrr_fc,
+            },
         }
         (out_root / f"{sid}.json").write_text(json.dumps(station_payload, indent=2), encoding="utf-8")
 
@@ -325,8 +351,15 @@ def export_for_pages(
                 "station_role": st.get("station_role", "candidate_station"),
                 "latest_obs_gust_mph": latest_obs_gust,
                 "peak_forecast_gust_mph": peak_fc_gust,
+                "model_updated_utc": updated_at_utc,
+                "has_hrrr": bool(hrrr_fc),
                 "data_file": f"data/{sid}.json",
             }
         )
 
-    (out_root / "stations_index.json").write_text(json.dumps(index_items, indent=2), encoding="utf-8")
+    index_payload = {
+        "model_updated_utc": updated_at_utc,
+        "default_model_key": default_key,
+        "stations": index_items,
+    }
+    (out_root / "stations_index.json").write_text(json.dumps(index_payload, indent=2), encoding="utf-8")
