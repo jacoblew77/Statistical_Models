@@ -53,18 +53,21 @@ def classify_network_group(raw_net: str | None) -> str:
     return "OTHER"
 
 
-def _circular_diff_deg(a_deg: np.ndarray, b_deg: float) -> np.ndarray:
+def _circular_diff_deg(a_deg: np.ndarray, b_deg: float | np.ndarray) -> np.ndarray:
     """Smallest signed angular difference in degrees in [-180, 180]."""
     return ((a_deg - b_deg + 180.0) % 360.0) - 180.0
 
 
-def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
+def add_features(
+    df: pd.DataFrame,
+    stations_meta: dict,
+    enable_exp_features: bool = False,
+) -> pd.DataFrame:
     out = df.sort_values(["station_id", "hour_utc"]).copy()
     out["elev_m"] = out["station_id"].map(lambda s: float(stations_meta[s]["elevation_m"]))
     out["lat"] = out["station_id"].map(lambda s: float(stations_meta[s]["lat"]))
     out["lon"] = out["station_id"].map(lambda s: float(stations_meta[s]["lon"]))
 
-    # Lead-time conditioning (1..120h / Day 1..5)
     if "forecast_lead_hours" in out.columns:
         lead_h = pd.to_numeric(out["forecast_lead_hours"], errors="coerce").fillna(24.0).clip(1.0, 120.0)
     else:
@@ -94,6 +97,7 @@ def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
     out["sensor_gust_bias_prior"] = out["network_group"].map(NETWORK_GUST_BIAS_PRIOR).fillna(0.0).astype(float)
 
     nwp_gust = out["nwp_gust_10m"].fillna(0.0)
+    spd10 = out["nwp_speed_10m"].fillna(0.0)
     out["sensor_scaled_gust_prior"] = nwp_gust * out["sensor_mast_factor_prior"] + out["sensor_gust_bias_prior"]
     out["network_x_nwp_gust"] = out["network_group_code"].astype(float) * nwp_gust
     out["lead_x_nwp_gust"] = out["forecast_lead_hours"] * nwp_gust
@@ -119,7 +123,7 @@ def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
     out["ne_flow_alignment"] = np.cos(ne_diff_rad)
     out["ne_lee_mask"] = np.clip(out["ne_flow_alignment"], 0.0, 1.0)
     out["ne_lee_gust_potential"] = out["ne_lee_mask"] * nwp_gust
-    out["ne_lee_ridge_interaction"] = out["ne_lee_mask"] * out["is_high_ridge"] * out["nwp_speed_10m"].fillna(0.0)
+    out["ne_lee_ridge_interaction"] = out["ne_lee_mask"] * out["is_high_ridge"] * spd10
     out["network_x_ne_lee"] = out["network_group_code"].astype(float) * out["ne_lee_mask"]
 
     out["cross_ne_sw_abs"] = np.abs(np.sin(ne_diff_rad))
@@ -150,7 +154,6 @@ def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
         + np.maximum(0.0, -out["temp_tendency_3h"]) * 0.4
     )
 
-    spd10 = out["nwp_speed_10m"].fillna(0.0)
     base_inv_m = 250.0 + 35.0 * spd10 + 45.0 * np.maximum(0.0, out["temp_tendency_3h"])
     if "nwp_speed_80m" in out.columns:
         spd80 = out["nwp_speed_80m"].fillna(spd10)
@@ -183,6 +186,36 @@ def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
     out["nwp_gust_prev_1h"] = grp.shift(1).fillna(out["nwp_gust_10m"])
     out["nwp_gust_next_1h"] = grp.shift(-1).fillna(out["nwp_gust_10m"])
     out["nwp_gust_ramp_1h"] = out["nwp_gust_10m"] - out["nwp_gust_prev_1h"]
+
+    # Optional experimental features for controlled A/B testing
+    if enable_exp_features:
+        out["exp_gust_excess_mph"] = nwp_gust - spd10
+        out["exp_gust_excess_ratio"] = nwp_gust / np.maximum(spd10, 0.5)
+
+        prev_dir = out.groupby("station_id")["nwp_dir_10m"].shift(1).fillna(out["nwp_dir_10m"]).to_numpy(dtype=float)
+        out["exp_dir_shift_1h_abs"] = np.abs(_circular_diff_deg(dir_deg, prev_dir))
+        out["exp_dir_shift_x_gust"] = out["exp_dir_shift_1h_abs"] * nwp_gust
+
+        if "nwp_speed_80m" in out.columns:
+            spd80 = out["nwp_speed_80m"].fillna(spd10)
+            out["exp_ratio_80_10"] = spd80 / np.maximum(spd10, 0.5)
+            out["exp_ne_lee_shear_80_10"] = out["ne_lee_mask"] * (spd80 - spd10)
+            out["exp_ridge_lee_jet_proxy"] = (
+                out["ne_lee_mask"]
+                * out["is_high_ridge"]
+                * np.maximum(0.0, spd80 - spd10)
+                * (1.0 + 0.25 * out["inv_near_peak_flag"])
+            )
+        else:
+            out["exp_ratio_80_10"] = 1.0
+            out["exp_ne_lee_shear_80_10"] = 0.0
+            out["exp_ridge_lee_jet_proxy"] = out["ne_lee_mask"] * out["is_high_ridge"] * out["inv_near_peak_flag"] * spd10
+
+        out["exp_lee_inversion_jet_idx"] = (
+            out["ne_lee_mask"]
+            * out["inversion_strength_proxy_f"]
+            * (0.5 + 0.5 * out["inv_near_peak_flag"])
+        )
 
     return out
 
@@ -241,6 +274,17 @@ OPTIONAL_FEATURE_COLS = [
     "lapse_rate_c_km",
     "obs_sample_count",
     "obs_has_gust_flag",
+]
+
+EXP_FEATURE_COLS = [
+    "exp_gust_excess_mph",
+    "exp_gust_excess_ratio",
+    "exp_dir_shift_1h_abs",
+    "exp_dir_shift_x_gust",
+    "exp_ratio_80_10",
+    "exp_ne_lee_shear_80_10",
+    "exp_ridge_lee_jet_proxy",
+    "exp_lee_inversion_jet_idx",
 ]
 
 
@@ -327,6 +371,7 @@ def _error_metrics_for_slice(sub_df: pd.DataFrame) -> dict:
             "n": 0,
             "raw_nwp_mae_mph": None,
             "mos_mae_mph": None,
+            "mos_bias_mph": None,
             "mos_rmse_mph": None,
             "pi80_coverage": None,
             "pi80_avg_width_mph": None,
@@ -342,6 +387,7 @@ def _error_metrics_for_slice(sub_df: pd.DataFrame) -> dict:
         "n": int(len(sub_df)),
         "raw_nwp_mae_mph": round(float(mean_absolute_error(actual, raw)), 2),
         "mos_mae_mph": round(float(mean_absolute_error(actual, pred)), 2),
+        "mos_bias_mph": round(float(np.mean(pred - actual)), 2),
         "mos_rmse_mph": round(float(root_mean_squared_error(actual, pred)), 2),
         "pi80_coverage": round(float(np.mean(in_band)), 3),
         "pi80_avg_width_mph": round(float(np.mean(q90 - q10)), 2),
@@ -355,6 +401,7 @@ def _station_error_summary(sub_df: pd.DataFrame) -> dict:
         "n_test": base["n"],
         "raw_nwp_mae_mph": base["raw_nwp_mae_mph"],
         "mos_mae_mph": base["mos_mae_mph"],
+        "mos_bias_mph": base["mos_bias_mph"],
         "weighted_mae_mph": round(float(mean_absolute_error(sub_df["target_gust_mph"].to_numpy(), w_pred)), 2) if len(w_pred) else None,
         "raw_nwp_rmse_mph": round(float(root_mean_squared_error(sub_df["target_gust_mph"].to_numpy(), sub_df["nwp_gust_10m"].to_numpy())), 2) if len(w_pred) else None,
         "mos_rmse_mph": base["mos_rmse_mph"],
@@ -365,8 +412,9 @@ def _station_error_summary(sub_df: pd.DataFrame) -> dict:
 
 def _print_pasteable_summary(metrics: dict) -> None:
     model_tag = metrics.get("model_key", "gfs").upper()
+    exp_tag = "EXP_ON" if metrics.get("enable_exp_features") else "EXP_OFF"
     lines = [
-        f"=== GUST MOS EVALUATION SUMMARY ({model_tag}) ===",
+        f"=== GUST MOS EVALUATION SUMMARY ({model_tag} | {exp_tag}) ===",
         f"Rows: total={metrics['n_total']} train={metrics['n_train']} test={metrics['n_test']} features={len(metrics['features'])}",
         f"Holdout MAE : MOS={metrics['mos_mae_mph']} mph (Weighted={metrics['weighted_holdout_mae_mph']} mph, Pooled={metrics['pooled_holdout_mae_mph']} mph) vs Raw={metrics['raw_nwp_mae_mph']} mph",
         f"Holdout RMSE: MOS={metrics['mos_rmse_mph']} mph vs Raw={metrics['raw_nwp_rmse_mph']} mph",
@@ -376,6 +424,11 @@ def _print_pasteable_summary(metrics: dict) -> None:
         lines.append(
             f"Rolling CV  : MOS={metrics['cv_mos_mae_mph']} mph (Weighted={metrics['cv_weighted_mae_mph']} mph, Pooled={metrics['cv_pooled_mae_mph']} mph) vs Raw={metrics['cv_raw_mae_mph']} mph ({metrics['cv_folds']} folds)"
         )
+    for slice_name, sm in (metrics.get("error_slices") or {}).items():
+        if sm.get("mos_mae_mph") is not None:
+            lines.append(
+                f"Slice {slice_name:14s}: n={sm['n']:4d} | MOS MAE={sm['mos_mae_mph']} mph (bias={sm['mos_bias_mph']} mph) vs Raw MAE={sm['raw_nwp_mae_mph']} mph"
+            )
     for d_key, dm in (metrics.get("by_forecast_day") or {}).items():
         if dm.get("mos_mae_mph") is not None:
             lines.append(
@@ -384,7 +437,7 @@ def _print_pasteable_summary(metrics: dict) -> None:
     for sid, sm in (metrics.get("by_station") or {}).items():
         strat = metrics.get("station_strategy", {}).get(sid, "weighted")
         lines.append(
-            f"Station {sid:6s}: n_test={sm['n_test']} strat={strat:18s} | MOS MAE={sm['mos_mae_mph']} mph vs Raw MAE={sm['raw_nwp_mae_mph']} mph | PI80={sm['pi80_coverage']} (w={sm['pi80_avg_width_mph']} mph)"
+            f"Station {sid:6s}: n_test={sm['n_test']} strat={strat:18s} | MOS MAE={sm['mos_mae_mph']} mph (bias={sm['mos_bias_mph']}) vs Raw MAE={sm['raw_nwp_mae_mph']} mph | PI80={sm['pi80_coverage']} (w={sm['pi80_avg_width_mph']} mph)"
         )
     lines.append("=== END SUMMARY ===")
     print("\n" + "\n".join(lines) + "\n")
@@ -457,14 +510,16 @@ def train_and_evaluate(
     model_dir: str = "models",
     model_key: str = "gfs",
     artifact_prefix: str | None = None,
+    enable_exp_features: bool = False,
+    save_canonical: bool = True,
 ):
     Path(model_dir).mkdir(parents=True, exist_ok=True)
     meta = {s["id"]: s for s in stations}
     prefix = (artifact_prefix or model_key).strip().lower()
 
-    print(f"[{model_key.upper()}] Preparing features and filtering observations...")
+    print(f"[{model_key.upper()}] Preparing features (enable_exp_features={enable_exp_features})...")
     df = (
-        add_features(merged_df, meta)
+        add_features(merged_df, meta, enable_exp_features=enable_exp_features)
         .dropna(subset=["target_gust_mph", "nwp_gust_10m"])
         .sort_values("hour_utc")
         .reset_index(drop=True)
@@ -474,6 +529,8 @@ def train_and_evaluate(
     cols = [c for c in BASE_FEATURE_COLS if c in df.columns] + [
         c for c in OPTIONAL_FEATURE_COLS if c in df.columns
     ]
+    if enable_exp_features:
+        cols += [c for c in EXP_FEATURE_COLS if c in df.columns]
 
     cv_maes, cv_weighted_maes, cv_pooled_maes, cv_raw_maes = [], [], [], []
     if len(df) >= 120:
@@ -501,6 +558,7 @@ def train_and_evaluate(
 
     bundle = _fit_bundle_on_split(train_df, cols, stations)
     bundle["model_key"] = model_key
+    bundle["enable_exp_features"] = enable_exp_features
 
     test_df["pred_gust_mph"] = _predict_with_bundle(bundle, test_df, cols)
     q10_test, q90_test = _predict_interval_with_bundle(bundle, test_df, cols, test_df["pred_gust_mph"].to_numpy())
@@ -524,9 +582,18 @@ def train_and_evaluate(
         f"day_{d}": _error_metrics_for_slice(test_df[test_df["forecast_day"] == d])
         for d in range(1, 6)
     }
+    error_slices = {
+        "gust_ge_25": _error_metrics_for_slice(test_df[test_df["target_gust_mph"] >= 25.0]),
+        "gust_ge_35": _error_metrics_for_slice(test_df[test_df["target_gust_mph"] >= 35.0]),
+        "ne_flow": _error_metrics_for_slice(test_df[test_df["ne_lee_mask"] >= 0.5]),
+        "asbtp_ne_flow": _error_metrics_for_slice(
+            test_df[(test_df["station_id"] == "ASBTP") & (test_df["ne_lee_mask"] >= 0.5)]
+        ),
+    }
 
     metrics = {
         "model_key": model_key,
+        "enable_exp_features": enable_exp_features,
         "n_total": int(len(df)),
         "n_train": int(len(train_df)),
         "n_test": int(len(test_df)),
@@ -546,17 +613,16 @@ def train_and_evaluate(
         "station_strategy": bundle["station_strategy"],
         "by_station": by_station,
         "by_forecast_day": by_forecast_day,
+        "error_slices": error_slices,
         "features": cols,
     }
 
-    model_path = Path(model_dir) / f"gust_mos_{prefix}.joblib"
-    metrics_path = Path(model_dir) / f"metrics_{prefix}.json"
-    joblib.dump(bundle, model_path)
-    metrics_path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    joblib.dump(bundle, Path(model_dir) / f"gust_mos_{prefix}.joblib")
+    (Path(model_dir) / f"metrics_{prefix}.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
 
-    # Keep canonical model/metrics aliases in sync for default readers
-    joblib.dump(bundle, Path(model_dir) / "gust_mos_lgbm.joblib")
-    (Path(model_dir) / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    if save_canonical:
+        joblib.dump(bundle, Path(model_dir) / "gust_mos_lgbm.joblib")
+        (Path(model_dir) / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
 
     _print_pasteable_summary(metrics)
     return bundle, metrics
