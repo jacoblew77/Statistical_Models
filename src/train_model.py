@@ -590,7 +590,7 @@ def train_and_evaluate(
     artifact_prefix: str | None = None,
     enable_exp_features: bool = True,
     save_canonical: bool = True,
-    drop_zero_gust_on_high_nwp: bool = False,
+    drop_zero_gust_on_high_nwp: bool = True,
 ):
     Path(model_dir).mkdir(parents=True, exist_ok=True)
     meta = {s["id"]: s for s in stations}
