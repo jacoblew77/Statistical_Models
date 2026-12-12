@@ -77,34 +77,17 @@ def _predict_series(
     return np.round(med, 2), np.round(q10, 2), np.round(q90, 2)
 
 
-def _extract_gust_array(obs_block: dict) -> list:
-    """Find the best wind_gust sensor array in a Synoptic OBSERVATIONS dictionary."""
+def _extract_sensor_array(obs_block: dict, prefix: str) -> list:
+    """Find the best matching sensor array in a Synoptic OBSERVATIONS dictionary."""
     if not isinstance(obs_block, dict):
         return []
-    preferred_keys = [
+    keys = [
         k
         for k in obs_block.keys()
-        if "gust" in str(k).lower() and isinstance(obs_block.get(k), list)
+        if prefix in str(k).lower() and isinstance(obs_block.get(k), list)
     ]
-    preferred_keys.sort(key=lambda k: (0 if "wind_gust" in str(k).lower() else 1, str(k)))
-    for key in preferred_keys:
-        arr = obs_block.get(key) or []
-        if any(v is not None for v in arr):
-            return arr
-    return []
-
-
-def _extract_speed_array(obs_block: dict) -> list:
-    """Find the best wind_speed sensor array in a Synoptic OBSERVATIONS dictionary."""
-    if not isinstance(obs_block, dict):
-        return []
-    preferred_keys = [
-        k
-        for k in obs_block.keys()
-        if "wind_speed" in str(k).lower() and isinstance(obs_block.get(k), list)
-    ]
-    preferred_keys.sort(key=lambda k: str(k))
-    for key in preferred_keys:
+    keys.sort(key=lambda k: (0 if str(k).lower().startswith(f"{prefix}_set_1") else 1, str(k)))
+    for key in keys:
         arr = obs_block.get(key) or []
         if any(v is not None for v in arr):
             return arr
@@ -119,16 +102,18 @@ def _fetch_subhourly_gust_points(stids: list[str], lookback_hours: int = 24) -> 
 
     now_utc = datetime.now(timezone.utc)
     start_dt = now_utc - timedelta(hours=max(1, int(lookback_hours)))
+    by_sid: dict[str, list[dict]] = {sid: [] for sid in stids}
 
     if not token:
+        print("[SUBHOURLY] WARNING: SYNOPTIC_TOKEN is empty; checking local cache.", flush=True)
         if cache_file.exists():
             try:
                 cached = json.loads(cache_file.read_text(encoding="utf-8"))
                 if isinstance(cached, dict) and isinstance(cached.get("stations"), dict):
                     return cached["stations"]
-            except Exception:
-                pass
-        return {sid: [] for sid in stids}
+            except Exception as exc:
+                print(f"[SUBHOURLY] Cache read failed: {exc}", flush=True)
+        return by_sid
 
     params = {
         "token": token,
@@ -136,17 +121,18 @@ def _fetch_subhourly_gust_points(stids: list[str], lookback_hours: int = 24) -> 
         "start": start_dt.strftime("%Y%m%d%H%M"),
         "end": now_utc.strftime("%Y%m%d%H%M"),
         "vars": "wind_gust,wind_speed",
-        "units": "mph",
+        "units": "english,speed|mph",
         "obtimezone": "UTC",
+        "hfmetars": "1",
         "output": "json",
     }
 
-    by_sid: dict[str, list[dict]] = {sid: [] for sid in stids}
     try:
         resp = requests.get(SYNOPTIC_TS_URL, params=params, timeout=60)
         resp.raise_for_status()
         payload = resp.json()
-    except Exception:
+    except Exception as exc:
+        print(f"[SUBHOURLY] ERROR fetching Synoptic timeseries: {exc}", flush=True)
         if cache_file.exists():
             try:
                 cached = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -156,22 +142,45 @@ def _fetch_subhourly_gust_points(stids: list[str], lookback_hours: int = 24) -> 
                 pass
         return by_sid
 
-    for st_obj in payload.get("STATION") or []:
+    summary = payload.get("SUMMARY") or {}
+    raw_stations = payload.get("STATION") or []
+    print(
+        f"[SUBHOURLY] Synoptic code={summary.get('RESPONSE_CODE')} "
+        f"msg={summary.get('RESPONSE_MESSAGE')} stations_returned={len(raw_stations)}",
+        flush=True,
+    )
+
+    total_pts = 0
+    for st_obj in raw_stations:
         sid = str(st_obj.get("STID") or "").strip().upper()
         if sid not in by_sid:
             continue
         obs_block = st_obj.get("OBSERVATIONS") or {}
         times = obs_block.get("date_time") or []
-        gusts = _extract_gust_array(obs_block)
-        speeds = _extract_speed_array(obs_block)
+        gusts = _extract_sensor_array(obs_block, "wind_gust")
+        speeds = _extract_sensor_array(obs_block, "wind_speed")
 
         pts: list[dict] = []
         for idx, t_str in enumerate(times):
             g_raw = gusts[idx] if idx < len(gusts) else None
-            if g_raw is None:
+            s_raw = speeds[idx] if idx < len(speeds) else None
+
+            s_val = None
+            if s_raw is not None:
+                try:
+                    s_tmp = float(s_raw)
+                    if not np.isnan(s_tmp) and 0.0 <= s_tmp <= 160.0:
+                        s_val = round(s_tmp, 2)
+                except (TypeError, ValueError):
+                    s_val = None
+
+            # Use reported gust if present, otherwise fall back to sustained speed
+            # (matches fetch_synoptic.py target_gust_mph behavior for calm intervals)
+            effective_raw = g_raw if g_raw is not None else s_val
+            if effective_raw is None:
                 continue
             try:
-                g_val = float(g_raw)
+                g_val = float(effective_raw)
             except (TypeError, ValueError):
                 continue
             if np.isnan(g_val) or g_val < 0.0 or g_val > 160.0:
@@ -180,15 +189,6 @@ def _fetch_subhourly_gust_points(stids: list[str], lookback_hours: int = 24) -> 
             ts = pd.to_datetime(t_str, utc=True, errors="coerce")
             if pd.isna(ts):
                 continue
-
-            s_val = None
-            if idx < len(speeds) and speeds[idx] is not None:
-                try:
-                    s_tmp = float(speeds[idx])
-                    if not np.isnan(s_tmp) and 0.0 <= s_tmp <= 160.0:
-                        s_val = round(s_tmp, 2)
-                except (TypeError, ValueError):
-                    s_val = None
 
             pts.append(
                 {
@@ -200,11 +200,18 @@ def _fetch_subhourly_gust_points(stids: list[str], lookback_hours: int = 24) -> 
 
         pts.sort(key=lambda item: item["timestamp_utc"])
         by_sid[sid] = pts
+        total_pts += len(pts)
 
-    cache_file.write_text(
-        json.dumps({"fetched_at_utc": now_utc.isoformat(), "stations": by_sid}),
-        encoding="utf-8",
+    sample_counts = ", ".join(
+        f"{sid}={len(by_sid.get(sid, []))}" for sid in stids[:6]
     )
+    print(f"[SUBHOURLY] Parsed {total_pts} native obs points ({sample_counts})", flush=True)
+
+    if total_pts > 0:
+        cache_file.write_text(
+            json.dumps({"fetched_at_utc": now_utc.isoformat(), "stations": by_sid}),
+            encoding="utf-8",
+        )
     return by_sid
 
 
