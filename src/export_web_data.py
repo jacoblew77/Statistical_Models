@@ -77,24 +77,59 @@ def _predict_series(
     return np.round(med, 2), np.round(q10, 2), np.round(q90, 2)
 
 
-def _fetch_recent_subhourly_gusts(stids: list[str], lookback_hours: int = 24) -> dict[str, list[dict]]:
-    """Fetch dense native/10-minute gust observations over `lookback_hours` with local cache reuse."""
+def _extract_gust_array(obs_block: dict) -> list:
+    """Find the best wind_gust sensor array in a Synoptic OBSERVATIONS dictionary."""
+    if not isinstance(obs_block, dict):
+        return []
+    preferred_keys = [
+        k
+        for k in obs_block.keys()
+        if "gust" in str(k).lower() and isinstance(obs_block.get(k), list)
+    ]
+    preferred_keys.sort(key=lambda k: (0 if "wind_gust" in str(k).lower() else 1, str(k)))
+    for key in preferred_keys:
+        arr = obs_block.get(key) or []
+        if any(v is not None for v in arr):
+            return arr
+    return []
+
+
+def _extract_speed_array(obs_block: dict) -> list:
+    """Find the best wind_speed sensor array in a Synoptic OBSERVATIONS dictionary."""
+    if not isinstance(obs_block, dict):
+        return []
+    preferred_keys = [
+        k
+        for k in obs_block.keys()
+        if "wind_speed" in str(k).lower() and isinstance(obs_block.get(k), list)
+    ]
+    preferred_keys.sort(key=lambda k: str(k))
+    for key in preferred_keys:
+        arr = obs_block.get(key) or []
+        if any(v is not None for v in arr):
+            return arr
+    return []
+
+
+def _fetch_subhourly_gust_points(stids: list[str], lookback_hours: int = 24) -> dict[str, list[dict]]:
+    """Fetch every reliable sub-hourly/native wind-gust observation over `lookback_hours`."""
     token = (os.environ.get("SYNOPTIC_TOKEN") or "").strip()
     cache_file = Path("data/cache/recent_subhourly_gusts.json")
     cache_file.parent.mkdir(parents=True, exist_ok=True)
 
     now_utc = datetime.now(timezone.utc)
+    start_dt = now_utc - timedelta(hours=max(1, int(lookback_hours)))
+
     if not token:
         if cache_file.exists():
             try:
                 cached = json.loads(cache_file.read_text(encoding="utf-8"))
-                if isinstance(cached, dict):
-                    return cached.get("stations") or {}
+                if isinstance(cached, dict) and isinstance(cached.get("stations"), dict):
+                    return cached["stations"]
             except Exception:
                 pass
-        return {}
+        return {sid: [] for sid in stids}
 
-    start_dt = now_utc - timedelta(hours=max(1, int(lookback_hours)))
     params = {
         "token": token,
         "stid": ",".join(stids),
@@ -102,8 +137,11 @@ def _fetch_recent_subhourly_gusts(stids: list[str], lookback_hours: int = 24) ->
         "end": now_utc.strftime("%Y%m%d%H%M"),
         "vars": "wind_gust,wind_speed",
         "units": "mph",
+        "obtimezone": "UTC",
         "output": "json",
     }
+
+    by_sid: dict[str, list[dict]] = {sid: [] for sid in stids}
     try:
         resp = requests.get(SYNOPTIC_TS_URL, params=params, timeout=60)
         resp.raise_for_status()
@@ -112,22 +150,22 @@ def _fetch_recent_subhourly_gusts(stids: list[str], lookback_hours: int = 24) ->
         if cache_file.exists():
             try:
                 cached = json.loads(cache_file.read_text(encoding="utf-8"))
-                if isinstance(cached, dict):
-                    return cached.get("stations") or {}
+                if isinstance(cached, dict) and isinstance(cached.get("stations"), dict):
+                    return cached["stations"]
             except Exception:
                 pass
-        return {}
+        return by_sid
 
-    by_sid: dict[str, list[dict]] = {sid: [] for sid in stids}
     for st_obj in payload.get("STATION") or []:
         sid = str(st_obj.get("STID") or "").strip().upper()
         if sid not in by_sid:
             continue
         obs_block = st_obj.get("OBSERVATIONS") or {}
         times = obs_block.get("date_time") or []
-        gusts = obs_block.get("wind_gust_set_1") or obs_block.get("wind_gust") or []
-        speeds = obs_block.get("wind_speed_set_1") or obs_block.get("wind_speed") or []
+        gusts = _extract_gust_array(obs_block)
+        speeds = _extract_speed_array(obs_block)
 
+        pts: list[dict] = []
         for idx, t_str in enumerate(times):
             g_raw = gusts[idx] if idx < len(gusts) else None
             if g_raw is None:
@@ -138,6 +176,7 @@ def _fetch_recent_subhourly_gusts(stids: list[str], lookback_hours: int = 24) ->
                 continue
             if np.isnan(g_val) or g_val < 0.0 or g_val > 160.0:
                 continue
+
             ts = pd.to_datetime(t_str, utc=True, errors="coerce")
             if pd.isna(ts):
                 continue
@@ -151,7 +190,7 @@ def _fetch_recent_subhourly_gusts(stids: list[str], lookback_hours: int = 24) ->
                 except (TypeError, ValueError):
                     s_val = None
 
-            by_sid[sid].append(
+            pts.append(
                 {
                     "timestamp_utc": ts.isoformat(),
                     "obs_gust_mph": round(g_val, 2),
@@ -159,7 +198,8 @@ def _fetch_recent_subhourly_gusts(stids: list[str], lookback_hours: int = 24) ->
                 }
             )
 
-        by_sid[sid].sort(key=lambda item: item["timestamp_utc"])
+        pts.sort(key=lambda item: item["timestamp_utc"])
+        by_sid[sid] = pts
 
     cache_file.write_text(
         json.dumps({"fetched_at_utc": now_utc.isoformat(), "stations": by_sid}),
@@ -256,15 +296,13 @@ def export_for_pages(
             if pd.notna(g_val):
                 obs_lookup[(str(row.station_id), pd.Timestamp(row.hour_utc))] = round(float(g_val), 2)
 
-    subhourly_by_sid = _fetch_recent_subhourly_gusts(stids, lookback_hours=subhourly_lookback_hours)
+    subhourly_by_sid = _fetch_subhourly_gust_points(stids, lookback_hours=subhourly_lookback_hours)
 
-    # Load GFS bundle & forecast series
     gfs_bundle_file = Path(gfs_model_path if Path(gfs_model_path).exists() else model_path)
     gfs_bundle = joblib.load(gfs_bundle_file)
     gfs_source_df = gfs_fc_df if (gfs_fc_df is not None and not gfs_fc_df.empty) else fc_df
     gfs_series_by_sid = _score_model_forecast(gfs_source_df, stations, gfs_bundle, obs_lookup)
 
-    # Load HRRR bundle & forecast series if available
     hrrr_bundle_file = Path(hrrr_model_path)
     hrrr_series_by_sid: dict[str, list[dict]] = {}
     if hrrr_bundle_file.exists():
@@ -272,52 +310,22 @@ def export_for_pages(
         if hrrr_fc_df is not None and not hrrr_fc_df.empty:
             hrrr_series_by_sid = _score_model_forecast(hrrr_fc_df, stations, hrrr_bundle, obs_lookup)
 
-    default_key = model_key.lower() if model_key.lower() in {"gfs", "hrrr"} and (
-        model_key.lower() != "hrrr" or bool(hrrr_series_by_sid)
-    ) else "gfs"
+    default_key = (
+        model_key.lower()
+        if model_key.lower() in {"gfs", "hrrr"} and (model_key.lower() != "hrrr" or bool(hrrr_series_by_sid))
+        else "gfs"
+    )
 
     index_items = []
     for st in stations:
         sid = st["id"]
-        st_obs = obs_df[obs_df["station_id"] == sid].sort_values("hour_utc")
-        recent_obs_records = []
-        if not st_obs.empty:
-            tail_obs = st_obs.tail(12).copy()
-            gust_series = pd.to_numeric(tail_obs.get("target_gust_mph", np.nan), errors="coerce")
-            roll3_max = gust_series.rolling(3, min_periods=1).max()
-            for r_idx, r in enumerate(tail_obs.itertuples(index=False)):
-                ts_utc = pd.Timestamp(r.hour_utc)
-                g_raw = gust_series.iloc[r_idx]
-                r3_val = roll3_max.iloc[r_idx]
-                recent_obs_records.append(
-                    {
-                        "hour_utc": ts_utc.isoformat(),
-                        "obs_gust_mph": round(float(g_raw), 2) if pd.notna(g_raw) else None,
-                        "rolling_3h_max_mph": round(float(r3_val), 2) if pd.notna(r3_val) else None,
-                    }
-                )
-
-        raw_sub = subhourly_by_sid.get(sid) or []
-        if not raw_sub and recent_obs_records:
-            raw_sub = [
-                {
-                    "timestamp_utc": rec["hour_utc"],
-                    "obs_gust_mph": rec["obs_gust_mph"],
-                    "wind_speed_mph": None,
-                }
-                for rec in recent_obs_records
-                if rec["obs_gust_mph"] is not None
-            ]
+        sub_pts = subhourly_by_sid.get(sid) or []
 
         gfs_fc = gfs_series_by_sid.get(sid, [])
         hrrr_fc = hrrr_series_by_sid.get(sid, [])
         active_fc = hrrr_fc if (default_key == "hrrr" and hrrr_fc) else gfs_fc
 
-        latest_obs_gust = (
-            raw_sub[-1]["obs_gust_mph"]
-            if raw_sub
-            else (recent_obs_records[-1]["obs_gust_mph"] if recent_obs_records else None)
-        )
+        latest_obs_gust = sub_pts[-1]["obs_gust_mph"] if sub_pts else None
         peak_fc_gust = max((item["mos_gust_mph"] for item in active_fc), default=None)
 
         station_payload = {
@@ -330,8 +338,7 @@ def export_for_pages(
             "station_role": st.get("station_role", "candidate_station"),
             "default_model_key": default_key,
             "model_updated_utc": updated_at_utc,
-            "recent_obs": recent_obs_records,
-            "subhourly_obs": raw_sub,
+            "subhourly_obs": sub_pts,
             "forecast": active_fc,
             "models": {
                 "gfs": gfs_fc,
