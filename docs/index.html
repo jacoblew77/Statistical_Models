@@ -6,12 +6,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
-    body { margin: 0; font-family: system-ui, sans-serif; display: grid; grid-template-columns: 1fr 380px; height: 100vh; }
+    body { margin: 0; font-family: system-ui, sans-serif; display: grid; grid-template-columns: 1fr 420px; height: 100vh; }
     #map { width: 100%; height: 100%; }
     #panel { padding: 16px; overflow-y: auto; border-left: 1px solid #ddd; background: #fafafa; }
+    .chart-box { position: relative; height: 210px; margin: 12px 0; background: #fff; border: 1px solid #e5e5e5; border-radius: 6px; padding: 8px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
     th, td { padding: 6px; border-bottom: 1px solid #e5e5e5; text-align: left; }
-    @media (max-width: 800px) { body { grid-template-columns: 1fr; grid-template-rows: 55vh 45vh; } }
+    @media (max-width: 850px) { body { grid-template-columns: 1fr; grid-template-rows: 50vh 50vh; } }
   </style>
 </head>
 <body>
@@ -20,8 +21,13 @@
     <h2>Station Gust Model</h2>
     <p id="status">Click a station marker on the map.</p>
     <div id="details"></div>
+    <div class="chart-box" id="chartWrap" style="display:none;">
+      <canvas id="gustChart"></canvas>
+    </div>
+    <div id="tableWrap"></div>
   </div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
