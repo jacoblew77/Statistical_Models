@@ -6,7 +6,7 @@
     "lat": 35.32581,
     "lon": -111.68559,
     "elevation_m": 3522,
-    "max_mos_gust_mph": 47.2
+    "max_mos_gust_mph": 52.7
   },
   {
     "id": "KFLG",
@@ -15,7 +15,7 @@
     "lat": 35.1403,
     "lon": -111.6692,
     "elevation_m": 2137,
-    "max_mos_gust_mph": 36.5
+    "max_mos_gust_mph": 37.8
   },
   {
     "id": "KPGA",
@@ -33,7 +33,7 @@
     "lat": 35.0219,
     "lon": -110.7225,
     "elevation_m": 1505,
-    "max_mos_gust_mph": 20.4
+    "max_mos_gust_mph": 18.9
   },
   {
     "id": "KSJN",
@@ -42,6 +42,6 @@
     "lat": 34.5186,
     "lon": -109.3783,
     "elevation_m": 1748,
-    "max_mos_gust_mph": 18.2
+    "max_mos_gust_mph": 17.3
   }
 ]
