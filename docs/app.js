@@ -62,16 +62,17 @@ async function loadStation(stationId) {
   const res = await fetch(`./data/${stationId}.json`);
   const data = await res.json();
   const m = data.model_metrics || {};
+  const sm = data.station_metrics || m;
   const pts = (data.forecast || []).slice(0, 24);
 
   const cvText = m.cv_mos_mae_mph != null
-    ? ` · CV MAE (${m.cv_folds} folds): <strong>${m.cv_mos_mae_mph} mph</strong>`
+    ? ` · Pooled CV MAE (${m.cv_folds} folds): <strong>${m.cv_mos_mae_mph} mph</strong>`
     : "";
 
   document.getElementById("details").innerHTML = `
     <h3>${data.name} (${data.id})</h3>
     <p><strong>Network:</strong> ${data.network} · <strong>Elev:</strong> ${data.elevation_m} m</p>
-    <p><strong>Holdout MAE:</strong> ${m.mos_mae_mph ?? "-"} mph (Raw NWP: ${m.raw_nwp_mae_mph ?? "-"} mph)${cvText}</p>
+    <p><strong>Station Holdout MAE:</strong> ${sm.mos_mae_mph ?? "-"} mph (Raw NWP: ${sm.raw_nwp_mae_mph ?? "-"} mph)${cvText}</p>
   `;
 
   renderGustChart(data.name, pts);
