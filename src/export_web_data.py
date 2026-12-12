@@ -3,13 +3,18 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from train_model import _predict_with_bundle, add_features
+from train_model import _predict_interval_with_bundle, _predict_with_bundle, add_features
 
 
-def _generate_mos_predictions(model_or_bundle, featurized_df: pd.DataFrame, feat_cols: list[str]) -> np.ndarray:
+def _generate_mos_outputs(model_or_bundle, featurized_df: pd.DataFrame, feat_cols: list[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     if isinstance(model_or_bundle, dict) and "weighted_model" in model_or_bundle and "pooled_model" in model_or_bundle:
-        return np.clip(_predict_with_bundle(model_or_bundle, featurized_df, feat_cols), 0.0, None)
-    return np.clip(model_or_bundle.predict(featurized_df[feat_cols]), 0.0, None)
+        med = np.clip(_predict_with_bundle(model_or_bundle, featurized_df, feat_cols), 0.0, None)
+        q10, q90 = _predict_interval_with_bundle(model_or_bundle, featurized_df, feat_cols, med)
+        return med, q10, q90
+
+    med = np.clip(model_or_bundle.predict(featurized_df[feat_cols]), 0.0, None)
+    spread = np.maximum(2.5, 0.25 * med)
+    return med, np.clip(med - spread, 0.0, None), np.clip(med + spread, med, None)
 
 
 def export_for_pages(
@@ -33,7 +38,10 @@ def export_for_pages(
         fc_prep["obs_has_gust_flag"] = 1.0
 
     featurized = add_features(fc_prep, meta).dropna(subset=["nwp_gust_10m"]).copy()
-    featurized["mos_gust_mph"] = _generate_mos_predictions(model_obj, featurized, feat_cols).round(1)
+    med, q10, q90 = _generate_mos_outputs(model_obj, featurized, feat_cols)
+    featurized["mos_gust_mph"] = med.round(1)
+    featurized["gust_q10_mph"] = q10.round(1)
+    featurized["gust_q90_mph"] = q90.round(1)
 
     catalog = []
     for st in stations:
@@ -44,6 +52,8 @@ def export_for_pages(
                 "time_utc": r["hour_utc"].isoformat(),
                 "raw_gust_mph": round(float(r["nwp_gust_10m"]), 1),
                 "mos_gust_mph": float(r["mos_gust_mph"]),
+                "gust_q10_mph": float(r["gust_q10_mph"]),
+                "gust_q90_mph": float(r["gust_q90_mph"]),
                 "speed_10m_mph": round(float(r["nwp_speed_10m"]), 1) if pd.notna(r.get("nwp_speed_10m")) else None,
             }
             for _, r in sub.iterrows()
