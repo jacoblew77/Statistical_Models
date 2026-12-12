@@ -8,7 +8,7 @@ on:
       retrain_model:
         description: "Retrain the LightGBM gust MOS model before generating forecasts"
         type: boolean
-        default: true
+        default: false
       run_cv:
         description: "Run 4-fold rolling CV during retrain (slower; false recommended for multi-year/large station runs)"
         type: boolean
@@ -100,22 +100,20 @@ jobs:
           else:
               raise ValueError(f"Unsupported model_key '{raw_model_key}'. Expected 'gfs', 'hrrr', or 'both'.")
 
-          retrain_flag = str(os.environ.get("RETRAIN_MODEL", "true")).lower() == "true"
+          retrain_flag = str(os.environ.get("RETRAIN_MODEL", "false")).lower() == "true"
           run_cv_flag = str(os.environ.get("RUN_CV", "false")).lower() == "true"
           model_missing = not (Path("models/gust_mos_lgbm.joblib").exists() and Path("models/metrics.json").exists())
           obs_days = int(os.environ.get("OBS_DAYS", "365"))
           nwp_days = int(os.environ.get("NWP_DAYS", "365"))
           nwp_chunk_days = 90 if nwp_days >= 180 else 30
-          log(
-              f"Stations count={len(stations)}, models={models_to_run}, "
-              f"obs_days={obs_days}, nwp_days={nwp_days}, nwp_chunk_days={nwp_chunk_days}, run_cv={run_cv_flag}"
-          )
 
           if retrain_flag or model_missing:
               log(f"[OBS] {bar(1, len(models_to_run) + 1)} Syncing {obs_days}d Synoptic observations...")
               backfill_synoptic(stids, days=obs_days, chunk_days=14, out_path="data/obs_hourly.parquet", stations_path="config/stations.json")
-          obs_df = pd.read_parquet("data/obs_hourly.parquet")
+          obs_df = pd.read_parquet("data/obs_hourly.parquet") if Path("data/obs_hourly.parquet").exists() else pd.DataFrame()
           log(f"[OBS] Loaded {len(obs_df)} observation rows.")
+
+          forecasts_by_model: dict[str, pd.DataFrame] = {}
 
           for m_idx, m_key in enumerate(models_to_run, start=1):
               forecast_days = 5 if m_key == "gfs" else 2
@@ -131,7 +129,6 @@ jobs:
                   if hist_cache_parquet.exists():
                       existing_hist = pd.read_parquet(hist_cache_parquet)
                       hist_parts.append(existing_hist)
-                      log(f"[{m_key.upper()}] Loaded {len(existing_hist)} cached historical rows from {hist_cache_parquet}")
 
                   for s_idx, st in enumerate(stations, start=1):
                       hdf = fetch_station_historical(hist_client, st, days_back=nwp_days, model_key=m_key, chunk_days=nwp_chunk_days)
@@ -148,15 +145,11 @@ jobs:
                       .drop_duplicates(subset=["station_id", "hour_utc"], keep="last")
                   )
                   hist_nwp_df.to_parquet(hist_cache_parquet, index=False)
-                  log(f"[{m_key.upper()}] Cached {len(hist_nwp_df)} historical NWP rows -> {hist_cache_parquet}")
 
                   merged = pd.merge(obs_df, hist_nwp_df, on=["station_id", "hour_utc"], how="inner")
                   min_merged_rows = max(5000, len(stations) * 1500)
                   if len(merged) >= min_merged_rows:
                       merged.to_parquet(merged_cache_parquet, index=False)
-                      log(f"[{m_key.upper()}] Saved full merged dataset ({len(merged)} rows) -> {merged_cache_parquet}")
-                  else:
-                      log(f"[{m_key.upper()}] WARNING: merged only has {len(merged)} rows; not overwriting {merged_cache_parquet}.")
 
                   train_and_evaluate(
                       merged,
@@ -179,13 +172,18 @@ jobs:
                       log(f"[{m_key.upper()}] Live forecast {bar(s_idx, len(stations))} ({st['id']})")
               if not fc_parts:
                   raise RuntimeError(f"No forecast {m_key.upper()} rows returned from Open-Meteo.")
-              fc_df = pd.concat(fc_parts, ignore_index=True)
+              forecasts_by_model[m_key] = pd.concat(fc_parts, ignore_index=True)
 
-              if is_primary_export:
-                  export_for_pages(stations, fc_df)
-                  log(f"[{m_key.upper()}] Primary dashboard export complete.")
-              else:
-                  log(f"[{m_key.upper()}] Secondary model forecast fetched ({len(fc_df)} rows).")
+          primary_key = models_to_run[0]
+          primary_fc = forecasts_by_model[primary_key]
+          export_for_pages(
+              stations,
+              primary_fc,
+              model_key=primary_key,
+              gfs_fc_df=forecasts_by_model.get("gfs"),
+              hrrr_fc_df=forecasts_by_model.get("hrrr"),
+          )
+          log("Dashboard export complete for GFS and HRRR.")
           EOF
 
       - name: Save cache even if job stops early
@@ -214,5 +212,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -f config/stations.json models/gust_mos_lgbm.joblib models/gust_mos_gfs.joblib models/gust_mos_hrrr.joblib models/metrics.json models/metrics_gfs.json models/metrics_hrrr.json models/eval_report_combined.json docs/data
-          git diff --staged --quiet || git commit -m "Speed-optimized dual-model gust MOS run"
+          git diff --staged --quiet || git commit -m "Refresh forecasts and station UI with GFS/HRRR toggle and subhourly obs"
           git push
