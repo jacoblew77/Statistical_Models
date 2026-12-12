@@ -17,12 +17,6 @@ NETWORK_GROUPS = (
     "OTHER",
 )
 
-# Relative mast-height / gust-exposure priors for conditioning across networks:
-# - ASOS/AWOS: standard ~10 m exposure baseline (1.00)
-# - RAWS: lower ~6 m (20 ft) mast / frequent sheltering -> lower raw gust baseline (~0.82)
-# - RWIS: highway/canyon/bridge sensors with mixed shelter/channeling (~0.90)
-# - CWOP: varied citizen/mesonet siting & cadence (~0.88)
-# - MOUNTAIN_MESONET: high-ridge / alpine exposure (~1.18)
 NETWORK_MAST_PRIOR = {
     "ASOS_AWOS": 1.00,
     "RAWS": 0.82,
@@ -32,7 +26,6 @@ NETWORK_MAST_PRIOR = {
     "OTHER": 1.00,
 }
 
-# Expected additive gust offset prior (mph) relative to standard ~10m NWP gust guidance
 NETWORK_GUST_BIAS_PRIOR = {
     "ASOS_AWOS": 0.0,
     "RAWS": -2.0,
@@ -71,7 +64,6 @@ def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
     out["lat"] = out["station_id"].map(lambda s: float(stations_meta[s]["lat"]))
     out["lon"] = out["station_id"].map(lambda s: float(stations_meta[s]["lon"]))
 
-    # --- Network & sensor conditioning ---
     if "network" in out.columns:
         raw_net_series = out["network"].fillna("")
     else:
@@ -106,7 +98,6 @@ def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
     out["is_high_ridge"] = (out["elev_m"] >= 2800.0).astype(float)
     out["elev_diff_from_flg_m"] = out["elev_m"] - 2137.0
 
-    # --- Wind direction & directional terrain features ---
     dir_deg = out["nwp_dir_10m"].fillna(0.0).to_numpy(dtype=float)
     rad = np.deg2rad(dir_deg)
     out["dir_sin"] = np.sin(rad)
@@ -124,7 +115,6 @@ def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
     out["canyon_channel_cos"] = np.cos(canyon_rad)
     out["canyon_channel_gust"] = out["canyon_channel_cos"] * nwp_gust * (1.0 - out["is_high_ridge"])
 
-    # --- Inversion height & inversion strength proxies ---
     t2m = out["nwp_temp_2m"].fillna(0.0)
     out["hour_of_day"] = out["hour_utc"].dt.hour
     out["month"] = out["hour_utc"].dt.month
@@ -239,9 +229,15 @@ OPTIONAL_FEATURE_COLS = [
 ]
 
 
-def _make_regressor(n_estimators: int = 250, num_leaves: int = 23, min_child_samples: int = 30) -> LGBMRegressor:
-    return LGBMRegressor(
-        objective="regression_l1",
+def _make_regressor(
+    objective: str = "regression_l1",
+    alpha: float | None = None,
+    n_estimators: int = 250,
+    num_leaves: int = 23,
+    min_child_samples: int = 30,
+) -> LGBMRegressor:
+    kwargs = dict(
+        objective=objective,
         n_estimators=n_estimators,
         learning_rate=0.04,
         num_leaves=num_leaves,
@@ -250,22 +246,18 @@ def _make_regressor(n_estimators: int = 250, num_leaves: int = 23, min_child_sam
         random_state=42,
         verbose=-1,
     )
+    if objective == "quantile" and alpha is not None:
+        kwargs["alpha"] = alpha
+    return LGBMRegressor(**kwargs)
 
 
 def _compute_station_weights(df: pd.DataFrame) -> np.ndarray:
-    """Combine elevation/ridge weighting with subtle network-cadence/reliability conditioning."""
     elev_m = df["elev_m"].to_numpy(dtype=float)
     ridge_boost = 1.0 + 0.6 * np.clip((elev_m - 2100.0) / 1400.0, 0.0, 1.0)
-
     if "network_group" in df.columns:
-        net_factor = np.where(
-            df["network_group"].to_numpy() == "CWOP",
-            0.85,
-            1.0,
-        )
+        net_factor = np.where(df["network_group"].to_numpy() == "CWOP", 0.85, 1.0)
     else:
         net_factor = 1.0
-
     return ridge_boost * net_factor
 
 
@@ -295,6 +287,27 @@ def _predict_with_bundle(bundle: dict, df_part: pd.DataFrame, cols: list[str]) -
     return out_preds
 
 
+def _predict_interval_with_bundle(
+    bundle: dict,
+    df_part: pd.DataFrame,
+    cols: list[str],
+    median_preds: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    q10_model = bundle.get("q10_model")
+    q90_model = bundle.get("q90_model")
+    if q10_model is None or q90_model is None:
+        spread = np.maximum(2.5, 0.25 * median_preds)
+        return np.clip(median_preds - spread, 0.0, None), np.clip(median_preds + spread, median_preds, None)
+
+    raw_q10 = np.clip(q10_model.predict(df_part[cols]), 0.0, None)
+    raw_q90 = np.clip(q90_model.predict(df_part[cols]), 0.0, None)
+
+    # Enforce monotonic ordering q10 <= median <= q90
+    q10 = np.minimum(raw_q10, median_preds)
+    q90 = np.maximum(raw_q90, median_preds)
+    return q10, q90
+
+
 def _station_error_summary(sub_df: pd.DataFrame) -> dict:
     if sub_df.empty:
         return {
@@ -304,11 +317,17 @@ def _station_error_summary(sub_df: pd.DataFrame) -> dict:
             "weighted_mae_mph": None,
             "raw_nwp_rmse_mph": None,
             "mos_rmse_mph": None,
+            "pi80_coverage": None,
+            "pi80_avg_width_mph": None,
         }
     actual = sub_df["target_gust_mph"].to_numpy()
     raw = sub_df["nwp_gust_10m"].to_numpy()
     pred = sub_df["pred_gust_mph"].to_numpy()
     w_pred = sub_df["weighted_pred_mph"].to_numpy()
+    q10 = sub_df["pred_q10_mph"].to_numpy()
+    q90 = sub_df["pred_q90_mph"].to_numpy()
+    in_band = (actual >= q10) & (actual <= q90)
+
     return {
         "n_test": int(len(sub_df)),
         "raw_nwp_mae_mph": round(float(mean_absolute_error(actual, raw)), 2),
@@ -316,15 +335,19 @@ def _station_error_summary(sub_df: pd.DataFrame) -> dict:
         "weighted_mae_mph": round(float(mean_absolute_error(actual, w_pred)), 2),
         "raw_nwp_rmse_mph": round(float(root_mean_squared_error(actual, raw)), 2),
         "mos_rmse_mph": round(float(root_mean_squared_error(actual, pred)), 2),
+        "pi80_coverage": round(float(np.mean(in_band)), 3),
+        "pi80_avg_width_mph": round(float(np.mean(q90 - q10)), 2),
     }
 
 
 def _print_pasteable_summary(metrics: dict) -> None:
+    model_tag = metrics.get("model_key", "hrrr").upper()
     lines = [
-        "=== GUST MOS EVALUATION SUMMARY ===",
+        f"=== GUST MOS EVALUATION SUMMARY ({model_tag}) ===",
         f"Rows: total={metrics['n_total']} train={metrics['n_train']} test={metrics['n_test']} features={len(metrics['features'])}",
         f"Holdout MAE : MOS={metrics['mos_mae_mph']} mph (Weighted={metrics['weighted_holdout_mae_mph']} mph, Pooled={metrics['pooled_holdout_mae_mph']} mph) vs Raw={metrics['raw_nwp_mae_mph']} mph",
         f"Holdout RMSE: MOS={metrics['mos_rmse_mph']} mph vs Raw={metrics['raw_nwp_rmse_mph']} mph",
+        f"PI80 Band   : coverage={metrics.get('pi80_coverage')} avg_width={metrics.get('pi80_avg_width_mph')} mph",
     ]
     if metrics.get("cv_mos_mae_mph") is not None:
         lines.append(
@@ -333,19 +356,25 @@ def _print_pasteable_summary(metrics: dict) -> None:
     for sid, sm in (metrics.get("by_station") or {}).items():
         strat = metrics.get("station_strategy", {}).get(sid, "weighted")
         lines.append(
-            f"Station {sid:6s}: n_test={sm['n_test']} strat={strat:18s} | MOS MAE={sm['mos_mae_mph']} mph (Weighted={sm['weighted_mae_mph']} mph) vs Raw MAE={sm['raw_nwp_mae_mph']} mph"
+            f"Station {sid:6s}: n_test={sm['n_test']} strat={strat:18s} | MOS MAE={sm['mos_mae_mph']} mph vs Raw MAE={sm['raw_nwp_mae_mph']} mph | PI80={sm['pi80_coverage']} (w={sm['pi80_avg_width_mph']} mph)"
         )
     lines.append("=== END SUMMARY ===")
     print("\n" + "\n".join(lines) + "\n")
 
 
 def _fit_bundle_on_split(train_df: pd.DataFrame, cols: list[str], stations: list[dict]) -> dict:
-    pooled_model = _make_regressor(n_estimators=250, num_leaves=23, min_child_samples=30)
+    pooled_model = _make_regressor("regression_l1", n_estimators=250, num_leaves=23, min_child_samples=30)
     pooled_model.fit(train_df[cols], train_df["target_gust_mph"])
 
     weights = _compute_station_weights(train_df)
-    weighted_model = _make_regressor(n_estimators=250, num_leaves=23, min_child_samples=30)
+    weighted_model = _make_regressor("regression_l1", n_estimators=250, num_leaves=23, min_child_samples=30)
     weighted_model.fit(train_df[cols], train_df["target_gust_mph"], sample_weight=weights)
+
+    q10_model = _make_regressor("quantile", alpha=0.10, n_estimators=200, num_leaves=19, min_child_samples=35)
+    q10_model.fit(train_df[cols], train_df["target_gust_mph"], sample_weight=weights)
+
+    q90_model = _make_regressor("quantile", alpha=0.90, n_estimators=200, num_leaves=19, min_child_samples=35)
+    q90_model.fit(train_df[cols], train_df["target_gust_mph"], sample_weight=weights)
 
     per_station_models = {}
     station_strategy = {}
@@ -357,7 +386,7 @@ def _fit_bundle_on_split(train_df: pd.DataFrame, cols: list[str], stations: list
             station_strategy[sid] = "weighted"
             continue
 
-        st_m = _make_regressor(n_estimators=180, num_leaves=15, min_child_samples=25)
+        st_m = _make_regressor("regression_l1", n_estimators=180, num_leaves=15, min_child_samples=25)
         st_m.fit(st_tr[cols], st_tr["target_gust_mph"])
         per_station_models[sid] = st_m
 
@@ -387,12 +416,19 @@ def _fit_bundle_on_split(train_df: pd.DataFrame, cols: list[str], stations: list
         "cols": cols,
         "pooled_model": pooled_model,
         "weighted_model": weighted_model,
+        "q10_model": q10_model,
+        "q90_model": q90_model,
         "per_station_models": per_station_models,
         "station_strategy": station_strategy,
     }
 
 
-def train_and_evaluate(merged_df: pd.DataFrame, stations: list[dict], model_dir: str = "models"):
+def train_and_evaluate(
+    merged_df: pd.DataFrame,
+    stations: list[dict],
+    model_dir: str = "models",
+    model_key: str = "hrrr",
+):
     Path(model_dir).mkdir(parents=True, exist_ok=True)
     meta = {s["id"]: s for s in stations}
 
@@ -431,8 +467,12 @@ def train_and_evaluate(merged_df: pd.DataFrame, stations: list[dict], model_dir:
     train_df, test_df = df.iloc[:split_idx].copy(), df.iloc[split_idx:].copy()
 
     bundle = _fit_bundle_on_split(train_df, cols, stations)
+    bundle["model_key"] = model_key
 
     test_df["pred_gust_mph"] = _predict_with_bundle(bundle, test_df, cols)
+    q10_test, q90_test = _predict_interval_with_bundle(bundle, test_df, cols, test_df["pred_gust_mph"].to_numpy())
+    test_df["pred_q10_mph"] = q10_test
+    test_df["pred_q90_mph"] = q90_test
     test_df["weighted_pred_mph"] = np.clip(bundle["weighted_model"].predict(test_df[cols]), 0.0, None)
     test_df["pooled_pred_mph"] = np.clip(bundle["pooled_model"].predict(test_df[cols]), 0.0, None)
 
@@ -441,6 +481,7 @@ def train_and_evaluate(merged_df: pd.DataFrame, stations: list[dict], model_dir:
     p_preds = test_df["pooled_pred_mph"].to_numpy()
     raw_nwp = test_df["nwp_gust_10m"].to_numpy()
     actual = test_df["target_gust_mph"].to_numpy()
+    in_band = (actual >= q10_test) & (actual <= q90_test)
 
     by_station = {
         st["id"]: _station_error_summary(test_df[test_df["station_id"] == st["id"]])
@@ -448,6 +489,7 @@ def train_and_evaluate(merged_df: pd.DataFrame, stations: list[dict], model_dir:
     }
 
     metrics = {
+        "model_key": model_key,
         "n_total": int(len(df)),
         "n_train": int(len(train_df)),
         "n_test": int(len(test_df)),
@@ -457,6 +499,8 @@ def train_and_evaluate(merged_df: pd.DataFrame, stations: list[dict], model_dir:
         "pooled_holdout_mae_mph": round(float(mean_absolute_error(actual, p_preds)), 2),
         "raw_nwp_rmse_mph": round(float(root_mean_squared_error(actual, raw_nwp)), 2),
         "mos_rmse_mph": round(float(root_mean_squared_error(actual, preds)), 2),
+        "pi80_coverage": round(float(np.mean(in_band)), 3),
+        "pi80_avg_width_mph": round(float(np.mean(q90_test - q10_test)), 2),
         "cv_mos_mae_mph": round(float(np.mean(cv_maes)), 2) if cv_maes else None,
         "cv_weighted_mae_mph": round(float(np.mean(cv_weighted_maes)), 2) if cv_weighted_maes else None,
         "cv_pooled_mae_mph": round(float(np.mean(cv_pooled_maes)), 2) if cv_pooled_maes else None,
