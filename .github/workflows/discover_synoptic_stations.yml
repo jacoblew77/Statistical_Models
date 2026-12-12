@@ -40,11 +40,7 @@ jobs:
           BBOX: ${{ inputs.bbox || '-113.5,34.2,-109.0,37.2' }}
           LIMIT: ${{ inputs.limit || '60' }}
         run: |
-          python src/discover_synoptic_stations.py \
-            --bbox "$BBOX" \
-            --min-years "$MIN_YEARS" \
-            --limit "$LIMIT" \
-            --out "config/stations_candidates.json"
+          python src/discover_synoptic_stations.py --bbox "${{ inputs.bbox || '-113.5,34.2,-109.0,37.2' }}" --min-years "${{ inputs.min_years || '5.0' }}" --limit "${{ inputs.limit || '60' }}" --out "config/stations_candidates.json"
 
       - name: Commit discovered candidate stations to main
         run: |
