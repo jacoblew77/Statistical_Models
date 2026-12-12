@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import joblib
 import numpy as np
@@ -17,6 +18,15 @@ def _progress_bar(current: int, total: int, width: int = 20) -> str:
     safe_cur = max(0, min(int(current), safe_total))
     filled = int(round((safe_cur / safe_total) * width))
     return f"[{'#' * filled}{'-' * (width - filled)}] {safe_cur}/{safe_total}"
+
+
+def _resolve_n_jobs() -> int:
+    raw = (os.environ.get("LGBM_N_JOBS") or "-1").strip()
+    try:
+        val = int(raw)
+        return val if val != 0 else -1
+    except ValueError:
+        return -1
 
 
 NETWORK_GROUPS = (
@@ -83,7 +93,6 @@ def _resolve_active_station_mask(out: pd.DataFrame, stations_meta: dict) -> pd.S
     if meta_flags.notna().all():
         return meta_flags.astype(bool)
 
-    # Fallback: check whether station has an observation within 48 hours of latest timestamp in df
     ts = pd.to_datetime(out["hour_utc"], utc=True, errors="coerce")
     max_ts = ts.max()
     if pd.isna(max_ts):
@@ -239,7 +248,6 @@ def add_features(
     out["nwp_gust_next_1h"] = grp.shift(-1).fillna(nwp_gust)
     out["nwp_gust_ramp_1h"] = nwp_gust - out["nwp_gust_prev_1h"]
 
-    # Only use recent observation residual adjustment for currently active stations
     active_mask = _resolve_active_station_mask(out, stations_meta)
     if "target_gust_mph" in out.columns:
         raw_err = pd.to_numeric(out["target_gust_mph"], errors="coerce") - nwp_gust
@@ -360,17 +368,22 @@ EXP_FEATURE_COLS = [
 def _make_regressor(
     objective: str = "regression_l1",
     alpha: float | None = None,
-    n_estimators: int = 250,
+    n_estimators: int = 220,
     num_leaves: int = 23,
-    min_child_samples: int = 30,
+    min_child_samples: int = 35,
 ) -> LGBMRegressor:
     kwargs = dict(
         objective=objective,
         n_estimators=n_estimators,
-        learning_rate=0.04,
+        learning_rate=0.045,
         num_leaves=num_leaves,
         min_child_samples=min_child_samples,
+        colsample_bytree=0.8,
+        subsample=0.85,
+        subsample_freq=1,
+        max_bin=127,
         subsample_for_bin=20000,
+        n_jobs=_resolve_n_jobs(),
         random_state=42,
         verbose=-1,
     )
@@ -397,27 +410,30 @@ def _compute_station_weights(df: pd.DataFrame) -> np.ndarray:
 
 
 def _predict_with_bundle(bundle: dict, df_part: pd.DataFrame, cols: list[str]) -> np.ndarray:
+    """Fast vectorized batch prediction by station_id instead of row-by-row slicing."""
+    if df_part.empty:
+        return np.empty(0, dtype=float)
+
     weighted_model = bundle["weighted_model"]
     pooled_model = bundle["pooled_model"]
     per_station_models = bundle.get("per_station_models", {})
     station_strategy = bundle.get("station_strategy", {})
 
-    base_weighted = np.clip(weighted_model.predict(df_part[cols]), 0.0, None)
-    base_pooled = np.clip(pooled_model.predict(df_part[cols]), 0.0, None)
+    X_all = df_part[cols]
+    out_preds = np.clip(weighted_model.predict(X_all), 0.0, None)
 
-    out_preds = np.empty(len(df_part), dtype=float)
-    sids = df_part["station_id"].to_numpy()
+    pooled_sids = [sid for sid, st in station_strategy.items() if st == "pooled"]
+    if pooled_sids:
+        p_mask = df_part["station_id"].isin(pooled_sids).to_numpy()
+        if np.any(p_mask):
+            out_preds[p_mask] = np.clip(pooled_model.predict(df_part.loc[p_mask, cols]), 0.0, None)
 
-    for idx, sid in enumerate(sids):
-        strat = station_strategy.get(sid, "weighted")
-        st_model = per_station_models.get(sid)
-        if strat == "per_station_blend" and st_model is not None:
-            st_pred = float(np.clip(st_model.predict(df_part.iloc[[idx]][cols])[0], 0.0, None))
-            out_preds[idx] = 0.65 * st_pred + 0.35 * float(base_weighted[idx])
-        elif strat == "pooled":
-            out_preds[idx] = float(base_pooled[idx])
-        else:
-            out_preds[idx] = float(base_weighted[idx])
+    for sid, st_model in per_station_models.items():
+        if station_strategy.get(sid) == "per_station_blend" and st_model is not None:
+            s_mask = (df_part["station_id"] == sid).to_numpy()
+            if np.any(s_mask):
+                st_pred = np.clip(st_model.predict(df_part.loc[s_mask, cols]), 0.0, None)
+                out_preds[s_mask] = 0.65 * st_pred + 0.35 * out_preds[s_mask]
 
     return out_preds
 
@@ -434,8 +450,9 @@ def _predict_interval_with_bundle(
         spread = np.maximum(2.5, 0.25 * median_preds)
         return np.clip(median_preds - spread, 0.0, None), np.clip(median_preds + spread, median_preds, None)
 
-    raw_q10 = np.clip(q10_model.predict(df_part[cols]), 0.0, None)
-    raw_q90 = np.clip(q90_model.predict(df_part[cols]), 0.0, None)
+    X_all = df_part[cols]
+    raw_q10 = np.clip(q10_model.predict(X_all), 0.0, None)
+    raw_q90 = np.clip(q90_model.predict(X_all), 0.0, None)
     q10 = np.minimum(raw_q10, median_preds)
     q90 = np.maximum(raw_q90, median_preds)
 
@@ -524,7 +541,7 @@ def _build_self_iteration_report(bundle: dict, test_df: pd.DataFrame, metrics: d
     )
 
     by_station_gust_ge_25 = {}
-    for sid, grp in test_df.groupby("station_id"):
+    for sid, grp in test_df.groupby("station_id", sort=False):
         hi = grp[grp["target_gust_mph"] >= 25.0]
         by_station_gust_ge_25[sid] = _error_metrics_for_slice(hi)
 
@@ -593,11 +610,6 @@ def _print_pasteable_summary(metrics: dict) -> None:
             lines.append(
                 f"Lead {d_key:6s} : n={dm['n']:4d} | MOS MAE={dm['mos_mae_mph']} mph vs Raw MAE={dm['raw_nwp_mae_mph']} mph | PI80={dm['pi80_coverage']}"
             )
-    for sid, sm in (metrics.get("by_station") or {}).items():
-        strat = metrics.get("station_strategy", {}).get(sid, "weighted")
-        lines.append(
-            f"Station {sid:6s}: n_test={sm['n_test']} strat={strat:18s} | MOS MAE={sm['mos_mae_mph']} mph (bias={sm['mos_bias_mph']}) vs Raw MAE={sm['raw_nwp_mae_mph']} mph | PI80={sm['pi80_coverage']} (w={sm['pi80_avg_width_mph']} mph)"
-        )
     if metrics.get("diagnostic_report_path"):
         lines.append(f"Diagnostic  : {metrics['diagnostic_report_path']}")
     lines.append("=== END SUMMARY ===")
@@ -612,33 +624,34 @@ def _fit_bundle_on_split(
 ) -> dict:
     prefix_lbl = f"[{tag}] " if tag else ""
     _log(f"{prefix_lbl}{_progress_bar(1, 4)} Fitting pooled L1 model...")
-    pooled_model = _make_regressor("regression_l1", n_estimators=250, num_leaves=23, min_child_samples=30)
+    pooled_model = _make_regressor("regression_l1", n_estimators=220, num_leaves=23, min_child_samples=35)
     pooled_model.fit(train_df[cols], train_df["target_gust_mph"])
 
     weights = _compute_station_weights(train_df)
     _log(f"{prefix_lbl}{_progress_bar(2, 4)} Fitting station-weighted L1 model...")
-    weighted_model = _make_regressor("regression_l1", n_estimators=250, num_leaves=23, min_child_samples=30)
+    weighted_model = _make_regressor("regression_l1", n_estimators=220, num_leaves=23, min_child_samples=35)
     weighted_model.fit(train_df[cols], train_df["target_gust_mph"], sample_weight=weights)
 
     _log(f"{prefix_lbl}{_progress_bar(3, 4)} Fitting Q10 & Q90 interval models...")
-    q10_model = _make_regressor("quantile", alpha=0.10, n_estimators=200, num_leaves=19, min_child_samples=35)
+    q10_model = _make_regressor("quantile", alpha=0.10, n_estimators=180, num_leaves=19, min_child_samples=40)
     q10_model.fit(train_df[cols], train_df["target_gust_mph"], sample_weight=weights)
 
-    q90_model = _make_regressor("quantile", alpha=0.90, n_estimators=200, num_leaves=19, min_child_samples=35)
+    q90_model = _make_regressor("quantile", alpha=0.90, n_estimators=180, num_leaves=19, min_child_samples=40)
     q90_model.fit(train_df[cols], train_df["target_gust_mph"], sample_weight=weights)
 
     per_station_models = {}
     station_strategy = {}
 
     _log(f"{prefix_lbl}{_progress_bar(4, 4)} Evaluating per-station routing across {len(stations)} stations...")
-    for s_idx, st in enumerate(stations, start=1):
+    grouped_tr = {sid: grp for sid, grp in train_df.groupby("station_id", sort=False)}
+    for st in stations:
         sid = st["id"]
-        st_tr = train_df[train_df["station_id"] == sid]
-        if len(st_tr) < 250:
+        st_tr = grouped_tr.get(sid)
+        if st_tr is None or len(st_tr) < 250:
             station_strategy[sid] = "weighted"
             continue
 
-        st_m = _make_regressor("regression_l1", n_estimators=180, num_leaves=15, min_child_samples=25)
+        st_m = _make_regressor("regression_l1", n_estimators=150, num_leaves=15, min_child_samples=25)
         st_m.fit(st_tr[cols], st_tr["target_gust_mph"])
         per_station_models[sid] = st_m
 
@@ -685,6 +698,7 @@ def train_and_evaluate(
     enable_exp_features: bool = True,
     save_canonical: bool = True,
     drop_zero_gust_on_high_nwp: bool = True,
+    run_cv: bool = False,
 ):
     Path(model_dir).mkdir(parents=True, exist_ok=True)
     meta = {s["id"]: s for s in stations}
@@ -692,7 +706,7 @@ def train_and_evaluate(
 
     _log(
         f"[{model_key.upper()}] Preparing features "
-        f"(enable_exp_features={enable_exp_features}, drop_zero_gust_on_high_nwp={drop_zero_gust_on_high_nwp})..."
+        f"(enable_exp_features={enable_exp_features}, drop_zero_gust_on_high_nwp={drop_zero_gust_on_high_nwp}, run_cv={run_cv})..."
     )
     work_df = merged_df.dropna(subset=["target_gust_mph", "nwp_gust_10m"]).copy()
     work_df = work_df[(work_df["target_gust_mph"] >= 0.0) & (work_df["target_gust_mph"] <= 160.0)].copy()
@@ -721,7 +735,7 @@ def train_and_evaluate(
     _log(f"[{model_key.upper()}] Active feature count: {len(cols)} across {len(df)} valid rows.")
 
     cv_maes, cv_weighted_maes, cv_pooled_maes, cv_raw_maes = [], [], [], []
-    if len(df) >= 120:
+    if run_cv and len(df) >= 120:
         n_splits = min(4, max(2, len(df) // 60))
         tscv = TimeSeriesSplit(n_splits=n_splits)
         for fold_idx, (tr_idx, va_idx) in enumerate(tscv.split(df), start=1):
