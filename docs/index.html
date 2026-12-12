@@ -13,7 +13,6 @@
       --muted: #94a3b8;
       --border: #334155;
       --obs: #f59e0b;
-      --roll3: #38bdf8;
       --fc: #22c55e;
       --band: rgba(34, 197, 94, 0.16);
       --overlap: #f43f5e;
@@ -169,7 +168,7 @@
   <header>
     <div>
       <h1>Northern Arizona Gust MOS — Station Forecast & Obs Evolution</h1>
-      <div class="sub">Click a station for all reliable native/10-min gust obs noise, 3h rolling max, MOS forecast + PI80 band, and overlap</div>
+      <div class="sub">Unconnected sub-hourly/native gust points vs. MOS forecast + PI80 confidence band</div>
     </div>
     <div class="header-right">
       <div class="toggle-group" role="group" aria-label="Model selector">
@@ -196,8 +195,7 @@
           <div class="sub" id="active-model-badge">Model: GFS</div>
         </div>
         <div class="legend">
-          <span><i class="dot" style="background:var(--obs)"></i>All Reliable Obs Gusts (10-min / native)</span>
-          <span><i class="dot" style="background:var(--roll3)"></i>3h Rolling Max Obs</span>
+          <span><i class="dot" style="background:var(--obs)"></i>Obs Gust Points (unconnected)</span>
           <span><i class="dot" style="background:var(--fc)"></i>MOS Gust Forecast + PI80</span>
           <span><i class="dot" style="background:var(--overlap)"></i>Forecast / Obs Overlap</span>
         </div>
@@ -278,13 +276,6 @@
         spd: d.wind_speed_mph
       })).filter(d => !Number.isNaN(d.t) && d.obs != null);
 
-      const obsList = (payload.recent_obs || []).map(d => ({
-        t: new Date(d.hour_utc).getTime(),
-        label: d.hour_utc.slice(5, 16).replace("T", " "),
-        obs: d.obs_gust_mph,
-        roll3: d.rolling_3h_max_mph
-      })).filter(d => !Number.isNaN(d.t));
-
       const rawFc = getForecastForModel(payload, state.activeModel);
       const fcList = rawFc.map(d => ({
         t: new Date(d.hour_utc).getTime(),
@@ -296,10 +287,9 @@
         overlapObs: d.overlap_obs_gust_mph
       })).filter(d => !Number.isNaN(d.t));
 
-      const allTimes = [...subObs.map(d => d.t), ...obsList.map(d => d.t), ...fcList.map(d => d.t)];
+      const allTimes = [...subObs.map(d => d.t), ...fcList.map(d => d.t)];
       const allVals = [
         ...subObs.map(d => d.obs),
-        ...obsList.flatMap(d => [d.obs, d.roll3]),
         ...fcList.flatMap(d => [d.mos, d.q10, d.q90, d.overlapObs])
       ].filter(v => v != null && !Number.isNaN(v));
 
@@ -338,6 +328,7 @@
         svg.innerHTML += `<text x="${xx}" y="${H - pad.b + 18}" fill="#94a3b8" font-size="10" text-anchor="middle" transform="rotate(20 ${xx} ${H - pad.b + 18})">${lbl}</text>`;
       }
 
+      // Shaded PI80 confidence band
       const validBand = fcList.filter(d => d.q10 != null && d.q90 != null);
       if (validBand.length > 1) {
         const upperPts = validBand.map(d => `${xScale(d.t).toFixed(1)},${yScale(d.q90).toFixed(1)}`).join(" ");
@@ -345,31 +336,22 @@
         svg.innerHTML += `<polygon points="${upperPts} ${lowerPts}" fill="rgba(34, 197, 94, 0.16)" />`;
       }
 
+      // Forecast line
       const validFc = fcList.filter(d => d.mos != null);
       if (validFc.length > 1) {
         const dPath = validFc.map((d, i) => `${i === 0 ? "M" : "L"}${xScale(d.t).toFixed(1)},${yScale(d.mos).toFixed(1)}`).join(" ");
         svg.innerHTML += `<path d="${dPath}" fill="none" stroke="#22c55e" stroke-width="2.5" />`;
       }
 
-      // Every reliable native/10-min observation gust (noisy series)
-      if (subObs.length > 1) {
-        const sPath = subObs.map((d, i) => `${i === 0 ? "M" : "L"}${xScale(d.t).toFixed(1)},${yScale(d.obs).toFixed(1)}`).join(" ");
-        svg.innerHTML += `<path d="${sPath}" fill="none" stroke="#f59e0b" stroke-width="1.35" opacity="0.9" />`;
-      }
+      // Unconnected observation gust points only (no connecting line, no 3h rolling max)
       for (const d of subObs) {
         const cx = xScale(d.t).toFixed(1);
         const cy = yScale(d.obs).toFixed(1);
         svg.innerHTML += `
-          <circle cx="${cx}" cy="${cy}" r="2.2" fill="#f59e0b" opacity="0.92"
-            onmousemove="showTip(event, '<strong>${d.label} UTC (Native Obs)</strong><br/>Gust: <b>${d.obs} mph</b>${d.spd != null ? `<br/>Wind Speed: <b>${d.spd} mph</b>` : ""}')"
+          <circle cx="${cx}" cy="${cy}" r="2.8" fill="#f59e0b" opacity="0.92"
+            onmousemove="showTip(event, '<strong>${d.label} UTC (Obs)</strong><br/>Gust: <b>${d.obs} mph</b>${d.spd != null ? `<br/>Wind Speed: <b>${d.spd} mph</b>` : ""}')"
             onmouseleave="hideTip()" />
         `;
-      }
-
-      const validRoll = obsList.filter(d => d.roll3 != null);
-      if (validRoll.length > 1) {
-        const rPath = validRoll.map((d, i) => `${i === 0 ? "M" : "L"}${xScale(d.t).toFixed(1)},${yScale(d.roll3).toFixed(1)}`).join(" ");
-        svg.innerHTML += `<path d="${rPath}" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="5 4" />`;
       }
 
       for (const d of validFc) {
@@ -383,7 +365,7 @@
         if (d.overlapObs != null) {
           const oy = yScale(d.overlapObs).toFixed(1);
           svg.innerHTML += `
-            <circle cx="${cx}" cy="${oy}" r="5" fill="#f43f5e" stroke="#fff" stroke-width="1.2"
+            <circle cx="${cx}" cy="${oy}" r="4.8" fill="#f43f5e" stroke="#fff" stroke-width="1.2"
               onmousemove="showTip(event, '<strong>${d.label} UTC (Overlap)</strong><br/>Overlap Obs: <b>${d.overlapObs} mph</b><br/>MOS Gust: <b>${d.mos} mph</b><br/>Diff (Fcst - Obs): <b>${(d.mos - d.overlapObs).toFixed(1)} mph</b>')"
               onmouseleave="hideTip()" />
           `;
@@ -393,20 +375,13 @@
 
     function renderStats(payload) {
       const subObs = payload.subhourly_obs || [];
-      const obs = payload.recent_obs || [];
       const fc = getForecastForModel(payload, state.activeModel);
       const lastSub = subObs.length ? subObs[subObs.length - 1] : null;
-      const lastObs = obs.length ? obs[obs.length - 1] : null;
       const peakFc = fc.length ? Math.max(...fc.map(x => x.mos_gust_mph ?? 0)) : null;
-      const overlaps = fc.filter(x => x.overlap_obs_gust_mph != null);
-      const avgOverlapErr = overlaps.length
-        ? (overlaps.reduce((acc, x) => acc + (x.mos_gust_mph - x.overlap_obs_gust_mph), 0) / overlaps.length).toFixed(1)
-        : "—";
 
-      const latestVal = lastSub?.obs_gust_mph ?? lastObs?.obs_gust_mph;
       document.getElementById("station-stats").innerHTML = `
-        <div class="stat"><div class="k">Latest Obs Gust</div><div class="v">${latestVal != null ? latestVal + " mph" : "—"}</div></div>
-        <div class="stat"><div class="k">Native Obs Points</div><div class="v">${subObs.length}</div></div>
+        <div class="stat"><div class="k">Latest Obs Gust</div><div class="v">${lastSub?.obs_gust_mph != null ? lastSub.obs_gust_mph + " mph" : "—"}</div></div>
+        <div class="stat"><div class="k">Obs Points Plotted</div><div class="v">${subObs.length}</div></div>
         <div class="stat"><div class="k">Peak ${state.activeModel.toUpperCase()} Gust</div><div class="v">${peakFc != null ? peakFc.toFixed(1) + " mph" : "—"}</div></div>
         <div class="stat"><div class="k">Model Updated</div><div class="v" style="font-size:0.9rem;">${payload.model_updated_utc || "—"}</div></div>
       `;
