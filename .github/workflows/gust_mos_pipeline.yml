@@ -59,7 +59,7 @@ jobs:
           NWP_DAYS: ${{ inputs.nwp_days }}
           NWP_MODEL_KEY: ${{ inputs.model_key || 'gfs' }}
         run: |
-          python -c '
+          python - <<'EOF'
           import json, os, pandas as pd
           from pathlib import Path
           from rate_limiter import CachedRateLimitedClient
@@ -91,7 +91,7 @@ jobs:
                   hist_parts.append(pd.read_parquet(hist_cache_parquet))
 
               for idx, st in enumerate(stations, start=1):
-                  print(f"[{model_key.upper()}] Station {idx}/{len(stations)}: {st[\"id\"]}...")
+                  print(f"[{model_key.upper()}] Station {idx}/{len(stations)}: {st['id']}...")
                   hdf = fetch_station_historical(hist_client, st, days_back=nwp_days, model_key=model_key, chunk_days=30)
                   if not hdf.empty:
                       hist_parts.append(hdf)
@@ -122,7 +122,7 @@ jobs:
               raise RuntimeError(f"No forecast {model_key.upper()} rows returned from Open-Meteo.")
           fc_df = pd.concat(fc_parts, ignore_index=True)
           export_for_pages(stations, fc_df)
-          '
+          EOF
 
       - run: |
           git config user.name "github-actions[bot]"
