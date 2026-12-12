@@ -15,7 +15,7 @@
       --obs: #f59e0b;
       --fc: #22c55e;
       --band: rgba(34, 197, 94, 0.16);
-      --overlap: #f43f5e;
+      --raw: #38bdf8;
       --accent: #3b82f6;
     }
     * { box-sizing: border-box; }
@@ -168,7 +168,7 @@
   <header>
     <div>
       <h1>Northern Arizona Gust MOS — Station Forecast & Obs Evolution</h1>
-      <div class="sub">Unconnected sub-hourly/native gust points vs. MOS forecast + PI80 confidence band</div>
+      <div class="sub">Unconnected sub-hourly/native gust points vs. MOS forecast + PI80 band and raw model gusts</div>
     </div>
     <div class="header-right">
       <div class="toggle-group" role="group" aria-label="Model selector">
@@ -197,7 +197,7 @@
         <div class="legend">
           <span><i class="dot" style="background:var(--obs)"></i>Obs Gust Points (unconnected)</span>
           <span><i class="dot" style="background:var(--fc)"></i>MOS Gust Forecast + PI80</span>
-          <span><i class="dot" style="background:var(--overlap)"></i>Forecast / Obs Overlap</span>
+          <span><i class="dot" style="background:var(--raw)"></i>Raw Model Gust Line</span>
         </div>
         <div class="chart-wrap">
           <svg id="gust-chart" viewBox="0 0 960 420"></svg>
@@ -283,14 +283,13 @@
         mos: d.mos_gust_mph,
         q10: d.pred_q10_mph,
         q90: d.pred_q90_mph,
-        raw: d.raw_nwp_gust_mph,
-        overlapObs: d.overlap_obs_gust_mph
+        raw: d.raw_nwp_gust_mph
       })).filter(d => !Number.isNaN(d.t));
 
       const allTimes = [...subObs.map(d => d.t), ...fcList.map(d => d.t)];
       const allVals = [
         ...subObs.map(d => d.obs),
-        ...fcList.flatMap(d => [d.mos, d.q10, d.q90, d.overlapObs])
+        ...fcList.flatMap(d => [d.mos, d.q10, d.q90, d.raw])
       ].filter(v => v != null && !Number.isNaN(v));
 
       if (!allTimes.length || !allVals.length) {
@@ -336,14 +335,21 @@
         svg.innerHTML += `<polygon points="${upperPts} ${lowerPts}" fill="rgba(34, 197, 94, 0.16)" />`;
       }
 
-      // Forecast line
+      // Raw model gust line
+      const validRaw = fcList.filter(d => d.raw != null);
+      if (validRaw.length > 1) {
+        const rawPath = validRaw.map((d, i) => `${i === 0 ? "M" : "L"}${xScale(d.t).toFixed(1)},${yScale(d.raw).toFixed(1)}`).join(" ");
+        svg.innerHTML += `<path d="${rawPath}" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5 3" opacity="0.9" />`;
+      }
+
+      // MOS forecast line
       const validFc = fcList.filter(d => d.mos != null);
       if (validFc.length > 1) {
         const dPath = validFc.map((d, i) => `${i === 0 ? "M" : "L"}${xScale(d.t).toFixed(1)},${yScale(d.mos).toFixed(1)}`).join(" ");
         svg.innerHTML += `<path d="${dPath}" fill="none" stroke="#22c55e" stroke-width="2.5" />`;
       }
 
-      // Unconnected observation gust points only (no connecting line, no 3h rolling max)
+      // Unconnected observation gust points only
       for (const d of subObs) {
         const cx = xScale(d.t).toFixed(1);
         const cy = yScale(d.obs).toFixed(1);
@@ -359,17 +365,9 @@
         const cy = yScale(d.mos).toFixed(1);
         svg.innerHTML += `
           <circle cx="${cx}" cy="${cy}" r="3" fill="#22c55e" opacity="0.85"
-            onmousemove="showTip(event, '<strong>${d.label} UTC (${state.activeModel.toUpperCase()} Fcst)</strong><br/>MOS Gust: <b>${d.mos} mph</b><br/>PI80: <b>${d.q10} – ${d.q90} mph</b><br/>Raw NWP: <b>${d.raw} mph</b>${d.overlapObs != null ? `<br/><span style=color:#f43f5e>Overlap Obs: <b>${d.overlapObs} mph</b></span>` : ""}')"
+            onmousemove="showTip(event, '<strong>${d.label} UTC (${state.activeModel.toUpperCase()} Fcst)</strong><br/>MOS Gust: <b>${d.mos} mph</b><br/>PI80: <b>${d.q10} – ${d.q90} mph</b><br/>Raw Model Gust: <b>${d.raw} mph</b>')"
             onmouseleave="hideTip()" />
         `;
-        if (d.overlapObs != null) {
-          const oy = yScale(d.overlapObs).toFixed(1);
-          svg.innerHTML += `
-            <circle cx="${cx}" cy="${oy}" r="4.8" fill="#f43f5e" stroke="#fff" stroke-width="1.2"
-              onmousemove="showTip(event, '<strong>${d.label} UTC (Overlap)</strong><br/>Overlap Obs: <b>${d.overlapObs} mph</b><br/>MOS Gust: <b>${d.mos} mph</b><br/>Diff (Fcst - Obs): <b>${(d.mos - d.overlapObs).toFixed(1)} mph</b>')"
-              onmouseleave="hideTip()" />
-          `;
-        }
       }
     }
 
