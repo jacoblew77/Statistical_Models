@@ -6,11 +6,11 @@ from fetch_openmeteo import fetch_station_historical
 from train_model import train_and_evaluate
 
 
-def build_and_train(stations_path: str = "config/stations.json", obs_days: int = 45, nwp_days: int = 45):
+def build_and_train(stations_path: str = "config/stations.json", obs_days: int = 120, nwp_days: int = 120):
     stations = json.load(open(stations_path, encoding="utf-8"))
     stids = [s["id"] for s in stations]
 
-    backfill_synoptic(stids, days=obs_days, chunk_days=7, out_path="data/obs_hourly.parquet")
+    backfill_synoptic(stids, days=obs_days, chunk_days=14, out_path="data/obs_hourly.parquet")
     obs_df = pd.read_parquet("data/obs_hourly.parquet")
 
     client = CachedRateLimitedClient(min_delay_s=1.5)
