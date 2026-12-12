@@ -1,17 +1,17 @@
 {
-  "n_total": 17075,
-  "n_train": 13660,
-  "n_test": 3415,
-  "raw_nwp_mae_mph": 8.57,
-  "mos_mae_mph": 5.7,
-  "weighted_holdout_mae_mph": 5.7,
-  "pooled_holdout_mae_mph": 5.68,
-  "raw_nwp_rmse_mph": 11.32,
-  "mos_rmse_mph": 8.19,
-  "cv_mos_mae_mph": 4.36,
-  "cv_weighted_mae_mph": 4.39,
-  "cv_pooled_mae_mph": 4.39,
-  "cv_raw_mae_mph": 7.03,
+  "n_total": 34517,
+  "n_train": 27613,
+  "n_test": 6904,
+  "raw_nwp_mae_mph": 7.27,
+  "mos_mae_mph": 4.4,
+  "weighted_holdout_mae_mph": 4.4,
+  "pooled_holdout_mae_mph": 4.4,
+  "raw_nwp_rmse_mph": 9.56,
+  "mos_rmse_mph": 6.48,
+  "cv_mos_mae_mph": 4.26,
+  "cv_weighted_mae_mph": 4.26,
+  "cv_pooled_mae_mph": 4.25,
+  "cv_raw_mae_mph": 7.27,
   "cv_folds": 4,
   "station_strategy": {
     "ASBTP": "weighted",
@@ -19,20 +19,20 @@
   },
   "by_station": {
     "ASBTP": {
-      "n_test": 1731,
-      "raw_nwp_mae_mph": 10.35,
-      "mos_mae_mph": 7.96,
-      "weighted_mae_mph": 7.96,
-      "raw_nwp_rmse_mph": 13.8,
-      "mos_rmse_mph": 10.43
+      "n_test": 3527,
+      "raw_nwp_mae_mph": 8.17,
+      "mos_mae_mph": 5.65,
+      "weighted_mae_mph": 5.65,
+      "raw_nwp_rmse_mph": 11.11,
+      "mos_rmse_mph": 7.94
     },
     "KFLG": {
-      "n_test": 1684,
-      "raw_nwp_mae_mph": 6.73,
-      "mos_mae_mph": 3.38,
-      "weighted_mae_mph": 3.38,
-      "raw_nwp_rmse_mph": 7.99,
-      "mos_rmse_mph": 4.92
+      "n_test": 3377,
+      "raw_nwp_mae_mph": 6.33,
+      "mos_mae_mph": 3.1,
+      "weighted_mae_mph": 3.1,
+      "raw_nwp_rmse_mph": 7.61,
+      "mos_rmse_mph": 4.47
     }
   },
   "features": [
