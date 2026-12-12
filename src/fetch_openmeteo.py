@@ -9,14 +9,12 @@ OPENMETEO_ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 def fetch_station_forecast(
     client: CachedRateLimitedClient,
     station: dict,
-    models: str = "hrrr_conus,gfs_seamless",
     forecast_days: int = 3,
 ) -> pd.DataFrame:
     params = {
         "latitude": station["lat"],
         "longitude": station["lon"],
         "hourly": "wind_speed_10m,wind_gusts_10m,wind_direction_10m,wind_speed_80m,temperature_2m,pressure_msl",
-        "models": models,
         "wind_speed_unit": "mph",
         "temperature_unit": "fahrenheit",
         "forecast_days": forecast_days,
