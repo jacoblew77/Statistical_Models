@@ -125,21 +125,23 @@ def main() -> None:
     default_bbox = (os.environ.get("BBOX") or "-113.5,34.2,-109.0,37.2").strip()
     default_min_years = float(os.environ.get("MIN_YEARS") or "5.0")
     default_limit = int(os.environ.get("LIMIT") or "60")
+    default_out = (os.environ.get("OUT_PATH") or "config/stations_candidates.json").strip()
 
     parser = argparse.ArgumentParser(description="Discover Synoptic stations with 5+ year period of record.")
     parser.add_argument("--bbox", default=default_bbox, help="minLon,minLat,maxLon,maxLat")
     parser.add_argument("--min-years", type=float, default=default_min_years, help="Minimum period of record in years")
     parser.add_argument("--limit", type=int, default=default_limit, help="Max total stations including existing")
-    parser.add_argument("--out", default="config/stations_candidates.json", help="Output JSON path")
-    args = parser.parse_args()
+    parser.add_argument("--out", default=default_out, help="Output JSON path")
+    args, _ = parser.parse_known_args()
 
     token = (os.environ.get("SYNOPTIC_TOKEN") or "").strip()
     if not token:
         raise RuntimeError("SYNOPTIC_TOKEN environment variable is required.")
 
+    bbox_val = args.bbox if args.bbox else default_bbox
     stations = discover_stations(
         token=token,
-        bbox=args.bbox,
+        bbox=bbox_val,
         min_years=args.min_years,
         limit=args.limit,
     )
