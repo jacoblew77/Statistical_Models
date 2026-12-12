@@ -3,80 +3,210 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from train_model import _predict_interval_with_bundle, _predict_with_bundle, add_features
+
+from train_model import add_features
 
 
-def _generate_mos_outputs(model_or_bundle, featurized_df: pd.DataFrame, feat_cols: list[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    if isinstance(model_or_bundle, dict) and "weighted_model" in model_or_bundle and "pooled_model" in model_or_bundle:
-        med = np.clip(_predict_with_bundle(model_or_bundle, featurized_df, feat_cols), 0.0, None)
-        q10, q90 = _predict_interval_with_bundle(model_or_bundle, featurized_df, feat_cols, med)
-        return med, q10, q90
+def _select_feature_cols(df: pd.DataFrame, bundle: dict) -> list[str]:
+    if isinstance(bundle, dict) and bundle.get("cols"):
+        cols = list(bundle["cols"])
+    else:
+        cols = [c for c in df.columns if c.startswith(("nwp_", "exp_", "inv_", "ne_", "canyon_", "obs_", "sensor_", "network_"))]
+    for c in cols:
+        if c not in df.columns:
+            df[c] = 0.0
+    return cols
 
-    med = np.clip(model_or_bundle.predict(featurized_df[feat_cols]), 0.0, None)
-    spread = np.maximum(2.5, 0.25 * med)
-    return med, np.clip(med - spread, 0.0, None), np.clip(med + spread, med, None)
+
+def _predict_series(bundle: dict, df_feat: pd.DataFrame, cols: list[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    if df_feat.empty:
+        return np.empty(0), np.empty(0), np.empty(0)
+
+    weighted = bundle["weighted_model"]
+    pooled = bundle["pooled_model"]
+    per_station = bundle.get("per_station_models", {})
+    strategy = bundle.get("station_strategy", {})
+
+    X = df_feat[cols]
+    med = np.clip(weighted.predict(X), 0.0, None)
+
+    pooled_sids = [k for k, v in strategy.items() if v == "pooled"]
+    if pooled_sids:
+        pmask = df_feat["station_id"].isin(pooled_sids).to_numpy()
+        if np.any(pmask):
+            med[pmask] = np.clip(pooled.predict(df_feat.loc[pmask, cols]), 0.0, None)
+
+    for sid, sm in per_station.items():
+        if strategy.get(sid) == "per_station_blend" and sm is not None:
+            smask = (df_feat["station_id"] == sid).to_numpy()
+            if np.any(smask):
+                sp = np.clip(sm.predict(df_feat.loc[smask, cols]), 0.0, None)
+                med[smask] = 0.65 * sp + 0.35 * med[smask]
+
+    q10_m = bundle.get("q10_model")
+    q90_m = bundle.get("q90_model")
+    if q10_m is not None and q90_m is not None:
+        q10 = np.minimum(np.clip(q10_m.predict(X), 0.0, None), med)
+        q90 = np.maximum(np.clip(q90_m.predict(X), 0.0, None), med)
+        lead_h = pd.to_numeric(df_feat.get("forecast_lead_hours", 24.0), errors="coerce").fillna(24.0).to_numpy(dtype=float)
+        gust_scale = 1.0 + 0.12 * np.clip((med - 25.0) / 15.0, 0.0, 1.0)
+        lead_scale = 1.0 + 0.05 * np.clip(lead_h / 120.0, 0.0, 1.0)
+        scale = gust_scale * lead_scale
+        q10 = np.clip(med - (med - q10) * scale, 0.0, None)
+        q90 = np.clip(med + (q90 - med) * scale, med, None)
+    else:
+        spread = np.maximum(2.5, 0.25 * med)
+        q10 = np.clip(med - spread, 0.0, None)
+        q90 = np.clip(med + spread, med, None)
+
+    return np.round(med, 2), np.round(q10, 2), np.round(q90, 2)
 
 
 def export_for_pages(
     stations: list[dict],
-    forecast_df: pd.DataFrame,
+    fc_df: pd.DataFrame,
+    obs_path: str = "data/obs_hourly.parquet",
     model_path: str = "models/gust_mos_lgbm.joblib",
-    metrics_path: str = "models/metrics.json",
     out_dir: str = "docs/data",
-):
-    Path(out_dir).mkdir(parents=True, exist_ok=True)
-    model_obj = joblib.load(model_path)
-    metrics = json.loads(Path(metrics_path).read_text(encoding="utf-8"))
+    model_key: str = "gfs",
+    history_archive_path: str | None = None,
+) -> None:
+    out_root = Path(out_dir)
+    out_root.mkdir(parents=True, exist_ok=True)
+    for old_json in out_root.glob("*.json"):
+        old_json.unlink()
+
     meta = {s["id"]: s for s in stations}
-    feat_cols = metrics["features"]
-    by_station_metrics = metrics.get("by_station", {})
+    bundle = joblib.load(model_path)
+    enable_exp = bool(bundle.get("enable_exp_features", True))
 
-    fc_prep = forecast_df.copy()
-    if "obs_sample_count" not in fc_prep.columns:
-        fc_prep["obs_sample_count"] = 1.0
-    if "obs_has_gust_flag" not in fc_prep.columns:
-        fc_prep["obs_has_gust_flag"] = 1.0
+    work_fc = fc_df.copy()
+    work_fc["hour_utc"] = pd.to_datetime(work_fc["hour_utc"], utc=True, errors="coerce")
+    work_fc = work_fc.dropna(subset=["station_id", "hour_utc"]).sort_values(["station_id", "hour_utc"]).reset_index(drop=True)
 
-    featurized = add_features(fc_prep, meta).dropna(subset=["nwp_gust_10m"]).copy()
-    med, q10, q90 = _generate_mos_outputs(model_obj, featurized, feat_cols)
-    featurized["mos_gust_mph"] = med.round(1)
-    featurized["gust_q10_mph"] = q10.round(1)
-    featurized["gust_q90_mph"] = q90.round(1)
+    feat_df = add_features(work_fc, meta, enable_exp_features=enable_exp)
+    cols = _select_feature_cols(feat_df, bundle)
+    med, q10, q90 = _predict_series(bundle, feat_df, cols)
 
-    catalog = []
+    feat_df["mos_gust_mph"] = med
+    feat_df["pred_q10_mph"] = q10
+    feat_df["pred_q90_mph"] = q90
+    feat_df["raw_nwp_gust_mph"] = np.round(pd.to_numeric(feat_df.get("nwp_gust_10m", 0.0), errors="coerce").fillna(0.0), 2)
+
+    # Archive forecast snapshots so overlapping/past forecast hours can be inspected against obs
+    hist_file = Path(history_archive_path or f"data/cache/forecast_archive_{model_key.lower()}.parquet")
+    hist_file.parent.mkdir(parents=True, exist_ok=True)
+    snap_cols = ["station_id", "hour_utc", "mos_gust_mph", "pred_q10_mph", "pred_q90_mph", "raw_nwp_gust_mph", "forecast_lead_hours"]
+    avail_snap_cols = [c for c in snap_cols if c in feat_df.columns]
+    snap_df = feat_df[avail_snap_cols].copy()
+    snap_df["model_key"] = model_key.lower()
+    if hist_file.exists():
+        try:
+            prev_snap = pd.read_parquet(hist_file)
+            prev_snap["hour_utc"] = pd.to_datetime(prev_snap["hour_utc"], utc=True, errors="coerce")
+            combined_snap = (
+                pd.concat([prev_snap, snap_df], ignore_index=True)
+                .drop_duplicates(subset=["station_id", "hour_utc"], keep="last")
+                .sort_values(["station_id", "hour_utc"])
+            )
+        except Exception:
+            combined_snap = snap_df
+    else:
+        combined_snap = snap_df
+    combined_snap.to_parquet(hist_file, index=False)
+
+    obs_file = Path(obs_path)
+    if obs_file.exists():
+        obs_df = pd.read_parquet(obs_file)
+        obs_df["hour_utc"] = pd.to_datetime(obs_df["hour_utc"], utc=True, errors="coerce")
+        obs_df = obs_df.dropna(subset=["station_id", "hour_utc"]).sort_values(["station_id", "hour_utc"])
+    else:
+        obs_df = pd.DataFrame(columns=["station_id", "hour_utc", "target_gust_mph"])
+
+    obs_lookup: dict[tuple[str, pd.Timestamp], float] = {}
+    if not obs_df.empty and "target_gust_mph" in obs_df.columns:
+        for row in obs_df.itertuples(index=False):
+            g_val = getattr(row, "target_gust_mph", None)
+            if pd.notna(g_val):
+                obs_lookup[(str(row.station_id), pd.Timestamp(row.hour_utc))] = round(float(g_val), 2)
+
+    index_items = []
     for st in stations:
         sid = st["id"]
-        sub = featurized[featurized["station_id"] == sid].sort_values("hour_utc")
-        series = [
-            {
-                "time_utc": r["hour_utc"].isoformat(),
-                "raw_gust_mph": round(float(r["nwp_gust_10m"]), 1),
-                "mos_gust_mph": float(r["mos_gust_mph"]),
-                "gust_q10_mph": float(r["gust_q10_mph"]),
-                "gust_q90_mph": float(r["gust_q90_mph"]),
-                "speed_10m_mph": round(float(r["nwp_speed_10m"]), 1) if pd.notna(r.get("nwp_speed_10m")) else None,
-            }
-            for _, r in sub.iterrows()
-        ]
-        st_metrics = by_station_metrics.get(sid) or {
-            "mos_mae_mph": metrics.get("mos_mae_mph"),
-            "raw_nwp_mae_mph": metrics.get("raw_nwp_mae_mph"),
-        }
-        station_payload = {
-            **st,
-            "model_metrics": metrics,
-            "station_metrics": st_metrics,
-            "forecast": series,
-        }
-        (Path(out_dir) / f"{sid}.json").write_text(json.dumps(station_payload, indent=2), encoding="utf-8")
-        catalog.append({
-            "id": sid,
-            "name": st["name"],
-            "network": st["network"],
-            "lat": st["lat"],
-            "lon": st["lon"],
-            "elevation_m": st["elevation_m"],
-            "max_mos_gust_mph": max((x["mos_gust_mph"] for x in series), default=None),
-        })
+        st_obs = obs_df[obs_df["station_id"] == sid].sort_values("hour_utc")
+        recent_obs_records = []
+        if not st_obs.empty:
+            tail_obs = st_obs.tail(12).copy()
+            gust_series = pd.to_numeric(tail_obs.get("target_gust_mph", np.nan), errors="coerce")
+            roll3_max = gust_series.rolling(3, min_periods=1).max()
+            for r_idx, r in enumerate(tail_obs.itertuples(index=False)):
+                ts_utc = pd.Timestamp(r.hour_utc)
+                g_raw = gust_series.iloc[r_idx]
+                r3_val = roll3_max.iloc[r_idx]
+                hist_match = combined_snap[
+                    (combined_snap["station_id"] == sid) & (combined_snap["hour_utc"] == ts_utc)
+                ]
+                prev_fc_gust = (
+                    round(float(hist_match.iloc[-1]["mos_gust_mph"]), 2)
+                    if not hist_match.empty and pd.notna(hist_match.iloc[-1].get("mos_gust_mph"))
+                    else None
+                )
+                recent_obs_records.append(
+                    {
+                        "hour_utc": ts_utc.isoformat(),
+                        "obs_gust_mph": round(float(g_raw), 2) if pd.notna(g_raw) else None,
+                        "rolling_3h_max_mph": round(float(r3_val), 2) if pd.notna(r3_val) else None,
+                        "prior_forecast_gust_mph": prev_fc_gust,
+                    }
+                )
 
-    (Path(out_dir) / "stations.json").write_text(json.dumps(catalog, indent=2), encoding="utf-8")
+        st_fc = feat_df[feat_df["station_id"] == sid].sort_values("hour_utc")
+        forecast_records = []
+        for r in st_fc.itertuples(index=False):
+            ts_utc = pd.Timestamp(r.hour_utc)
+            overlap_obs = obs_lookup.get((sid, ts_utc))
+            forecast_records.append(
+                {
+                    "hour_utc": ts_utc.isoformat(),
+                    "forecast_day": int(getattr(r, "forecast_day", 1)),
+                    "mos_gust_mph": float(r.mos_gust_mph),
+                    "pred_q10_mph": float(r.pred_q10_mph),
+                    "pred_q90_mph": float(r.pred_q90_mph),
+                    "raw_nwp_gust_mph": float(r.raw_nwp_gust_mph),
+                    "overlap_obs_gust_mph": overlap_obs,
+                }
+            )
+
+        latest_obs_gust = recent_obs_records[-1]["obs_gust_mph"] if recent_obs_records else None
+        peak_fc_gust = max((item["mos_gust_mph"] for item in forecast_records), default=None)
+
+        station_payload = {
+            "station_id": sid,
+            "name": st.get("name", sid),
+            "lat": st.get("lat"),
+            "lon": st.get("lon"),
+            "elevation_m": st.get("elevation_m"),
+            "network_group": st.get("network_group", "OTHER"),
+            "station_role": st.get("station_role", "candidate_station"),
+            "model_key": model_key.lower(),
+            "recent_obs": recent_obs_records,
+            "forecast": forecast_records,
+        }
+        (out_root / f"{sid}.json").write_text(json.dumps(station_payload, indent=2), encoding="utf-8")
+
+        index_items.append(
+            {
+                "station_id": sid,
+                "name": st.get("name", sid),
+                "lat": st.get("lat"),
+                "lon": st.get("lon"),
+                "elevation_m": st.get("elevation_m"),
+                "network_group": st.get("network_group", "OTHER"),
+                "station_role": st.get("station_role", "candidate_station"),
+                "latest_obs_gust_mph": latest_obs_gust,
+                "peak_forecast_gust_mph": peak_fc_gust,
+                "data_file": f"data/{sid}.json",
+            }
+        )
+
+    (out_root / "stations_index.json").write_text(json.dumps(index_items, indent=2), encoding="utf-8")
