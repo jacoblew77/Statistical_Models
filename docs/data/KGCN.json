@@ -7,7 +7,7 @@
   "network_group": "ASOS_AWOS",
   "station_role": "candidate_station",
   "default_model_key": "gfs",
-  "model_updated_utc": "2026-12-12 18:33 UTC",
+  "model_updated_utc": "2026-12-12 18:38 UTC",
   "subhourly_obs": [],
   "forecast": [
     {

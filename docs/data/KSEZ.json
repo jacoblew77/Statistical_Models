@@ -7,8 +7,259 @@
   "network_group": "ASOS_AWOS",
   "station_role": "candidate_station",
   "default_model_key": "gfs",
-  "model_updated_utc": "2026-12-12 18:33 UTC",
-  "subhourly_obs": [],
+  "model_updated_utc": "2026-12-12 18:38 UTC",
+  "subhourly_obs": [
+    {
+      "timestamp_utc": "2026-12-11T18:55:00+00:00",
+      "obs_gust_mph": 4.6,
+      "wind_speed_mph": 4.6
+    },
+    {
+      "timestamp_utc": "2026-12-11T19:15:00+00:00",
+      "obs_gust_mph": 5.75,
+      "wind_speed_mph": 5.75
+    },
+    {
+      "timestamp_utc": "2026-12-11T19:35:00+00:00",
+      "obs_gust_mph": 9.21,
+      "wind_speed_mph": 9.21
+    },
+    {
+      "timestamp_utc": "2026-12-11T19:55:00+00:00",
+      "obs_gust_mph": 12.66,
+      "wind_speed_mph": 6.91
+    },
+    {
+      "timestamp_utc": "2026-12-11T20:15:00+00:00",
+      "obs_gust_mph": 8.06,
+      "wind_speed_mph": 8.06
+    },
+    {
+      "timestamp_utc": "2026-12-11T20:35:00+00:00",
+      "obs_gust_mph": 12.66,
+      "wind_speed_mph": 6.91
+    },
+    {
+      "timestamp_utc": "2026-12-11T20:55:00+00:00",
+      "obs_gust_mph": 10.36,
+      "wind_speed_mph": 10.36
+    },
+    {
+      "timestamp_utc": "2026-12-11T21:15:00+00:00",
+      "obs_gust_mph": 6.91,
+      "wind_speed_mph": 6.91
+    },
+    {
+      "timestamp_utc": "2026-12-11T21:35:00+00:00",
+      "obs_gust_mph": 11.51,
+      "wind_speed_mph": 5.75
+    },
+    {
+      "timestamp_utc": "2026-12-11T21:55:00+00:00",
+      "obs_gust_mph": 6.91,
+      "wind_speed_mph": 6.91
+    },
+    {
+      "timestamp_utc": "2026-12-11T22:15:00+00:00",
+      "obs_gust_mph": 5.75,
+      "wind_speed_mph": 5.75
+    },
+    {
+      "timestamp_utc": "2026-12-11T22:35:00+00:00",
+      "obs_gust_mph": 4.6,
+      "wind_speed_mph": 4.6
+    },
+    {
+      "timestamp_utc": "2026-12-11T22:55:00+00:00",
+      "obs_gust_mph": 4.6,
+      "wind_speed_mph": 4.6
+    },
+    {
+      "timestamp_utc": "2026-12-11T23:15:00+00:00",
+      "obs_gust_mph": 3.45,
+      "wind_speed_mph": 3.45
+    },
+    {
+      "timestamp_utc": "2026-12-11T23:35:00+00:00",
+      "obs_gust_mph": 4.6,
+      "wind_speed_mph": 4.6
+    },
+    {
+      "timestamp_utc": "2026-12-11T23:55:00+00:00",
+      "obs_gust_mph": 4.6,
+      "wind_speed_mph": 4.6
+    },
+    {
+      "timestamp_utc": "2026-12-12T00:15:00+00:00",
+      "obs_gust_mph": 5.75,
+      "wind_speed_mph": 5.75
+    },
+    {
+      "timestamp_utc": "2026-12-12T00:35:00+00:00",
+      "obs_gust_mph": 8.06,
+      "wind_speed_mph": 8.06
+    },
+    {
+      "timestamp_utc": "2026-12-12T00:55:00+00:00",
+      "obs_gust_mph": 5.75,
+      "wind_speed_mph": 5.75
+    },
+    {
+      "timestamp_utc": "2026-12-12T01:15:00+00:00",
+      "obs_gust_mph": 4.6,
+      "wind_speed_mph": 4.6
+    },
+    {
+      "timestamp_utc": "2026-12-12T01:35:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T01:55:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T02:15:00+00:00",
+      "obs_gust_mph": 12.66,
+      "wind_speed_mph": 4.6
+    },
+    {
+      "timestamp_utc": "2026-12-12T02:35:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T02:55:00+00:00",
+      "obs_gust_mph": 4.6,
+      "wind_speed_mph": 4.6
+    },
+    {
+      "timestamp_utc": "2026-12-12T03:15:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T03:35:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T03:55:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T04:15:00+00:00",
+      "obs_gust_mph": 3.45,
+      "wind_speed_mph": 3.45
+    },
+    {
+      "timestamp_utc": "2026-12-12T04:35:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T04:55:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T05:15:00+00:00",
+      "obs_gust_mph": 3.45,
+      "wind_speed_mph": 3.45
+    },
+    {
+      "timestamp_utc": "2026-12-12T05:35:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T05:55:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T06:15:00+00:00",
+      "obs_gust_mph": 4.6,
+      "wind_speed_mph": 4.6
+    },
+    {
+      "timestamp_utc": "2026-12-12T06:35:00+00:00",
+      "obs_gust_mph": 3.45,
+      "wind_speed_mph": 3.45
+    },
+    {
+      "timestamp_utc": "2026-12-12T06:55:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T13:55:00+00:00",
+      "obs_gust_mph": 9.21,
+      "wind_speed_mph": 9.21
+    },
+    {
+      "timestamp_utc": "2026-12-12T14:15:00+00:00",
+      "obs_gust_mph": 9.21,
+      "wind_speed_mph": 9.21
+    },
+    {
+      "timestamp_utc": "2026-12-12T14:35:00+00:00",
+      "obs_gust_mph": 9.21,
+      "wind_speed_mph": 9.21
+    },
+    {
+      "timestamp_utc": "2026-12-12T14:55:00+00:00",
+      "obs_gust_mph": 9.21,
+      "wind_speed_mph": 9.21
+    },
+    {
+      "timestamp_utc": "2026-12-12T15:35:00+00:00",
+      "obs_gust_mph": 9.21,
+      "wind_speed_mph": 9.21
+    },
+    {
+      "timestamp_utc": "2026-12-12T15:55:00+00:00",
+      "obs_gust_mph": 13.81,
+      "wind_speed_mph": 5.75
+    },
+    {
+      "timestamp_utc": "2026-12-12T16:15:00+00:00",
+      "obs_gust_mph": 5.75,
+      "wind_speed_mph": 5.75
+    },
+    {
+      "timestamp_utc": "2026-12-12T16:35:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T16:55:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T17:15:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    },
+    {
+      "timestamp_utc": "2026-12-12T17:35:00+00:00",
+      "obs_gust_mph": 4.6,
+      "wind_speed_mph": 4.6
+    },
+    {
+      "timestamp_utc": "2026-12-12T17:55:00+00:00",
+      "obs_gust_mph": 4.6,
+      "wind_speed_mph": 4.6
+    },
+    {
+      "timestamp_utc": "2026-12-12T18:15:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": 0.0
+    }
+  ],
   "forecast": [
     {
       "hour_utc": "2026-12-12T00:00:00+00:00",
