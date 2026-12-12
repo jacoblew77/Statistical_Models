@@ -69,12 +69,44 @@ def _circular_diff_deg(a_deg: np.ndarray, b_deg: float | np.ndarray) -> np.ndarr
     return ((a_deg - b_deg + 180.0) % 360.0) - 180.0
 
 
+def _resolve_active_station_mask(out: pd.DataFrame, stations_meta: dict) -> pd.Series:
+    """Return boolean Series indicating whether each row belongs to a currently active station."""
+    def _meta_active(sid: str):
+        meta_obj = stations_meta.get(sid) or {}
+        if "is_active" in meta_obj:
+            return bool(meta_obj["is_active"])
+        if "active" in meta_obj:
+            return bool(meta_obj["active"])
+        return None
+
+    meta_flags = out["station_id"].map(_meta_active)
+    if meta_flags.notna().all():
+        return meta_flags.astype(bool)
+
+    # Fallback: check whether station has an observation within 48 hours of latest timestamp in df
+    ts = pd.to_datetime(out["hour_utc"], utc=True, errors="coerce")
+    max_ts = ts.max()
+    if pd.isna(max_ts):
+        inferred_active = pd.Series(True, index=out.index)
+    else:
+        cutoff = max_ts - pd.Timedelta(hours=48)
+        if "target_gust_mph" in out.columns:
+            has_obs = pd.to_numeric(out["target_gust_mph"], errors="coerce").notna() & (ts >= cutoff)
+        else:
+            has_obs = ts >= cutoff
+        active_sids = set(out.loc[has_obs, "station_id"].unique())
+        inferred_active = out["station_id"].isin(active_sids)
+
+    return meta_flags.where(meta_flags.notna(), inferred_active).astype(bool)
+
+
 def add_features(
     df: pd.DataFrame,
     stations_meta: dict,
     enable_exp_features: bool = True,
 ) -> pd.DataFrame:
     out = df.sort_values(["station_id", "hour_utc"]).copy()
+    out["hour_utc"] = pd.to_datetime(out["hour_utc"], utc=True, errors="coerce")
     out["elev_m"] = out["station_id"].map(lambda s: float(stations_meta.get(s, {}).get("elevation_m", 1500.0)))
     out["lat"] = out["station_id"].map(lambda s: float(stations_meta.get(s, {}).get("lat", 35.19)))
     out["lon"] = out["station_id"].map(lambda s: float(stations_meta.get(s, {}).get("lon", -111.65)))
@@ -207,6 +239,8 @@ def add_features(
     out["nwp_gust_next_1h"] = grp.shift(-1).fillna(nwp_gust)
     out["nwp_gust_ramp_1h"] = nwp_gust - out["nwp_gust_prev_1h"]
 
+    # Only use recent observation residual adjustment for currently active stations
+    active_mask = _resolve_active_station_mask(out, stations_meta)
     if "target_gust_mph" in out.columns:
         raw_err = pd.to_numeric(out["target_gust_mph"], errors="coerce") - nwp_gust
         prior_3h_err = (
@@ -219,7 +253,7 @@ def add_features(
         prior_3h_err = pd.Series(0.0, index=out.index, dtype=float)
 
     decay_12h = np.exp(-out["forecast_lead_hours"] / 12.0)
-    out["decayed_obs_residual_mph"] = prior_3h_err * decay_12h
+    out["decayed_obs_residual_mph"] = np.where(active_mask, prior_3h_err * decay_12h, 0.0)
 
     if enable_exp_features:
         out["exp_gust_excess_mph"] = nwp_gust - spd10
