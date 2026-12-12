@@ -1,0 +1,22 @@
+{
+  "n_train": 1652,
+  "n_test": 413,
+  "raw_nwp_mae_mph": 11.94,
+  "mos_mae_mph": 8.37,
+  "raw_nwp_rmse_mph": 15.46,
+  "mos_rmse_mph": 11.37,
+  "features": [
+    "nwp_speed_10m",
+    "nwp_gust_10m",
+    "dir_sin",
+    "dir_cos",
+    "nwp_temp_2m",
+    "nwp_mslp",
+    "elev_m",
+    "lat",
+    "lon",
+    "hour_of_day",
+    "month",
+    "gust_factor_nwp"
+  ]
+}
