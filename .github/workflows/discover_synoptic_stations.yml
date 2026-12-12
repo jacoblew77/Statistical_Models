@@ -1,0 +1,55 @@
+name: Discover Synoptic Stations
+
+on:
+  workflow_dispatch:
+    inputs:
+      min_years:
+        description: "Minimum period of record in years (default 5.0)"
+        type: string
+        default: "5.0"
+      bbox:
+        description: "Bounding box minLon,minLat,maxLon,maxLat"
+        type: string
+        default: "-113.5,34.2,-109.0,37.2"
+      limit:
+        description: "Max total stations including existing config/stations.json"
+        type: string
+        default: "60"
+
+permissions:
+  contents: write
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install -r requirements.txt
+
+      - name: Discover 5+ year Synoptic stations
+        env:
+          SYNOPTIC_TOKEN: ${{ secrets.SYNOPTIC_TOKEN }}
+          PYTHONPATH: src
+          PYTHONUNBUFFERED: "1"
+          MIN_YEARS: ${{ inputs.min_years || '5.0' }}
+          BBOX: ${{ inputs.bbox || '-113.5,34.2,-109.0,37.2' }}
+          LIMIT: ${{ inputs.limit || '60' }}
+        run: |
+          python src/discover_synoptic_stations.py \
+            --bbox "$BBOX" \
+            --min-years "$MIN_YEARS" \
+            --limit "$LIMIT" \
+            --out "config/stations_candidates.json"
+
+      - name: Commit discovered candidate stations to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f config/stations_candidates.json
+          git diff --staged --quiet || git commit -m "Discover 5+ year Synoptic candidate stations"
+          git push
