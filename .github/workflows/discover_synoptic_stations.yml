@@ -4,17 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       min_years:
-        description: "Minimum period of record in years (default 5.0)"
+        description: "Minimum wind gust period of record in years (default 5.0)"
         type: string
         default: "5.0"
-      bbox:
-        description: "Bounding box minLon,minLat,maxLon,maxLat"
+      cwa:
+        description: "NWS County Warning Area code (default FGZ)"
         type: string
-        default: "-113.5,34.2,-109.0,37.2"
-      limit:
-        description: "Max total stations including existing config/stations.json"
-        type: string
-        default: "60"
+        default: "FGZ"
+      include_cwop:
+        description: "Include CWOP stations in discovered stations (true/false)"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -31,22 +31,22 @@ jobs:
 
       - run: pip install -r requirements.txt
 
-      - name: Discover 5+ year Synoptic stations
+      - name: Discover FGZ 5+ year Synoptic gust stations
         env:
           SYNOPTIC_TOKEN: ${{ secrets.SYNOPTIC_TOKEN }}
           PYTHONPATH: src
           PYTHONUNBUFFERED: "1"
           MIN_YEARS: ${{ inputs.min_years || '5.0' }}
-          BBOX: ${{ inputs.bbox || '-113.5,34.2,-109.0,37.2' }}
-          LIMIT: ${{ inputs.limit || '60' }}
+          CWA: ${{ inputs.cwa || 'FGZ' }}
+          INCLUDE_CWOP: ${{ inputs.include_cwop }}
           OUT_PATH: "config/stations_candidates.json"
         run: |
-          python src/discover_synoptic_stations.py --bbox="${{ inputs.bbox || '-113.5,34.2,-109.0,37.2' }}" --min-years="${{ inputs.min_years || '5.0' }}" --limit="${{ inputs.limit || '60' }}" --out="config/stations_candidates.json"
+          python src/discover_synoptic_stations.py --cwa="${{ inputs.cwa || 'FGZ' }}" --min-years="${{ inputs.min_years || '5.0' }}" --out="config/stations_candidates.json"
 
-      - name: Commit discovered candidate stations to main
+      - name: Commit discovered stations to main
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -f config/stations_candidates.json
-          git diff --staged --quiet || git commit -m "Discover 5+ year Synoptic candidate stations"
+          git diff --staged --quiet || git commit -m "Discover FGZ 5+ year Synoptic stations including CWOP"
           git push
