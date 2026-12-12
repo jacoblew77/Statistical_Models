@@ -8,7 +8,7 @@ HIST_FORECAST_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
 
 MODEL_PROFILES = {
     "hrrr": {
-        "api_model": "hrrr_conus",
+        "api_model": "ncep_hrrr_conus",
         "forecast_days": 2,
         "hourly_vars": [
             "wind_speed_10m",
