@@ -7,7 +7,7 @@
     "elevation_m": 3522.0,
     "network_group": "MOUNTAIN_MESONET",
     "station_role": "control_station",
-    "latest_obs_gust_mph": 17.44,
+    "latest_obs_gust_mph": 28.82,
     "peak_forecast_gust_mph": 47.99,
     "data_file": "data/ASBTP.json"
   },
@@ -19,7 +19,7 @@
     "elevation_m": 2858.7,
     "network_group": "MOUNTAIN_MESONET",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 12.37,
+    "latest_obs_gust_mph": 19.44,
     "peak_forecast_gust_mph": 35.88,
     "data_file": "data/ASBLS.json"
   },
@@ -31,7 +31,7 @@
     "elevation_m": 3038.6,
     "network_group": "MOUNTAIN_MESONET",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 11.94,
+    "latest_obs_gust_mph": 22.62,
     "peak_forecast_gust_mph": 40.89,
     "data_file": "data/ASBSB.json"
   },
@@ -43,7 +43,7 @@
     "elevation_m": 3309.0,
     "network_group": "MOUNTAIN_MESONET",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 10.43,
+    "latest_obs_gust_mph": 20.86,
     "peak_forecast_gust_mph": 39.38,
     "data_file": "data/AU373.json"
   },
@@ -67,7 +67,7 @@
     "elevation_m": 1505.0,
     "network_group": "ASOS_AWOS",
     "station_role": "control_station",
-    "latest_obs_gust_mph": 5.0,
+    "latest_obs_gust_mph": 3.0,
     "peak_forecast_gust_mph": 19.67,
     "data_file": "data/KINW.json"
   },
@@ -79,7 +79,7 @@
     "elevation_m": 1314.0,
     "network_group": "ASOS_AWOS",
     "station_role": "control_station",
-    "latest_obs_gust_mph": 3.0,
+    "latest_obs_gust_mph": 8.0,
     "peak_forecast_gust_mph": 17.09,
     "data_file": "data/KPGA.json"
   },
@@ -91,7 +91,7 @@
     "elevation_m": 1748.0,
     "network_group": "ASOS_AWOS",
     "station_role": "control_station",
-    "latest_obs_gust_mph": 8.0,
+    "latest_obs_gust_mph": 3.0,
     "peak_forecast_gust_mph": 17.93,
     "data_file": "data/KSJN.json"
   },
@@ -115,7 +115,7 @@
     "elevation_m": 1537.1,
     "network_group": "ASOS_AWOS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 4.0,
+    "latest_obs_gust_mph": 3.0,
     "peak_forecast_gust_mph": 26.58,
     "data_file": "data/KPRC.json"
   },
@@ -139,7 +139,7 @@
     "elevation_m": 1955.0,
     "network_group": "ASOS_AWOS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 5.0,
+    "latest_obs_gust_mph": 12.0,
     "peak_forecast_gust_mph": 23.91,
     "data_file": "data/KSOW.json"
   },
@@ -151,7 +151,7 @@
     "elevation_m": 1471.0,
     "network_group": "ASOS_AWOS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 5.0,
+    "latest_obs_gust_mph": 3.0,
     "peak_forecast_gust_mph": 33.95,
     "data_file": "data/KSEZ.json"
   },
@@ -175,7 +175,7 @@
     "elevation_m": 2036.1,
     "network_group": "ASOS_AWOS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 4.0,
+    "latest_obs_gust_mph": 7.0,
     "peak_forecast_gust_mph": 32.86,
     "data_file": "data/KCMR.json"
   },
@@ -187,8 +187,8 @@
     "elevation_m": 1085.1,
     "network_group": "ASOS_AWOS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 0.0,
-    "peak_forecast_gust_mph": 18.88,
+    "latest_obs_gust_mph": 4.0,
+    "peak_forecast_gust_mph": 18.9,
     "data_file": "data/KP52.json"
   },
   {
@@ -199,7 +199,7 @@
     "elevation_m": 2150.1,
     "network_group": "ASOS_AWOS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 7.0,
+    "latest_obs_gust_mph": 11.0,
     "peak_forecast_gust_mph": 19.52,
     "data_file": "data/KJTC.json"
   },
@@ -211,7 +211,7 @@
     "elevation_m": 1774.9,
     "network_group": "ASOS_AWOS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 6.0,
+    "latest_obs_gust_mph": 15.0,
     "peak_forecast_gust_mph": 20.55,
     "data_file": "data/KTYL.json"
   },
@@ -223,7 +223,7 @@
     "elevation_m": 1761.7,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 8.36,
+    "latest_obs_gust_mph": 7.78,
     "peak_forecast_gust_mph": 30.42,
     "data_file": "data/AZT02.json"
   },
@@ -235,7 +235,7 @@
     "elevation_m": 1898.9,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 4.67,
+    "latest_obs_gust_mph": 5.05,
     "peak_forecast_gust_mph": 26.23,
     "data_file": "data/AZT03.json"
   },
@@ -247,8 +247,8 @@
     "elevation_m": 2087.9,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 5.25,
-    "peak_forecast_gust_mph": 27.52,
+    "latest_obs_gust_mph": 4.86,
+    "peak_forecast_gust_mph": 27.5,
     "data_file": "data/AZT04.json"
   },
   {
@@ -259,7 +259,7 @@
     "elevation_m": 2222.0,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 8.36,
+    "latest_obs_gust_mph": 6.22,
     "peak_forecast_gust_mph": 29.81,
     "data_file": "data/AZT05.json"
   },
@@ -271,7 +271,7 @@
     "elevation_m": 1479.8,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 9.91,
+    "latest_obs_gust_mph": 12.44,
     "peak_forecast_gust_mph": 16.92,
     "data_file": "data/AZT06.json"
   },
@@ -283,7 +283,7 @@
     "elevation_m": 1886.7,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 7.58,
+    "latest_obs_gust_mph": 17.3,
     "peak_forecast_gust_mph": 22.07,
     "data_file": "data/AZT07.json"
   },
@@ -295,7 +295,7 @@
     "elevation_m": 1661.2,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 12.25,
+    "latest_obs_gust_mph": 18.08,
     "peak_forecast_gust_mph": 21.46,
     "data_file": "data/AZT09.json"
   },
@@ -307,7 +307,7 @@
     "elevation_m": 1938.5,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 6.61,
+    "latest_obs_gust_mph": 12.05,
     "peak_forecast_gust_mph": 23.19,
     "data_file": "data/AZT10.json"
   },
@@ -319,7 +319,7 @@
     "elevation_m": 1505.7,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 7.58,
+    "latest_obs_gust_mph": 11.08,
     "peak_forecast_gust_mph": 17.53,
     "data_file": "data/AZT11.json"
   },
@@ -331,7 +331,7 @@
     "elevation_m": 1658.1,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 11.08,
+    "latest_obs_gust_mph": 20.22,
     "peak_forecast_gust_mph": 20.96,
     "data_file": "data/AZT12.json"
   },
@@ -343,7 +343,7 @@
     "elevation_m": 1751.1,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 11.08,
+    "latest_obs_gust_mph": 14.97,
     "peak_forecast_gust_mph": 18.93,
     "data_file": "data/AZT13.json"
   },
@@ -355,7 +355,7 @@
     "elevation_m": 2353.1,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 4.86,
+    "latest_obs_gust_mph": 18.27,
     "peak_forecast_gust_mph": 19.88,
     "data_file": "data/AZT14.json"
   },
@@ -367,7 +367,7 @@
     "elevation_m": 2090.9,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 4.86,
+    "latest_obs_gust_mph": 8.16,
     "peak_forecast_gust_mph": 25.57,
     "data_file": "data/AZT17.json"
   },
@@ -379,7 +379,7 @@
     "elevation_m": 2781.0,
     "network_group": "RWIS",
     "station_role": "candidate_station",
-    "latest_obs_gust_mph": 22.16,
+    "latest_obs_gust_mph": 17.69,
     "peak_forecast_gust_mph": 27.84,
     "data_file": "data/AZT18.json"
   }

@@ -9,76 +9,138 @@
   "model_key": "gfs",
   "recent_obs": [
     {
+      "hour_utc": "2026-12-11T19:00:00+00:00",
+      "obs_gust_mph": 0.0,
+      "rolling_3h_max_mph": 0.0,
+      "prior_forecast_gust_mph": null
+    },
+    {
+      "hour_utc": "2026-12-11T20:00:00+00:00",
+      "obs_gust_mph": 25.0,
+      "rolling_3h_max_mph": 25.0,
+      "prior_forecast_gust_mph": null
+    },
+    {
+      "hour_utc": "2026-12-11T21:00:00+00:00",
+      "obs_gust_mph": 29.0,
+      "rolling_3h_max_mph": 29.0,
+      "prior_forecast_gust_mph": null
+    },
+    {
+      "hour_utc": "2026-12-11T22:00:00+00:00",
+      "obs_gust_mph": 27.0,
+      "rolling_3h_max_mph": 29.0,
+      "prior_forecast_gust_mph": null
+    },
+    {
+      "hour_utc": "2026-12-11T23:00:00+00:00",
+      "obs_gust_mph": 14.0,
+      "rolling_3h_max_mph": 29.0,
+      "prior_forecast_gust_mph": null
+    },
+    {
+      "hour_utc": "2026-12-12T00:00:00+00:00",
+      "obs_gust_mph": 16.0,
+      "rolling_3h_max_mph": 27.0,
+      "prior_forecast_gust_mph": 13.34
+    },
+    {
+      "hour_utc": "2026-12-12T01:00:00+00:00",
+      "obs_gust_mph": 10.0,
+      "rolling_3h_max_mph": 16.0,
+      "prior_forecast_gust_mph": 13.49
+    },
+    {
+      "hour_utc": "2026-12-12T02:00:00+00:00",
+      "obs_gust_mph": 19.0,
+      "rolling_3h_max_mph": 19.0,
+      "prior_forecast_gust_mph": 14.64
+    },
+    {
+      "hour_utc": "2026-12-12T03:00:00+00:00",
+      "obs_gust_mph": 18.0,
+      "rolling_3h_max_mph": 19.0,
+      "prior_forecast_gust_mph": 14.3
+    },
+    {
+      "hour_utc": "2026-12-12T04:00:00+00:00",
+      "obs_gust_mph": 11.0,
+      "rolling_3h_max_mph": 19.0,
+      "prior_forecast_gust_mph": 13.5
+    },
+    {
+      "hour_utc": "2026-12-12T05:00:00+00:00",
+      "obs_gust_mph": 8.0,
+      "rolling_3h_max_mph": 18.0,
+      "prior_forecast_gust_mph": 13.07
+    },
+    {
       "hour_utc": "2026-12-12T06:00:00+00:00",
-      "obs_gust_mph": 7.0,
-      "rolling_3h_max_mph": 7.0,
+      "obs_gust_mph": 3.0,
+      "rolling_3h_max_mph": 11.0,
       "prior_forecast_gust_mph": 13.72
+    }
+  ],
+  "subhourly_obs": [
+    {
+      "timestamp_utc": "2026-12-11T19:00:00+00:00",
+      "obs_gust_mph": 0.0,
+      "wind_speed_mph": null
     },
     {
-      "hour_utc": "2026-12-12T07:00:00+00:00",
+      "timestamp_utc": "2026-12-11T20:00:00+00:00",
+      "obs_gust_mph": 25.0,
+      "wind_speed_mph": null
+    },
+    {
+      "timestamp_utc": "2026-12-11T21:00:00+00:00",
+      "obs_gust_mph": 29.0,
+      "wind_speed_mph": null
+    },
+    {
+      "timestamp_utc": "2026-12-11T22:00:00+00:00",
+      "obs_gust_mph": 27.0,
+      "wind_speed_mph": null
+    },
+    {
+      "timestamp_utc": "2026-12-11T23:00:00+00:00",
+      "obs_gust_mph": 14.0,
+      "wind_speed_mph": null
+    },
+    {
+      "timestamp_utc": "2026-12-12T00:00:00+00:00",
+      "obs_gust_mph": 16.0,
+      "wind_speed_mph": null
+    },
+    {
+      "timestamp_utc": "2026-12-12T01:00:00+00:00",
+      "obs_gust_mph": 10.0,
+      "wind_speed_mph": null
+    },
+    {
+      "timestamp_utc": "2026-12-12T02:00:00+00:00",
+      "obs_gust_mph": 19.0,
+      "wind_speed_mph": null
+    },
+    {
+      "timestamp_utc": "2026-12-12T03:00:00+00:00",
+      "obs_gust_mph": 18.0,
+      "wind_speed_mph": null
+    },
+    {
+      "timestamp_utc": "2026-12-12T04:00:00+00:00",
+      "obs_gust_mph": 11.0,
+      "wind_speed_mph": null
+    },
+    {
+      "timestamp_utc": "2026-12-12T05:00:00+00:00",
       "obs_gust_mph": 8.0,
-      "rolling_3h_max_mph": 8.0,
-      "prior_forecast_gust_mph": 14.38
+      "wind_speed_mph": null
     },
     {
-      "hour_utc": "2026-12-12T08:00:00+00:00",
-      "obs_gust_mph": 7.0,
-      "rolling_3h_max_mph": 8.0,
-      "prior_forecast_gust_mph": 13.78
-    },
-    {
-      "hour_utc": "2026-12-12T09:00:00+00:00",
+      "timestamp_utc": "2026-12-12T06:00:00+00:00",
       "obs_gust_mph": 3.0,
-      "rolling_3h_max_mph": 8.0,
-      "prior_forecast_gust_mph": 13.27
-    },
-    {
-      "hour_utc": "2026-12-12T10:00:00+00:00",
-      "obs_gust_mph": 5.0,
-      "rolling_3h_max_mph": 7.0,
-      "prior_forecast_gust_mph": 13.81
-    },
-    {
-      "hour_utc": "2026-12-12T11:00:00+00:00",
-      "obs_gust_mph": 4.0,
-      "rolling_3h_max_mph": 5.0,
-      "prior_forecast_gust_mph": 13.69
-    },
-    {
-      "hour_utc": "2026-12-12T12:00:00+00:00",
-      "obs_gust_mph": 3.0,
-      "rolling_3h_max_mph": 5.0,
-      "prior_forecast_gust_mph": 12.71
-    },
-    {
-      "hour_utc": "2026-12-12T13:00:00+00:00",
-      "obs_gust_mph": 5.0,
-      "rolling_3h_max_mph": 5.0,
-      "prior_forecast_gust_mph": 11.81
-    },
-    {
-      "hour_utc": "2026-12-12T14:00:00+00:00",
-      "obs_gust_mph": 4.0,
-      "rolling_3h_max_mph": 5.0,
-      "prior_forecast_gust_mph": 11.99
-    },
-    {
-      "hour_utc": "2026-12-12T15:00:00+00:00",
-      "obs_gust_mph": 4.0,
-      "rolling_3h_max_mph": 5.0,
-      "prior_forecast_gust_mph": 13.03
-    },
-    {
-      "hour_utc": "2026-12-12T16:00:00+00:00",
-      "obs_gust_mph": 8.0,
-      "rolling_3h_max_mph": 8.0,
-      "prior_forecast_gust_mph": 12.28
-    },
-    {
-      "hour_utc": "2026-12-12T17:00:00+00:00",
-      "obs_gust_mph": 8.0,
-      "rolling_3h_max_mph": 8.0,
-      "prior_forecast_gust_mph": 12.74
+      "wind_speed_mph": null
     }
   ],
   "forecast": [
@@ -143,7 +205,7 @@
       "pred_q10_mph": 9.87,
       "pred_q90_mph": 18.06,
       "raw_nwp_gust_mph": 7.6,
-      "overlap_obs_gust_mph": 7.0
+      "overlap_obs_gust_mph": 3.0
     },
     {
       "hour_utc": "2026-12-12T07:00:00+00:00",
@@ -152,7 +214,7 @@
       "pred_q10_mph": 8.5,
       "pred_q90_mph": 17.71,
       "raw_nwp_gust_mph": 11.6,
-      "overlap_obs_gust_mph": 8.0
+      "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-12T08:00:00+00:00",
@@ -161,7 +223,7 @@
       "pred_q10_mph": 8.02,
       "pred_q90_mph": 17.62,
       "raw_nwp_gust_mph": 8.5,
-      "overlap_obs_gust_mph": 7.0
+      "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-12T09:00:00+00:00",
@@ -170,7 +232,7 @@
       "pred_q10_mph": 8.11,
       "pred_q90_mph": 17.57,
       "raw_nwp_gust_mph": 4.0,
-      "overlap_obs_gust_mph": 3.0
+      "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-12T10:00:00+00:00",
@@ -179,7 +241,7 @@
       "pred_q10_mph": 8.73,
       "pred_q90_mph": 19.91,
       "raw_nwp_gust_mph": 6.9,
-      "overlap_obs_gust_mph": 5.0
+      "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-12T11:00:00+00:00",
@@ -188,7 +250,7 @@
       "pred_q10_mph": 8.43,
       "pred_q90_mph": 16.78,
       "raw_nwp_gust_mph": 13.2,
-      "overlap_obs_gust_mph": 4.0
+      "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-12T12:00:00+00:00",
@@ -197,7 +259,7 @@
       "pred_q10_mph": 7.92,
       "pred_q90_mph": 16.07,
       "raw_nwp_gust_mph": 3.8,
-      "overlap_obs_gust_mph": 3.0
+      "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-12T13:00:00+00:00",
@@ -206,7 +268,7 @@
       "pred_q10_mph": 7.01,
       "pred_q90_mph": 14.13,
       "raw_nwp_gust_mph": 3.6,
-      "overlap_obs_gust_mph": 5.0
+      "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-12T14:00:00+00:00",
@@ -215,7 +277,7 @@
       "pred_q10_mph": 7.27,
       "pred_q90_mph": 13.59,
       "raw_nwp_gust_mph": 2.0,
-      "overlap_obs_gust_mph": 4.0
+      "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-12T15:00:00+00:00",
@@ -224,7 +286,7 @@
       "pred_q10_mph": 8.06,
       "pred_q90_mph": 16.08,
       "raw_nwp_gust_mph": 4.7,
-      "overlap_obs_gust_mph": 4.0
+      "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-12T16:00:00+00:00",
@@ -233,7 +295,7 @@
       "pred_q10_mph": 7.6,
       "pred_q90_mph": 15.48,
       "raw_nwp_gust_mph": 11.0,
-      "overlap_obs_gust_mph": 8.0
+      "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-12T17:00:00+00:00",
@@ -242,7 +304,7 @@
       "pred_q10_mph": 8.69,
       "pred_q90_mph": 16.16,
       "raw_nwp_gust_mph": 8.3,
-      "overlap_obs_gust_mph": 8.0
+      "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-12T18:00:00+00:00",
@@ -275,7 +337,7 @@
       "hour_utc": "2026-12-12T21:00:00+00:00",
       "forecast_day": 1,
       "mos_gust_mph": 17.43,
-      "pred_q10_mph": 13.41,
+      "pred_q10_mph": 13.42,
       "pred_q90_mph": 20.42,
       "raw_nwp_gust_mph": 13.9,
       "overlap_obs_gust_mph": null
@@ -320,7 +382,7 @@
       "hour_utc": "2026-12-13T02:00:00+00:00",
       "forecast_day": 1,
       "mos_gust_mph": 12.26,
-      "pred_q10_mph": 7.66,
+      "pred_q10_mph": 7.67,
       "pred_q90_mph": 15.06,
       "raw_nwp_gust_mph": 6.3,
       "overlap_obs_gust_mph": null
@@ -348,7 +410,7 @@
       "forecast_day": 1,
       "mos_gust_mph": 13.46,
       "pred_q10_mph": 8.76,
-      "pred_q90_mph": 17.98,
+      "pred_q90_mph": 17.94,
       "raw_nwp_gust_mph": 8.9,
       "overlap_obs_gust_mph": null
     },
@@ -365,7 +427,7 @@
       "hour_utc": "2026-12-13T07:00:00+00:00",
       "forecast_day": 1,
       "mos_gust_mph": 13.22,
-      "pred_q10_mph": 9.51,
+      "pred_q10_mph": 9.52,
       "pred_q90_mph": 18.01,
       "raw_nwp_gust_mph": 13.4,
       "overlap_obs_gust_mph": null
@@ -375,7 +437,7 @@
       "forecast_day": 1,
       "mos_gust_mph": 13.59,
       "pred_q10_mph": 9.8,
-      "pred_q90_mph": 17.35,
+      "pred_q90_mph": 17.36,
       "raw_nwp_gust_mph": 11.2,
       "overlap_obs_gust_mph": null
     },
@@ -383,7 +445,7 @@
       "hour_utc": "2026-12-13T09:00:00+00:00",
       "forecast_day": 1,
       "mos_gust_mph": 13.52,
-      "pred_q10_mph": 9.11,
+      "pred_q10_mph": 9.12,
       "pred_q90_mph": 17.71,
       "raw_nwp_gust_mph": 9.6,
       "overlap_obs_gust_mph": null
@@ -393,7 +455,7 @@
       "forecast_day": 1,
       "mos_gust_mph": 14.56,
       "pred_q10_mph": 10.67,
-      "pred_q90_mph": 19.39,
+      "pred_q90_mph": 19.38,
       "raw_nwp_gust_mph": 10.3,
       "overlap_obs_gust_mph": null
     },
@@ -401,8 +463,8 @@
       "hour_utc": "2026-12-13T11:00:00+00:00",
       "forecast_day": 1,
       "mos_gust_mph": 15.42,
-      "pred_q10_mph": 10.56,
-      "pred_q90_mph": 19.55,
+      "pred_q10_mph": 10.57,
+      "pred_q90_mph": 19.56,
       "raw_nwp_gust_mph": 15.0,
       "overlap_obs_gust_mph": null
     },
@@ -411,7 +473,7 @@
       "forecast_day": 1,
       "mos_gust_mph": 15.81,
       "pred_q10_mph": 11.18,
-      "pred_q90_mph": 20.05,
+      "pred_q90_mph": 20.06,
       "raw_nwp_gust_mph": 15.0,
       "overlap_obs_gust_mph": null
     },
@@ -438,7 +500,7 @@
       "forecast_day": 1,
       "mos_gust_mph": 13.35,
       "pred_q10_mph": 9.54,
-      "pred_q90_mph": 17.92,
+      "pred_q90_mph": 17.93,
       "raw_nwp_gust_mph": 12.1,
       "overlap_obs_gust_mph": null
     },
@@ -446,7 +508,7 @@
       "hour_utc": "2026-12-13T16:00:00+00:00",
       "forecast_day": 1,
       "mos_gust_mph": 14.17,
-      "pred_q10_mph": 9.35,
+      "pred_q10_mph": 9.36,
       "pred_q90_mph": 19.05,
       "raw_nwp_gust_mph": 13.0,
       "overlap_obs_gust_mph": null
@@ -455,14 +517,14 @@
       "hour_utc": "2026-12-13T17:00:00+00:00",
       "forecast_day": 1,
       "mos_gust_mph": 14.69,
-      "pred_q10_mph": 11.8,
+      "pred_q10_mph": 11.81,
       "pred_q90_mph": 18.67,
       "raw_nwp_gust_mph": 13.6,
       "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-13T18:00:00+00:00",
-      "forecast_day": 2,
+      "forecast_day": 1,
       "mos_gust_mph": 17.13,
       "pred_q10_mph": 13.18,
       "pred_q90_mph": 19.86,
@@ -499,7 +561,7 @@
     {
       "hour_utc": "2026-12-13T22:00:00+00:00",
       "forecast_day": 2,
-      "mos_gust_mph": 15.41,
+      "mos_gust_mph": 15.38,
       "pred_q10_mph": 11.63,
       "pred_q90_mph": 18.76,
       "raw_nwp_gust_mph": 13.0,
@@ -509,7 +571,7 @@
       "hour_utc": "2026-12-13T23:00:00+00:00",
       "forecast_day": 2,
       "mos_gust_mph": 14.93,
-      "pred_q10_mph": 10.52,
+      "pred_q10_mph": 10.53,
       "pred_q90_mph": 20.13,
       "raw_nwp_gust_mph": 11.0,
       "overlap_obs_gust_mph": null
@@ -528,7 +590,7 @@
       "forecast_day": 2,
       "mos_gust_mph": 12.88,
       "pred_q10_mph": 9.24,
-      "pred_q90_mph": 15.73,
+      "pred_q90_mph": 15.71,
       "raw_nwp_gust_mph": 11.9,
       "overlap_obs_gust_mph": null
     },
@@ -537,7 +599,7 @@
       "forecast_day": 2,
       "mos_gust_mph": 12.04,
       "pred_q10_mph": 7.9,
-      "pred_q90_mph": 15.2,
+      "pred_q90_mph": 15.19,
       "raw_nwp_gust_mph": 4.3,
       "overlap_obs_gust_mph": null
     },
@@ -554,7 +616,7 @@
       "hour_utc": "2026-12-14T04:00:00+00:00",
       "forecast_day": 2,
       "mos_gust_mph": 12.02,
-      "pred_q10_mph": 6.76,
+      "pred_q10_mph": 6.77,
       "pred_q90_mph": 13.19,
       "raw_nwp_gust_mph": 3.6,
       "overlap_obs_gust_mph": null
@@ -572,7 +634,7 @@
       "hour_utc": "2026-12-14T06:00:00+00:00",
       "forecast_day": 2,
       "mos_gust_mph": 12.18,
-      "pred_q10_mph": 7.3,
+      "pred_q10_mph": 7.31,
       "pred_q90_mph": 13.4,
       "raw_nwp_gust_mph": 4.5,
       "overlap_obs_gust_mph": null
@@ -581,7 +643,7 @@
       "hour_utc": "2026-12-14T07:00:00+00:00",
       "forecast_day": 2,
       "mos_gust_mph": 12.03,
-      "pred_q10_mph": 7.12,
+      "pred_q10_mph": 7.13,
       "pred_q90_mph": 13.43,
       "raw_nwp_gust_mph": 3.6,
       "overlap_obs_gust_mph": null
@@ -590,7 +652,7 @@
       "hour_utc": "2026-12-14T08:00:00+00:00",
       "forecast_day": 2,
       "mos_gust_mph": 12.08,
-      "pred_q10_mph": 7.27,
+      "pred_q10_mph": 7.28,
       "pred_q90_mph": 13.35,
       "raw_nwp_gust_mph": 4.3,
       "overlap_obs_gust_mph": null
@@ -643,7 +705,7 @@
     {
       "hour_utc": "2026-12-14T14:00:00+00:00",
       "forecast_day": 2,
-      "mos_gust_mph": 11.91,
+      "mos_gust_mph": 11.89,
       "pred_q10_mph": 7.44,
       "pred_q90_mph": 13.28,
       "raw_nwp_gust_mph": 4.3,
@@ -678,7 +740,7 @@
     },
     {
       "hour_utc": "2026-12-14T18:00:00+00:00",
-      "forecast_day": 3,
+      "forecast_day": 2,
       "mos_gust_mph": 13.57,
       "pred_q10_mph": 10.82,
       "pred_q90_mph": 17.63,
@@ -717,7 +779,7 @@
       "forecast_day": 3,
       "mos_gust_mph": 14.31,
       "pred_q10_mph": 11.2,
-      "pred_q90_mph": 17.21,
+      "pred_q90_mph": 17.2,
       "raw_nwp_gust_mph": 12.3,
       "overlap_obs_gust_mph": null
     },
@@ -743,7 +805,7 @@
       "hour_utc": "2026-12-15T01:00:00+00:00",
       "forecast_day": 3,
       "mos_gust_mph": 12.4,
-      "pred_q10_mph": 8.37,
+      "pred_q10_mph": 8.38,
       "pred_q90_mph": 15.12,
       "raw_nwp_gust_mph": 6.9,
       "overlap_obs_gust_mph": null
@@ -752,7 +814,7 @@
       "hour_utc": "2026-12-15T02:00:00+00:00",
       "forecast_day": 3,
       "mos_gust_mph": 12.33,
-      "pred_q10_mph": 7.69,
+      "pred_q10_mph": 7.7,
       "pred_q90_mph": 15.09,
       "raw_nwp_gust_mph": 6.0,
       "overlap_obs_gust_mph": null
@@ -762,7 +824,7 @@
       "forecast_day": 3,
       "mos_gust_mph": 12.32,
       "pred_q10_mph": 7.49,
-      "pred_q90_mph": 14.65,
+      "pred_q90_mph": 14.64,
       "raw_nwp_gust_mph": 5.4,
       "overlap_obs_gust_mph": null
     },
@@ -770,7 +832,7 @@
       "hour_utc": "2026-12-15T04:00:00+00:00",
       "forecast_day": 3,
       "mos_gust_mph": 12.24,
-      "pred_q10_mph": 7.52,
+      "pred_q10_mph": 7.53,
       "pred_q90_mph": 14.3,
       "raw_nwp_gust_mph": 5.6,
       "overlap_obs_gust_mph": null
@@ -815,7 +877,7 @@
       "hour_utc": "2026-12-15T09:00:00+00:00",
       "forecast_day": 3,
       "mos_gust_mph": 11.73,
-      "pred_q10_mph": 6.73,
+      "pred_q10_mph": 6.74,
       "pred_q90_mph": 12.99,
       "raw_nwp_gust_mph": 1.6,
       "overlap_obs_gust_mph": null
@@ -842,7 +904,7 @@
       "hour_utc": "2026-12-15T12:00:00+00:00",
       "forecast_day": 3,
       "mos_gust_mph": 12.09,
-      "pred_q10_mph": 6.73,
+      "pred_q10_mph": 6.74,
       "pred_q90_mph": 13.4,
       "raw_nwp_gust_mph": 0.7,
       "overlap_obs_gust_mph": null
@@ -894,7 +956,7 @@
     },
     {
       "hour_utc": "2026-12-15T18:00:00+00:00",
-      "forecast_day": 4,
+      "forecast_day": 3,
       "mos_gust_mph": 11.93,
       "pred_q10_mph": 8.06,
       "pred_q90_mph": 13.02,
@@ -913,7 +975,7 @@
     {
       "hour_utc": "2026-12-15T20:00:00+00:00",
       "forecast_day": 4,
-      "mos_gust_mph": 12.1,
+      "mos_gust_mph": 12.09,
       "pred_q10_mph": 7.93,
       "pred_q90_mph": 13.46,
       "raw_nwp_gust_mph": 3.1,
@@ -941,7 +1003,7 @@
       "hour_utc": "2026-12-15T23:00:00+00:00",
       "forecast_day": 4,
       "mos_gust_mph": 11.76,
-      "pred_q10_mph": 7.66,
+      "pred_q10_mph": 7.67,
       "pred_q90_mph": 14.31,
       "raw_nwp_gust_mph": 4.0,
       "overlap_obs_gust_mph": null
@@ -977,7 +1039,7 @@
       "hour_utc": "2026-12-16T03:00:00+00:00",
       "forecast_day": 4,
       "mos_gust_mph": 11.99,
-      "pred_q10_mph": 6.79,
+      "pred_q10_mph": 6.8,
       "pred_q90_mph": 13.34,
       "raw_nwp_gust_mph": 0.9,
       "overlap_obs_gust_mph": null
@@ -995,7 +1057,7 @@
       "hour_utc": "2026-12-16T05:00:00+00:00",
       "forecast_day": 4,
       "mos_gust_mph": 11.97,
-      "pred_q10_mph": 6.79,
+      "pred_q10_mph": 6.8,
       "pred_q90_mph": 13.22,
       "raw_nwp_gust_mph": 1.6,
       "overlap_obs_gust_mph": null
@@ -1005,7 +1067,7 @@
       "forecast_day": 4,
       "mos_gust_mph": 12.08,
       "pred_q10_mph": 6.8,
-      "pred_q90_mph": 13.22,
+      "pred_q90_mph": 13.21,
       "raw_nwp_gust_mph": 0.2,
       "overlap_obs_gust_mph": null
     },
@@ -1023,7 +1085,7 @@
       "forecast_day": 4,
       "mos_gust_mph": 12.08,
       "pred_q10_mph": 6.76,
-      "pred_q90_mph": 13.21,
+      "pred_q90_mph": 13.22,
       "raw_nwp_gust_mph": 1.6,
       "overlap_obs_gust_mph": null
     },
@@ -1031,7 +1093,7 @@
       "hour_utc": "2026-12-16T09:00:00+00:00",
       "forecast_day": 4,
       "mos_gust_mph": 11.86,
-      "pred_q10_mph": 6.74,
+      "pred_q10_mph": 6.75,
       "pred_q90_mph": 13.3,
       "raw_nwp_gust_mph": 0.4,
       "overlap_obs_gust_mph": null
@@ -1050,7 +1112,7 @@
       "forecast_day": 4,
       "mos_gust_mph": 11.98,
       "pred_q10_mph": 6.78,
-      "pred_q90_mph": 13.13,
+      "pred_q90_mph": 13.12,
       "raw_nwp_gust_mph": 0.9,
       "overlap_obs_gust_mph": null
     },
@@ -1103,16 +1165,16 @@
       "hour_utc": "2026-12-16T17:00:00+00:00",
       "forecast_day": 4,
       "mos_gust_mph": 11.76,
-      "pred_q10_mph": 8.08,
+      "pred_q10_mph": 8.09,
       "pred_q90_mph": 12.42,
       "raw_nwp_gust_mph": 2.9,
       "overlap_obs_gust_mph": null
     },
     {
       "hour_utc": "2026-12-16T18:00:00+00:00",
-      "forecast_day": 5,
+      "forecast_day": 4,
       "mos_gust_mph": 11.93,
-      "pred_q10_mph": 8.06,
+      "pred_q10_mph": 8.07,
       "pred_q90_mph": 13.05,
       "raw_nwp_gust_mph": 2.2,
       "overlap_obs_gust_mph": null
@@ -1121,7 +1183,7 @@
       "hour_utc": "2026-12-16T19:00:00+00:00",
       "forecast_day": 5,
       "mos_gust_mph": 11.98,
-      "pred_q10_mph": 7.41,
+      "pred_q10_mph": 7.42,
       "pred_q90_mph": 13.22,
       "raw_nwp_gust_mph": 2.7,
       "overlap_obs_gust_mph": null
@@ -1130,7 +1192,7 @@
       "hour_utc": "2026-12-16T20:00:00+00:00",
       "forecast_day": 5,
       "mos_gust_mph": 12.12,
-      "pred_q10_mph": 7.69,
+      "pred_q10_mph": 7.7,
       "pred_q90_mph": 13.3,
       "raw_nwp_gust_mph": 2.9,
       "overlap_obs_gust_mph": null
@@ -1147,9 +1209,9 @@
     {
       "hour_utc": "2026-12-16T22:00:00+00:00",
       "forecast_day": 5,
-      "mos_gust_mph": 11.84,
+      "mos_gust_mph": 11.83,
       "pred_q10_mph": 7.64,
-      "pred_q90_mph": 14.63,
+      "pred_q90_mph": 14.6,
       "raw_nwp_gust_mph": 3.6,
       "overlap_obs_gust_mph": null
     },
