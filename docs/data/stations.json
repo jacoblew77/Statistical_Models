@@ -6,7 +6,7 @@
     "lat": 35.32581,
     "lon": -111.68559,
     "elevation_m": 3522,
-    "max_mos_gust_mph": 46.9
+    "max_mos_gust_mph": 38.9
   },
   {
     "id": "KFLG",
@@ -15,6 +15,33 @@
     "lat": 35.1403,
     "lon": -111.6692,
     "elevation_m": 2137,
-    "max_mos_gust_mph": 32.0
+    "max_mos_gust_mph": 32.6
+  },
+  {
+    "id": "KPGA",
+    "name": "Page Municipal Airport",
+    "network": "ASOS",
+    "lat": 36.9261,
+    "lon": -111.4483,
+    "elevation_m": 1314,
+    "max_mos_gust_mph": 18.9
+  },
+  {
+    "id": "KINW",
+    "name": "Winslow-Lindbergh Regional Airport",
+    "network": "ASOS",
+    "lat": 35.0219,
+    "lon": -110.7225,
+    "elevation_m": 1505,
+    "max_mos_gust_mph": 19.8
+  },
+  {
+    "id": "KSJN",
+    "name": "St. Johns Industrial Air Park",
+    "network": "ASOS",
+    "lat": 34.5186,
+    "lon": -109.3783,
+    "elevation_m": 1748,
+    "max_mos_gust_mph": 17.8
   }
 ]
