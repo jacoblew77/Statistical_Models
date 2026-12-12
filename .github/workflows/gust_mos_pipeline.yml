@@ -17,6 +17,10 @@ on:
         description: "Historical Open-Meteo archive days to fetch/cache when retraining"
         type: string
         default: "365"
+      model_key:
+        description: "Single NWP model to run ('gfs' for 5-day GFS, 'hrrr' for HRRR)"
+        type: string
+        default: "gfs"
 
 permissions:
   contents: write
@@ -31,6 +35,20 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Restore persistent API & dataset cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/cache
+            data/obs_hourly.parquet
+            data/nwp_gfs_hist.parquet
+            data/nwp_hrrr_hist.parquet
+          key: gust-mos-cache-v1-${{ inputs.model_key || 'gfs' }}-${{ runner.os }}
+          restore-keys: |
+            gust-mos-cache-v1-gfs-${{ runner.os }}
+            gust-mos-cache-v1-hrrr-${{ runner.os }}
+            gust-mos-cache-v1-
+
       - run: pip install -r requirements.txt
 
       - env:
@@ -39,7 +57,7 @@ jobs:
           RETRAIN_MODEL: ${{ inputs.retrain_model }}
           OBS_DAYS: ${{ inputs.obs_days }}
           NWP_DAYS: ${{ inputs.nwp_days }}
-          NWP_MODEL_KEY: "hrrr"
+          NWP_MODEL_KEY: ${{ inputs.model_key || 'gfs' }}
         run: |
           python -c '
           import json, os, pandas as pd
@@ -52,7 +70,8 @@ jobs:
 
           stations = json.load(open("config/stations.json", encoding="utf-8"))
           stids = [s["id"] for s in stations]
-          model_key = os.environ.get("NWP_MODEL_KEY", "hrrr")
+          model_key = (os.environ.get("NWP_MODEL_KEY") or "gfs").strip().lower()
+          forecast_days = 5 if model_key == "gfs" else 2
 
           retrain_flag = str(os.environ.get("RETRAIN_MODEL", "true")).lower() == "true"
           model_missing = not (Path("models/gust_mos_lgbm.joblib").exists() and Path("models/metrics.json").exists())
@@ -60,26 +79,43 @@ jobs:
           if retrain_flag or model_missing:
               obs_days = int(os.environ.get("OBS_DAYS", "365"))
               nwp_days = int(os.environ.get("NWP_DAYS", "365"))
+              print(f"[{model_key.upper()}] Step 1/4: Syncing {obs_days}d Synoptic observations...")
               backfill_synoptic(stids, days=obs_days, chunk_days=14, out_path="data/obs_hourly.parquet", stations_path="config/stations.json")
               obs_df = pd.read_parquet("data/obs_hourly.parquet")
 
-              hist_client = CachedRateLimitedClient(min_delay_s=1.5)
+              print(f"[{model_key.upper()}] Step 2/4: Loading/fetching {nwp_days}d historical {model_key.upper()} data...")
+              hist_client = CachedRateLimitedClient(min_delay_s=2.0, label=f"{model_key.upper()}_HIST")
+              hist_cache_parquet = Path(f"data/nwp_{model_key}_hist.parquet")
               hist_parts = []
-              for st in stations:
+              if hist_cache_parquet.exists():
+                  hist_parts.append(pd.read_parquet(hist_cache_parquet))
+
+              for idx, st in enumerate(stations, start=1):
+                  print(f"[{model_key.upper()}] Station {idx}/{len(stations)}: {st[\"id\"]}...")
                   hdf = fetch_station_historical(hist_client, st, days_back=nwp_days, model_key=model_key, chunk_days=30)
                   if not hdf.empty:
                       hist_parts.append(hdf)
+
               if not hist_parts:
                   raise RuntimeError(f"No historical {model_key.upper()} rows returned from Open-Meteo.")
-              hist_nwp_df = pd.concat(hist_parts, ignore_index=True).drop_duplicates(subset=["station_id", "hour_utc"])
-              merged = pd.merge(obs_df, hist_nwp_df, on=["station_id", "hour_utc"], how="inner")
-              train_and_evaluate(merged, stations, model_key=model_key)
 
+              hist_nwp_df = (
+                  pd.concat(hist_parts, ignore_index=True)
+                  .drop_duplicates(subset=["station_id", "hour_utc"], keep="last")
+              )
+              hist_nwp_df.to_parquet(hist_cache_parquet, index=False)
+              print(f"[{model_key.upper()}] Cached {len(hist_nwp_df)} historical NWP rows -> {hist_cache_parquet}")
+
+              print(f"[{model_key.upper()}] Step 3/4: Merging & training MOS + lead-time stats...")
+              merged = pd.merge(obs_df, hist_nwp_df, on=["station_id", "hour_utc"], how="inner")
+              train_and_evaluate(merged, stations, model_key=model_key, artifact_prefix=model_key)
+
+          print(f"[{model_key.upper()}] Step 4/4: Fetching {forecast_days}-day live {model_key.upper()} forecast & exporting dashboard...")
           backfill_synoptic(stids, days=14, chunk_days=7, out_path="data/obs_hourly.parquet", stations_path="config/stations.json")
-          fc_client = CachedRateLimitedClient(min_delay_s=1.5)
+          fc_client = CachedRateLimitedClient(min_delay_s=2.0, label=f"{model_key.upper()}_FC")
           fc_parts = []
           for st in stations:
-              fdf = fetch_station_forecast(fc_client, st, model_key=model_key)
+              fdf = fetch_station_forecast(fc_client, st, model_key=model_key, forecast_days=forecast_days)
               if not fdf.empty:
                   fc_parts.append(fdf)
           if not fc_parts:
@@ -91,6 +127,6 @@ jobs:
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f models/gust_mos_lgbm.joblib models/metrics.json docs/data
-          git diff --staged --quiet || git commit -m "Update HRRR gust MOS model and forecasts"
+          git add -f models/gust_mos_lgbm.joblib models/gust_mos_gfs.joblib models/metrics.json models/metrics_gfs.json docs/data
+          git diff --staged --quiet || git commit -m "Update 5-day GFS gust MOS model and forecasts"
           git push
