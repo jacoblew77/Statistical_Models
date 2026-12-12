@@ -10,15 +10,15 @@ on:
         type: boolean
         default: true
       obs_days:
-        description: "Historical observation days to fetch/cache when retraining"
+        description: "Historical observation days to fetch/cache when retraining (365 for 1-year tests)"
         type: string
         default: "365"
       nwp_days:
-        description: "Historical Open-Meteo archive days to fetch/cache when retraining"
+        description: "Historical Open-Meteo archive days to fetch/cache when retraining (365 for 1-year tests)"
         type: string
         default: "365"
       model_key:
-        description: "NWP model to run ('gfs' for 5-day GFS, 'hrrr' for 2-day HRRR, or 'both' to evaluate both)"
+        description: "NWP model to run ('gfs', 'hrrr', or 'both')"
         type: string
         default: "both"
 
@@ -45,14 +45,14 @@ jobs:
             data/nwp_hrrr_hist.parquet
             data/merged_gfs_full.parquet
             data/merged_hrrr_full.parquet
-          key: gust-mos-cache-v2-${{ inputs.model_key || 'both' }}-${{ runner.os }}
+          key: gust-mos-cache-v3-${{ inputs.model_key || 'both' }}-${{ runner.os }}
           restore-keys: |
-            gust-mos-cache-v2-both-${{ runner.os }}
+            gust-mos-cache-v3-both-${{ runner.os }}
+            gust-mos-cache-v3-gfs-${{ runner.os }}
+            gust-mos-cache-v3-hrrr-${{ runner.os }}
             gust-mos-cache-v2-gfs-${{ runner.os }}
             gust-mos-cache-v2-hrrr-${{ runner.os }}
-            gust-mos-cache-v1-gfs-${{ runner.os }}
-            gust-mos-cache-v1-hrrr-${{ runner.os }}
-            gust-mos-cache-v1-
+            gust-mos-cache-v2-
 
       - run: pip install -r requirements.txt
 
@@ -98,6 +98,7 @@ jobs:
           model_missing = not (Path("models/gust_mos_lgbm.joblib").exists() and Path("models/metrics.json").exists())
           obs_days = int(os.environ.get("OBS_DAYS", "365"))
           nwp_days = int(os.environ.get("NWP_DAYS", "365"))
+          log(f"Stations count={len(stations)} ({stids}), models={models_to_run}, obs_days={obs_days}, nwp_days={nwp_days}")
 
           if retrain_flag or model_missing:
               log(f"[OBS] {bar(1, len(models_to_run) + 1)} Syncing {obs_days}d Synoptic observations...")
@@ -139,7 +140,8 @@ jobs:
                   log(f"[{m_key.upper()}] Cached {len(hist_nwp_df)} historical NWP rows -> {hist_cache_parquet}")
 
                   merged = pd.merge(obs_df, hist_nwp_df, on=["station_id", "hour_utc"], how="inner")
-                  if len(merged) >= 20000:
+                  min_merged_rows = max(5000, len(stations) * 1500)
+                  if len(merged) >= min_merged_rows:
                       merged.to_parquet(merged_cache_parquet, index=False)
                       log(f"[{m_key.upper()}] Saved full merged dataset ({len(merged)} rows) -> {merged_cache_parquet}")
                   else:
@@ -173,20 +175,18 @@ jobs:
                   log(f"[{m_key.upper()}] Secondary model forecast fetched ({len(fc_df)} rows).")
           EOF
 
-      - name: Upload diagnostic evaluation report artifact
+      - name: Upload single combined diagnostic report artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gust-mos-diagnostics-${{ inputs.model_key || 'both' }}
-          path: |
-            models/eval_report_*.json
-            models/metrics*.json
+          name: gust-mos-diagnostics-combined
+          path: models/eval_report_combined.json
           if-no-files-found: ignore
 
       - name: Commit and push updated artifacts
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f models/gust_mos_lgbm.joblib models/gust_mos_gfs.joblib models/gust_mos_hrrr.joblib models/metrics.json models/metrics_gfs.json models/metrics_hrrr.json models/eval_report_latest.json models/eval_report_gfs.json models/eval_report_hrrr.json docs/data
-          git diff --staged --quiet || git commit -m "Update operational gust MOS models and forecasts"
+          git add -f config/stations.json models/gust_mos_lgbm.joblib models/gust_mos_gfs.joblib models/gust_mos_hrrr.joblib models/metrics.json models/metrics_gfs.json models/metrics_hrrr.json models/eval_report_combined.json docs/data
+          git diff --staged --quiet || git commit -m "Expand stations and update dual-model gust MOS forecasts"
           git push
