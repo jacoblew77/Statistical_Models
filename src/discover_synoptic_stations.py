@@ -31,7 +31,11 @@ def _por_years(station_obj: dict) -> float:
         earliest = None
         for _, v_meta in sensor_vars.items():
             if isinstance(v_meta, dict):
-                s_dt = _parse_iso_dt(v_meta.get("period_of_record", {}).get("start") if isinstance(v_meta.get("period_of_record"), dict) else None)
+                s_dt = _parse_iso_dt(
+                    v_meta.get("period_of_record", {}).get("start")
+                    if isinstance(v_meta.get("period_of_record"), dict)
+                    else None
+                )
                 if s_dt and (earliest is None or s_dt < earliest):
                     earliest = s_dt
         if earliest is None:
@@ -45,11 +49,12 @@ def discover_stations(
     token: str,
     bbox: str = "-113.5,34.2,-109.0,37.2",
     min_years: float = 5.0,
-    limit: int = 80,
+    limit: int = 60,
 ) -> list[dict]:
+    cleaned_bbox = str(bbox or "-113.5,34.2,-109.0,37.2").strip()
     params = {
         "token": token,
-        "bbox": bbox,
+        "bbox": cleaned_bbox,
         "status": "active",
         "vars": "wind_gust,wind_speed",
         "complete": "1",
@@ -74,7 +79,6 @@ def discover_stations(
     candidates: list[dict] = []
     seen_ids: set[str] = set()
 
-    # Preserve existing stations first so baseline continuity stays intact
     for sid, prev in existing_map.items():
         seen_ids.add(sid)
         candidates.append(prev)
@@ -118,10 +122,14 @@ def discover_stations(
 
 
 def main() -> None:
+    default_bbox = (os.environ.get("BBOX") or "-113.5,34.2,-109.0,37.2").strip()
+    default_min_years = float(os.environ.get("MIN_YEARS") or "5.0")
+    default_limit = int(os.environ.get("LIMIT") or "60")
+
     parser = argparse.ArgumentParser(description="Discover Synoptic stations with 5+ year period of record.")
-    parser.add_argument("--bbox", default="-113.5,34.2,-109.0,37.2", help="minLon,minLat,maxLon,maxLat")
-    parser.add_argument("--min-years", type=float, default=5.0, help="Minimum period of record in years")
-    parser.add_argument("--limit", type=int, default=60, help="Max total stations including existing")
+    parser.add_argument("--bbox", default=default_bbox, help="minLon,minLat,maxLon,maxLat")
+    parser.add_argument("--min-years", type=float, default=default_min_years, help="Minimum period of record in years")
+    parser.add_argument("--limit", type=int, default=default_limit, help="Max total stations including existing")
     parser.add_argument("--out", default="config/stations_candidates.json", help="Output JSON path")
     args = parser.parse_args()
 
@@ -129,7 +137,12 @@ def main() -> None:
     if not token:
         raise RuntimeError("SYNOPTIC_TOKEN environment variable is required.")
 
-    stations = discover_stations(token=token, bbox=args.bbox, min_years=args.min_years, limit=args.limit)
+    stations = discover_stations(
+        token=token,
+        bbox=args.bbox,
+        min_years=args.min_years,
+        limit=args.limit,
+    )
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(stations, indent=2), encoding="utf-8")
