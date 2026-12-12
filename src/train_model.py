@@ -8,6 +8,58 @@ from sklearn.metrics import mean_absolute_error, root_mean_squared_error
 from sklearn.model_selection import TimeSeriesSplit
 
 
+NETWORK_GROUPS = (
+    "ASOS_AWOS",
+    "RAWS",
+    "RWIS",
+    "CWOP",
+    "MOUNTAIN_MESONET",
+    "OTHER",
+)
+
+# Relative mast-height / gust-exposure priors for conditioning across networks:
+# - ASOS/AWOS: standard ~10 m exposure baseline (1.00)
+# - RAWS: lower ~6 m (20 ft) mast / frequent sheltering -> lower raw gust baseline (~0.82)
+# - RWIS: highway/canyon/bridge sensors with mixed shelter/channeling (~0.90)
+# - CWOP: varied citizen/mesonet siting & cadence (~0.88)
+# - MOUNTAIN_MESONET: high-ridge / alpine exposure (~1.18)
+NETWORK_MAST_PRIOR = {
+    "ASOS_AWOS": 1.00,
+    "RAWS": 0.82,
+    "RWIS": 0.90,
+    "CWOP": 0.88,
+    "MOUNTAIN_MESONET": 1.18,
+    "OTHER": 1.00,
+}
+
+# Expected additive gust offset prior (mph) relative to standard ~10m NWP gust guidance
+NETWORK_GUST_BIAS_PRIOR = {
+    "ASOS_AWOS": 0.0,
+    "RAWS": -2.0,
+    "RWIS": -1.0,
+    "CWOP": -1.2,
+    "MOUNTAIN_MESONET": 3.5,
+    "OTHER": 0.0,
+}
+
+
+def classify_network_group(raw_net: str | None) -> str:
+    s = str(raw_net or "").strip().upper()
+    if not s:
+        return "OTHER"
+    if "ASOS" in s or "AWOS" in s or s in {"1", "2"}:
+        return "ASOS_AWOS"
+    if "RAWS" in s or "NFDRS" in s or s in {"3"}:
+        return "RAWS"
+    if "RWIS" in s or "ADOT" in s or "DOT" in s or "ROAD" in s:
+        return "RWIS"
+    if "CWOP" in s or "APRS" in s or "MADIS" in s:
+        return "CWOP"
+    if any(k in s for k in ("AVALANCHE", "SNOWBOWL", "PEAK", "RIDGE", "ALPINE", "MESONET", "MOUNTAIN")):
+        return "MOUNTAIN_MESONET"
+    return "OTHER"
+
+
 def _circular_diff_deg(a_deg: np.ndarray, b_deg: float) -> np.ndarray:
     """Smallest signed angular difference in degrees in [-180, 180]."""
     return ((a_deg - b_deg + 180.0) % 360.0) - 180.0
@@ -19,6 +71,34 @@ def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
     out["lat"] = out["station_id"].map(lambda s: float(stations_meta[s]["lat"]))
     out["lon"] = out["station_id"].map(lambda s: float(stations_meta[s]["lon"]))
 
+    # --- Network & sensor conditioning ---
+    if "network" in out.columns:
+        raw_net_series = out["network"].fillna("")
+    else:
+        raw_net_series = out["station_id"].map(lambda s: stations_meta[s].get("network", "OTHER"))
+
+    meta_net_series = out["station_id"].map(lambda s: stations_meta[s].get("network", ""))
+    effective_net = np.where(
+        raw_net_series.astype(str).str.strip().str.upper().isin({"", "OTHER", "SYNOPTIC", "NAN"}),
+        meta_net_series.astype(str),
+        raw_net_series.astype(str),
+    )
+    net_groups = [classify_network_group(n) for n in effective_net]
+    out["network_group"] = net_groups
+    group_to_code = {g: idx for idx, g in enumerate(NETWORK_GROUPS)}
+    out["network_group_code"] = out["network_group"].map(group_to_code).fillna(len(NETWORK_GROUPS) - 1).astype(int)
+    out["sensor_mast_factor_prior"] = out["network_group"].map(NETWORK_MAST_PRIOR).fillna(1.0).astype(float)
+    out["sensor_gust_bias_prior"] = out["network_group"].map(NETWORK_GUST_BIAS_PRIOR).fillna(0.0).astype(float)
+
+    nwp_gust = out["nwp_gust_10m"].fillna(0.0)
+    out["sensor_scaled_gust_prior"] = nwp_gust * out["sensor_mast_factor_prior"] + out["sensor_gust_bias_prior"]
+    out["network_x_nwp_gust"] = out["network_group_code"].astype(float) * nwp_gust
+
+    if "obs_sample_count" in out.columns:
+        out["obs_sample_count"] = pd.to_numeric(out["obs_sample_count"], errors="coerce").fillna(1.0)
+    if "obs_has_gust_flag" in out.columns:
+        out["obs_has_gust_flag"] = pd.to_numeric(out["obs_has_gust_flag"], errors="coerce").fillna(1.0)
+
     station_ids_sorted = sorted(stations_meta.keys())
     sid_to_code = {sid: idx for idx, sid in enumerate(station_ids_sorted)}
     out["station_code"] = out["station_id"].map(sid_to_code).fillna(-1).astype(int)
@@ -26,6 +106,7 @@ def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
     out["is_high_ridge"] = (out["elev_m"] >= 2800.0).astype(float)
     out["elev_diff_from_flg_m"] = out["elev_m"] - 2137.0
 
+    # --- Wind direction & directional terrain features ---
     dir_deg = out["nwp_dir_10m"].fillna(0.0).to_numpy(dtype=float)
     rad = np.deg2rad(dir_deg)
     out["dir_sin"] = np.sin(rad)
@@ -34,14 +115,16 @@ def add_features(df: pd.DataFrame, stations_meta: dict) -> pd.DataFrame:
     ne_diff_rad = np.deg2rad(_circular_diff_deg(dir_deg, 45.0))
     out["ne_flow_alignment"] = np.cos(ne_diff_rad)
     out["ne_lee_mask"] = np.clip(out["ne_flow_alignment"], 0.0, 1.0)
-    out["ne_lee_gust_potential"] = out["ne_lee_mask"] * out["nwp_gust_10m"].fillna(0.0)
+    out["ne_lee_gust_potential"] = out["ne_lee_mask"] * nwp_gust
     out["ne_lee_ridge_interaction"] = out["ne_lee_mask"] * out["is_high_ridge"] * out["nwp_speed_10m"].fillna(0.0)
+    out["network_x_ne_lee"] = out["network_group_code"].astype(float) * out["ne_lee_mask"]
 
     out["cross_ne_sw_abs"] = np.abs(np.sin(ne_diff_rad))
     canyon_rad = np.deg2rad(_circular_diff_deg(dir_deg, 315.0))
     out["canyon_channel_cos"] = np.cos(canyon_rad)
-    out["canyon_channel_gust"] = out["canyon_channel_cos"] * out["nwp_gust_10m"].fillna(0.0) * (1.0 - out["is_high_ridge"])
+    out["canyon_channel_gust"] = out["canyon_channel_cos"] * nwp_gust * (1.0 - out["is_high_ridge"])
 
+    # --- Inversion height & inversion strength proxies ---
     t2m = out["nwp_temp_2m"].fillna(0.0)
     out["hour_of_day"] = out["hour_utc"].dt.hour
     out["month"] = out["hour_utc"].dt.month
@@ -114,6 +197,7 @@ BASE_FEATURE_COLS = [
     "ne_lee_mask",
     "ne_lee_gust_potential",
     "ne_lee_ridge_interaction",
+    "network_x_ne_lee",
     "cross_ne_sw_abs",
     "canyon_channel_cos",
     "canyon_channel_gust",
@@ -139,12 +223,19 @@ BASE_FEATURE_COLS = [
     "hour_of_day",
     "month",
     "station_code",
+    "network_group_code",
+    "sensor_mast_factor_prior",
+    "sensor_gust_bias_prior",
+    "sensor_scaled_gust_prior",
+    "network_x_nwp_gust",
 ]
 
 OPTIONAL_FEATURE_COLS = [
     "wind_shear_80_10",
     "gust_factor_nwp",
     "lapse_rate_c_km",
+    "obs_sample_count",
+    "obs_has_gust_flag",
 ]
 
 
@@ -162,9 +253,20 @@ def _make_regressor(n_estimators: int = 250, num_leaves: int = 23, min_child_sam
 
 
 def _compute_station_weights(df: pd.DataFrame) -> np.ndarray:
+    """Combine elevation/ridge weighting with subtle network-cadence/reliability conditioning."""
     elev_m = df["elev_m"].to_numpy(dtype=float)
     ridge_boost = 1.0 + 0.6 * np.clip((elev_m - 2100.0) / 1400.0, 0.0, 1.0)
-    return ridge_boost
+
+    if "network_group" in df.columns:
+        net_factor = np.where(
+            df["network_group"].to_numpy() == "CWOP",
+            0.85,
+            1.0,
+        )
+    else:
+        net_factor = 1.0
+
+    return ridge_boost * net_factor
 
 
 def _predict_with_bundle(bundle: dict, df_part: pd.DataFrame, cols: list[str]) -> np.ndarray:
