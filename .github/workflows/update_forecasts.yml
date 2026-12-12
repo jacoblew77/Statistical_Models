@@ -19,6 +19,7 @@ jobs:
       - run: pip install -r requirements.txt
       - env:
           SYNOPTIC_TOKEN: ${{ secrets.SYNOPTIC_TOKEN }}
+          PYTHONPATH: src
         run: |
           python -c '
           import json, pandas as pd
