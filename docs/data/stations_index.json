@@ -1,20 +1,20 @@
 {
-  "model_updated_utc": "2026-12-13T05:34:11.871437+00:00",
+  "model_updated_utc": "2026-12-13T17:39:31.581154+00:00",
   "default_model_key": "hrrr",
   "model_runs": {
     "gfs": {
       "model_key": "gfs",
       "api_model": "gfs_global",
-      "run_init_utc": "2026-12-12T18:00:00+00:00",
-      "run_cycle_z": "18Z",
-      "run_available_utc": "2026-12-12T23:27:37+00:00"
+      "run_init_utc": "2026-12-13T12:00:00+00:00",
+      "run_cycle_z": "12Z",
+      "run_available_utc": "2026-12-13T17:25:47+00:00"
     },
     "hrrr": {
       "model_key": "hrrr",
       "api_model": "ncep_hrrr_conus",
-      "run_init_utc": "2026-12-13T03:00:00+00:00",
-      "run_cycle_z": "03Z",
-      "run_available_utc": "2026-12-13T04:30:38+00:00"
+      "run_init_utc": "2026-12-13T15:00:00+00:00",
+      "run_cycle_z": "15Z",
+      "run_available_utc": "2026-12-13T16:34:03+00:00"
     }
   },
   "stations": [
@@ -24,9 +24,9 @@
       "elevation_m": 3522.0,
       "network_group": "MOUNTAIN_MESONET",
       "station_role": "control_station",
-      "latest_obs_gust_mph": 11.88,
-      "peak_forecast_gust_mph": 53.2,
-      "model_updated_utc": "2026-12-13T05:34:11.871437+00:00"
+      "latest_obs_gust_mph": 82.8,
+      "peak_forecast_gust_mph": 79.74,
+      "model_updated_utc": "2026-12-13T17:39:31.581154+00:00"
     },
     {
       "station_id": "ASBLS",
@@ -34,9 +34,9 @@
       "elevation_m": 2858.7,
       "network_group": "MOUNTAIN_MESONET",
       "station_role": "control_station",
-      "latest_obs_gust_mph": 12.54,
-      "peak_forecast_gust_mph": 40.63,
-      "model_updated_utc": "2026-12-13T05:34:11.871437+00:00"
+      "latest_obs_gust_mph": 25.7,
+      "peak_forecast_gust_mph": 40.43,
+      "model_updated_utc": "2026-12-13T17:39:31.581154+00:00"
     },
     {
       "station_id": "KFLG",
@@ -44,9 +44,9 @@
       "elevation_m": 2137.0,
       "network_group": "ASOS_AWOS",
       "station_role": "control_station",
-      "latest_obs_gust_mph": 10.36,
-      "peak_forecast_gust_mph": 37.15,
-      "model_updated_utc": "2026-12-13T05:34:11.871437+00:00"
+      "latest_obs_gust_mph": 32.22,
+      "peak_forecast_gust_mph": 32.46,
+      "model_updated_utc": "2026-12-13T17:39:31.581154+00:00"
     },
     {
       "station_id": "AZT05",
@@ -54,9 +54,9 @@
       "elevation_m": 2222.0,
       "network_group": "RWIS",
       "station_role": "rwis_test",
-      "latest_obs_gust_mph": 2.68,
-      "peak_forecast_gust_mph": 39.47,
-      "model_updated_utc": "2026-12-13T05:34:11.871437+00:00"
+      "latest_obs_gust_mph": 25.95,
+      "peak_forecast_gust_mph": 25.98,
+      "model_updated_utc": "2026-12-13T17:39:31.581154+00:00"
     },
     {
       "station_id": "AZT09",
@@ -64,9 +64,9 @@
       "elevation_m": 1661.2,
       "network_group": "RWIS",
       "station_role": "rwis_test",
-      "latest_obs_gust_mph": 11.63,
-      "peak_forecast_gust_mph": 20.88,
-      "model_updated_utc": "2026-12-13T05:34:11.871437+00:00"
+      "latest_obs_gust_mph": 20.13,
+      "peak_forecast_gust_mph": 27.5,
+      "model_updated_utc": "2026-12-13T17:39:31.581154+00:00"
     },
     {
       "station_id": "AZT18",
@@ -74,9 +74,9 @@
       "elevation_m": 2781.0,
       "network_group": "RWIS",
       "station_role": "rwis_test",
-      "latest_obs_gust_mph": 13.65,
-      "peak_forecast_gust_mph": 31.73,
-      "model_updated_utc": "2026-12-13T05:34:11.871437+00:00"
+      "latest_obs_gust_mph": 12.3,
+      "peak_forecast_gust_mph": 30.03,
+      "model_updated_utc": "2026-12-13T17:39:31.581154+00:00"
     }
   ]
 }

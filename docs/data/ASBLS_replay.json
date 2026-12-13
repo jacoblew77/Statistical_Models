@@ -1,1 +1,1 @@
-{"station_id":"ASBLS","history_days":30,"cycle_step_hours":6,"generated_utc":"2026-12-13T05:34:11.871437+00:00","models":{"hrrr":{"horizon_hours":48,"inits":{}},"gfs":{"horizon_hours":120,"inits":{}}}}
+{"station_id":"ASBLS","history_days":30,"cycle_step_hours":6,"generated_utc":"2026-12-13T17:39:31.581154+00:00","models":{"hrrr":{"horizon_hours":48,"inits":{}},"gfs":{"horizon_hours":120,"inits":{}}}}
