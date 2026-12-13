@@ -22,7 +22,6 @@ def _score_live_model(
     feat_df["pred_q90_mph"] = q90
     feat_df["raw_nwp_gust_mph"] = feat_df["nwp_gust_10m"].round(2)
 
-    # Keep from 12 hours ago forward so forecast overlaps recent sub-hourly obs nicely
     out_by_sid: dict[str, list[dict]] = {}
     for st in stations:
         sid = st["id"]
