@@ -1,12 +1,13 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import pandas as pd
+import requests
 from http_client import CachedClient
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 HIST_FORECAST_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
 
-HOURLY_VARS = [
+CORE_VARS = [
     "wind_speed_10m",
     "wind_gusts_10m",
     "wind_direction_10m",
@@ -14,6 +15,54 @@ HOURLY_VARS = [
     "temperature_2m",
     "pressure_msl",
 ]
+
+UPPER_AIR_VARS = [
+    "boundary_layer_height",
+    "cape",
+    "wind_speed_850hPa",
+    "wind_direction_850hPa",
+    "temperature_850hPa",
+    "wind_speed_700hPa",
+    "wind_direction_700hPa",
+    "temperature_700hPa",
+    "relative_humidity_700hPa",
+    "geopotential_height_700hPa",
+    "wind_speed_600hPa",
+    "wind_direction_600hPa",
+    "temperature_600hPa",
+    "wind_speed_500hPa",
+    "wind_direction_500hPa",
+    "temperature_500hPa",
+    "geopotential_height_500hPa",
+]
+
+ALL_HOURLY_VARS = CORE_VARS + UPPER_AIR_VARS
+
+VAR_TO_COL = {
+    "wind_speed_10m": "nwp_speed_10m",
+    "wind_gusts_10m": "nwp_gust_10m",
+    "wind_direction_10m": "nwp_dir_10m",
+    "wind_speed_80m": "nwp_speed_80m",
+    "temperature_2m": "nwp_temp_2m",
+    "pressure_msl": "nwp_mslp",
+    "boundary_layer_height": "nwp_pbl_h_m",
+    "cape": "nwp_cape",
+    "wind_speed_850hPa": "nwp_wspd_850",
+    "wind_direction_850hPa": "nwp_wdir_850",
+    "temperature_850hPa": "nwp_temp_850",
+    "wind_speed_700hPa": "nwp_wspd_700",
+    "wind_direction_700hPa": "nwp_wdir_700",
+    "temperature_700hPa": "nwp_temp_700",
+    "relative_humidity_700hPa": "nwp_rh_700",
+    "geopotential_height_700hPa": "nwp_gph_700",
+    "wind_speed_600hPa": "nwp_wspd_600",
+    "wind_direction_600hPa": "nwp_wdir_600",
+    "temperature_600hPa": "nwp_temp_600",
+    "wind_speed_500hPa": "nwp_wspd_500",
+    "wind_direction_500hPa": "nwp_wdir_500",
+    "temperature_500hPa": "nwp_temp_500",
+    "geopotential_height_500hPa": "nwp_gph_500",
+}
 
 MODEL_PROFILES = {
     "gfs": {"api_model": "gfs_global", "forecast_days": 5, "default_chunk_days": 90},
@@ -29,20 +78,15 @@ def _parse_multi_location_payload(payload, stations: list[dict], model_key: str)
         times = hourly.get("time") or []
         if not times:
             continue
-        df = pd.DataFrame(
-            {
-                "station_id": st["id"],
-                "nwp_model": model_key,
-                "hour_utc": pd.to_datetime(times, utc=True, errors="coerce"),
-                "nwp_speed_10m": pd.to_numeric(hourly.get("wind_speed_10m"), errors="coerce"),
-                "nwp_gust_10m": pd.to_numeric(hourly.get("wind_gusts_10m"), errors="coerce"),
-                "nwp_dir_10m": pd.to_numeric(hourly.get("wind_direction_10m"), errors="coerce"),
-                "nwp_speed_80m": pd.to_numeric(hourly.get("wind_speed_80m"), errors="coerce"),
-                "nwp_temp_2m": pd.to_numeric(hourly.get("temperature_2m"), errors="coerce"),
-                "nwp_mslp": pd.to_numeric(hourly.get("pressure_msl"), errors="coerce"),
-            }
-        ).dropna(subset=["hour_utc"])
-        frames.append(df)
+        data = {
+            "station_id": st["id"],
+            "nwp_model": model_key,
+            "hour_utc": pd.to_datetime(times, utc=True, errors="coerce"),
+        }
+        for api_var, col_name in VAR_TO_COL.items():
+            if api_var in hourly:
+                data[col_name] = pd.to_numeric(hourly.get(api_var), errors="coerce")
+        frames.append(pd.DataFrame(data).dropna(subset=["hour_utc"]))
 
     if not frames:
         return pd.DataFrame()
@@ -54,6 +98,34 @@ def _parse_multi_location_payload(payload, stations: list[dict], model_key: str)
     )
 
 
+def _fetch_with_var_fallback(
+    client: CachedClient,
+    url: str,
+    base_params: dict,
+    bypass_cache: bool = False,
+):
+    """Try full upper-air variable list; fall back cleanly if an older archive chunk rejects a field."""
+    var_sets = [
+        ALL_HOURLY_VARS,
+        CORE_VARS + [v for v in UPPER_AIR_VARS if v not in {"boundary_layer_height", "cape"}],
+        CORE_VARS + ["wind_speed_700hPa", "wind_direction_700hPa", "temperature_700hPa", "wind_speed_500hPa", "temperature_500hPa"],
+        CORE_VARS,
+    ]
+    for idx, vset in enumerate(var_sets):
+        params = {**base_params, "hourly": ",".join(vset)}
+        try:
+            return client.get_json(url, params=params, bypass_cache=bypass_cache)
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            if status == 400 and idx + 1 < len(var_sets):
+                print(
+                    f"[{client.label}] 400 with {len(vset)} vars; retrying fallback set ({len(var_sets[idx + 1])} vars)...",
+                    flush=True,
+                )
+                continue
+            raise
+
+
 def sync_historical_nwp(
     stations: list[dict],
     model_key: str,
@@ -61,7 +133,7 @@ def sync_historical_nwp(
     chunk_days: int | None = None,
     out_path: str | None = None,
 ) -> pd.DataFrame:
-    """Batched multi-station historical forecast sync (1 HTTP call per chunk for all stations)."""
+    """Batched multi-station historical forecast sync with upper-air schema check."""
     key = model_key.strip().lower()
     if key not in MODEL_PROFILES:
         raise ValueError(f"Unsupported model_key '{model_key}'.")
@@ -80,6 +152,10 @@ def sync_historical_nwp(
         try:
             existing = pd.read_parquet(out_file)
             existing["hour_utc"] = pd.to_datetime(existing["hour_utc"], utc=True, errors="coerce")
+            # Force refresh if cached parquet lacks the new upper-air columns
+            if "nwp_wspd_700" not in existing.columns:
+                print(f"[{key.upper()}_HIST] Cached parquet missing upper-air columns; refreshing.", flush=True)
+                existing = pd.DataFrame()
         except Exception:
             existing = pd.DataFrame()
 
@@ -106,13 +182,12 @@ def sync_historical_nwp(
         cur = rng_start
         while cur < rng_end:
             nxt = min(cur + timedelta(days=eff_chunk_days), rng_end)
-            params = {
+            base_params = {
                 "latitude": lats,
                 "longitude": lons,
                 "start_date": cur.strftime("%Y-%m-%d"),
                 "end_date": nxt.strftime("%Y-%m-%d"),
                 "models": prof["api_model"],
-                "hourly": ",".join(HOURLY_VARS),
                 "wind_speed_unit": "mph",
                 "temperature_unit": "fahrenheit",
                 "timezone": "UTC",
@@ -122,7 +197,7 @@ def sync_historical_nwp(
                 f"({cur.strftime('%Y-%m-%d')}..{nxt.strftime('%Y-%m-%d')})...",
                 flush=True,
             )
-            payload = client.get_json(HIST_FORECAST_URL, params=params)
+            payload = _fetch_with_var_fallback(client, HIST_FORECAST_URL, base_params, bypass_cache=False)
             part = _parse_multi_location_payload(payload, stations, key)
             if not part.empty:
                 parts.append(part)
@@ -139,8 +214,9 @@ def sync_historical_nwp(
     full = full[full["station_id"].isin(stids)]
     full = full[full["hour_utc"] >= target_start].sort_values(["station_id", "hour_utc"]).reset_index(drop=True)
     full.to_parquet(out_file, index=False)
+    avail_upper = [c for c in full.columns if c.startswith(("nwp_wspd_", "nwp_temp_", "nwp_pbl_", "nwp_cape"))]
     print(
-        f"[{key.upper()}_HIST] Saved {len(full)} hourly rows -> {out_file} "
+        f"[{key.upper()}_HIST] Saved {len(full)} hourly rows ({len(avail_upper)} upper-air/PBL cols) -> {out_file} "
         f"(net_calls={client.net_calls}, cache_hits={client.cache_hits})",
         flush=True,
     )
@@ -148,23 +224,22 @@ def sync_historical_nwp(
 
 
 def fetch_live_nwp(stations: list[dict], model_key: str, past_days: int = 1) -> pd.DataFrame:
-    """Single batched call for live forecast + past_days=1 (enables live residual calculation)."""
+    """Single batched call for live forecast + past_days=1 with upper-air variables."""
     key = model_key.strip().lower()
     prof = MODEL_PROFILES[key]
     client = CachedClient(min_delay_s=1.0, timeout_s=60.0, label=f"{key.upper()}_LIVE")
 
-    params = {
+    base_params = {
         "latitude": ",".join(str(s["lat"]) for s in stations),
         "longitude": ",".join(str(s["lon"]) for s in stations),
         "models": prof["api_model"],
-        "hourly": ",".join(HOURLY_VARS),
         "past_days": int(past_days),
         "forecast_days": int(prof["forecast_days"]),
         "wind_speed_unit": "mph",
         "temperature_unit": "fahrenheit",
         "timezone": "UTC",
     }
-    payload = client.get_json(FORECAST_URL, params=params, bypass_cache=True)
+    payload = _fetch_with_var_fallback(client, FORECAST_URL, base_params, bypass_cache=True)
     df = _parse_multi_location_payload(payload, stations, key)
     if df.empty:
         raise RuntimeError(f"No live forecast rows returned for {key}.")
