@@ -56,9 +56,9 @@
       background: transparent;
       color: var(--muted);
       border: 0;
-      padding: 6px 12px;
+      padding: 6px 11px;
       font-weight: 600;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       cursor: pointer;
     }
     .toggle-btn:hover { color: var(--text); }
@@ -132,7 +132,7 @@
     .st-btn:hover { background: var(--panel); border-color: var(--border); }
     .st-btn.active { background: #172554; border-color: #60a5fa; }
     .st-meta { font-size: 0.75rem; color: var(--muted); }
-    main { padding: 18px 22px; display: flex; flex-direction: column; gap: 18px; }
+    main { padding: 18px 22px; display: flex; flex-direction: column; gap: 16px; }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -149,11 +149,67 @@
       align-items: center;
       gap: 10px;
     }
-    .history-controls {
+    .collapse-header {
+      width: 100%;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      color: var(--text);
+      cursor: pointer;
       display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+    }
+    .collapse-header:hover .collapse-toggle-pill {
+      border-color: #60a5fa;
+      color: #ffffff;
+    }
+    .collapse-toggle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 8px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .history-body {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+    .history-body.open { display: flex; }
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+    .control-cluster {
+      display: inline-flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 8px;
+    }
+    .ctrl-label {
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      font-weight: 600;
     }
     .legend {
       display: flex;
@@ -200,7 +256,7 @@
       line-height: 1.48;
       display: none;
       z-index: 30;
-      min-width: 220px;
+      min-width: 225px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     }
     .stats {
@@ -263,39 +319,55 @@
         <div class="stats" id="live-stats"></div>
       </section>
 
-      <!-- Card 2: 30-Day Model Verification -->
+      <!-- Card 2: Collapsible 30-Day Model Verification (closed by default) -->
       <section class="card">
-        <div class="top-row">
+        <button id="history-toggle-btn" class="collapse-header" onclick="toggleHistoryPanel()" aria-expanded="false">
           <div>
             <h2>30-Day Model Verification</h2>
-            <div class="sub" id="history-subtitle">6-hour stitched synoptic cycles vs. observed sub-hourly gusts</div>
+            <div class="sub" id="history-subtitle">HRRR 6h stitched cycles vs. observed sub-hourly gusts</div>
           </div>
+          <span id="history-toggle-pill" class="collapse-toggle-pill">▸ Show Verification</span>
+        </button>
 
-          <div class="history-controls">
-            <div class="toggle-group" role="group" aria-label="History span">
-              <button id="span-3" class="toggle-btn active" onclick="setHistorySpan(3)">3d</button>
-              <button id="span-7" class="toggle-btn" onclick="setHistorySpan(7)">7d</button>
-              <button id="span-14" class="toggle-btn" onclick="setHistorySpan(14)">14d</button>
-              <button id="span-30" class="toggle-btn" onclick="setHistorySpan(30)">30d</button>
+        <div id="history-body" class="history-body">
+          <div class="controls-bar">
+            <div class="control-cluster">
+              <span class="ctrl-label">Init Freq:</span>
+              <div class="toggle-group" role="group" aria-label="Initialization frequency">
+                <button id="cyc-6" class="toggle-btn active" onclick="setHistoryCycle(6)">6h</button>
+                <button id="cyc-12" class="toggle-btn" onclick="setHistoryCycle(12)">12h</button>
+                <button id="cyc-24" class="toggle-btn" onclick="setHistoryCycle(24)">24h</button>
+                <button id="cyc-48" class="toggle-btn" onclick="setHistoryCycle(48)">48h</button>
+              </div>
             </div>
-            <button id="btn-prev" class="nav-btn" onclick="stepHistory(-1)">← Prev</button>
-            <span id="window-range-label" class="sub" style="min-width:190px;text-align:center;">—</span>
-            <button id="btn-next" class="nav-btn" onclick="stepHistory(1)">Next →</button>
+
+            <div class="control-cluster">
+              <span class="ctrl-label">Window:</span>
+              <div class="toggle-group" role="group" aria-label="History span">
+                <button id="span-3" class="toggle-btn" onclick="setHistorySpan(3)">3d</button>
+                <button id="span-7" class="toggle-btn active" onclick="setHistorySpan(7)">7d</button>
+                <button id="span-14" class="toggle-btn" onclick="setHistorySpan(14)">14d</button>
+                <button id="span-30" class="toggle-btn" onclick="setHistorySpan(30)">30d</button>
+              </div>
+              <button id="btn-prev" class="nav-btn" onclick="stepHistory(-1)">← Prev</button>
+              <span id="window-range-label" class="sub" style="min-width:175px;text-align:center;">—</span>
+              <button id="btn-next" class="nav-btn" onclick="stepHistory(1)">Next →</button>
+            </div>
           </div>
-        </div>
 
-        <div class="legend">
-          <span><i class="dot" style="background:var(--obs)"></i>Obs Gust Points (sub-hourly)</span>
-          <span><i class="dot" style="background:var(--fc)"></i>MOS Gust Forecast + PI80</span>
-          <span><i class="dot" style="background:var(--raw)"></i>Raw Model Gust Line</span>
-          <span><i class="dash-swatch"></i>6h Model Run Boundaries (00Z/06Z/12Z/18Z)</span>
-        </div>
+          <div class="legend">
+            <span><i class="dot" style="background:var(--obs)"></i>Obs Gust Points (sub-hourly)</span>
+            <span><i class="dot" style="background:var(--fc)"></i>MOS Gust Forecast + PI80</span>
+            <span><i class="dot" style="background:var(--raw)"></i>Raw Model Gust Line</span>
+            <span id="legend-cycle-label"><i class="dash-swatch"></i>6h Model Run Boundaries</span>
+          </div>
 
-        <div class="chart-wrap">
-          <svg id="history-chart" class="chart-svg" viewBox="0 0 980 410"></svg>
-        </div>
+          <div class="chart-wrap">
+            <svg id="history-chart" class="chart-svg" viewBox="0 0 980 410"></svg>
+          </div>
 
-        <div class="stats" id="history-stats"></div>
+          <div class="stats" id="history-stats"></div>
+        </div>
       </section>
     </main>
   </div>
@@ -305,7 +377,6 @@
   <script>
     const MST_OFFSET_MS = -7 * 3600 * 1000;
     const DAY_MS = 24 * 3600 * 1000;
-    const SIX_H_MS = 6 * 3600 * 1000;
     const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -313,11 +384,13 @@
       stations: [],
       activeId: null,
       activeModel: "hrrr",
-      historySpanDays: 3,     // 3 | 7 | 14 | 30
-      historyOffsetDays: 0,   // 0 = ending now
+      historyOpen: false,      // collapsed by default
+      historySpanDays: 7,      // default 7 days
+      historyCycleHours: 6,    // 6 | 12 | 24 | 48
+      historyOffsetDays: 0,    // 0 = ending now
       filterText: "",
       currentLive: null,
-      historyCache: {},       // sid -> parsed {sid}_history.json
+      historyCache: {},        // sid -> parsed {sid}_history.json
       globalRunMeta: {}
     };
 
@@ -381,16 +454,20 @@
       return `${mLabel} (Run time unavailable)`;
     }
 
-    function fmtCycleRunForTimestamp(tMs) {
-      const cycleStartMs = Math.floor(tMs / SIX_H_MS) * SIX_H_MS;
+    function fmtCycleRunForTimestamp(tMs, cycleHours) {
+      const cycleMs = cycleHours * 3600 * 1000;
+      const cycleStartMs = Math.floor(tMs / cycleMs) * cycleMs;
+      const leadH = Math.max(1, Math.floor((tMs - cycleStartMs) / 3600000) + 1);
       const utcHr = pad2(new Date(cycleStartMs).getUTCHours());
-      return `${state.activeModel.toUpperCase()} ${utcHr}Z (${fmtMstFull(cycleStartMs)})`;
+      return `${state.activeModel.toUpperCase()} ${utcHr}Z • ${fmtMstFull(cycleStartMs)} (+${leadH}h)`;
     }
 
-    function updateRunBadge() {
+    function updateLabels() {
       document.getElementById("run-init-badge").textContent = fmtActiveRunLabel();
       document.getElementById("history-subtitle").textContent =
-        `${state.activeModel.toUpperCase()} 6-hour stitched synoptic cycles vs. observed sub-hourly gusts`;
+        `${state.activeModel.toUpperCase()} ${state.historyCycleHours}h stitched cycles vs. observed sub-hourly gusts`;
+      document.getElementById("legend-cycle-label").innerHTML =
+        `<i class="dash-swatch"></i>${state.historyCycleHours}h Model Run Boundaries`;
     }
 
     function getForecastForModel(payload, modelKey) {
@@ -399,6 +476,14 @@
       if (modelKey === "hrrr" && Array.isArray(m.hrrr) && m.hrrr.length) return m.hrrr;
       if (modelKey === "gfs" && Array.isArray(m.gfs) && m.gfs.length) return m.gfs;
       return Array.isArray(payload.forecast) ? payload.forecast : [];
+    }
+
+    function getHistoryArrayForCycle(histPayload, modelKey, cycleHours) {
+      if (!histPayload || !histPayload.models) return [];
+      const entry = histPayload.models[modelKey];
+      if (!entry) return [];
+      if (Array.isArray(entry)) return entry; // backward-compatible fallback
+      return entry[String(cycleHours)] || entry["6"] || Object.values(entry)[0] || [];
     }
 
     function renderStationList() {
@@ -512,19 +597,22 @@
         html += `<text x="${pad.l - 8}" y="${y + 4}" fill="#94a3b8" font-size="11" text-anchor="end">${g}</text>`;
       }
 
-      // 6-hour model run boundaries ONLY on the verification/history chart
+      // Model run boundary lines ONLY on the Verification chart
       if (isHistory) {
-        const stepHrs = state.historySpanDays > 7 ? 24 : 6;
-        const stepMs = stepHrs * 3600 * 1000;
+        const drawStepHrs = (state.historySpanDays >= 30 && state.historyCycleHours < 24)
+          ? 24
+          : state.historyCycleHours;
+        const stepMs = drawStepHrs * 3600 * 1000;
+        const showBoundaryLabels = (spanT / stepMs) <= 18;
         const firstBoundary = Math.ceil(minT / stepMs) * stepMs;
         for (let bt = firstBoundary; bt <= maxT; bt += stepMs) {
           const bx = xScale(bt);
           const utcHr = new Date(bt).getUTCHours();
-          const is00Z = utcHr === 0;
+          const isMajor = utcHr === 0;
           html += `<line x1="${bx.toFixed(1)}" y1="${pad.t}" x2="${bx.toFixed(1)}" y2="${H - pad.b}"
-                    stroke="${is00Z ? "#475569" : "#283548"}" stroke-width="${is00Z ? "1.1" : "0.9"}"
+                    stroke="${isMajor ? "#475569" : "#283548"}" stroke-width="${isMajor ? "1.1" : "0.9"}"
                     stroke-dasharray="3 4" />`;
-          if (state.historySpanDays <= 3) {
+          if (showBoundaryLabels) {
             html += `<text x="${(bx + 3).toFixed(1)}" y="${pad.t + 11}" fill="#64748b" font-size="9">${pad2(utcHr)}Z</text>`;
           }
         }
@@ -553,7 +641,7 @@
         }
       }
 
-      // Shaded PI80 confidence band (split across >3h gaps)
+      // Shaded PI80 confidence band
       const validBand = fc.filter(d => d.q10 != null && d.q90 != null);
       if (validBand.length > 1) {
         const segs = [];
@@ -668,7 +756,10 @@
           hoverObs.style.display = "none";
         }
 
-        const runLabel = isHistory ? fmtCycleRunForTimestamp(snapT) : fmtActiveRunLabel();
+        const runLabel = isHistory
+          ? fmtCycleRunForTimestamp(snapT, state.historyCycleHours)
+          : fmtActiveRunLabel();
+
         const lines = [`<strong>${fmtMstFull(snapT)}</strong>`];
         if (nearFc) {
           lines.push(`<span style="color:#93c5fd">Model Run:</span> <b>${runLabel}</b>`);
@@ -686,8 +777,8 @@
 
         tooltip.innerHTML = lines.join("<br/>");
         tooltip.style.display = "block";
-        const tipW = tooltip.offsetWidth || 240;
-        const tipH = tooltip.offsetHeight || 130;
+        const tipW = tooltip.offsetWidth || 245;
+        const tipH = tooltip.offsetHeight || 135;
         const left = (evt.clientX + 16 + tipW > window.innerWidth)
           ? Math.max(8, evt.clientX - tipW - 14)
           : evt.clientX + 16;
@@ -740,6 +831,8 @@
     }
 
     function drawHistorySection() {
+      if (!state.historyOpen) return;
+
       const h = state.historyCache[state.activeId];
       if (!h) {
         renderChart("history-chart", { obs: [], fc: [], minT: null, maxT: null, isHistory: true });
@@ -747,7 +840,7 @@
         return;
       }
 
-      const rawFcArr = (h.models && h.models[state.activeModel]) || [];
+      const rawFcArr = getHistoryArrayForCycle(h, state.activeModel, state.historyCycleHours);
       const rawObsArr = h.obs || [];
       const allMaxT = Math.max(
         rawFcArr.length ? rawFcArr[rawFcArr.length - 1][0] : 0,
@@ -784,19 +877,52 @@
 
       const m = computeWindowMetrics(obs, fc);
       document.getElementById("history-stats").innerHTML = `
-        <div class="stat"><div class="k">Window MOS MAE</div><div class="v">${m ? m.mosMae + " mph" : "—"}</div></div>
+        <div class="stat"><div class="k">Window MOS MAE (${state.historyCycleHours}h)</div><div class="v">${m ? m.mosMae + " mph" : "—"}</div></div>
         <div class="stat"><div class="k">Window Raw ${state.activeModel.toUpperCase()} MAE</div><div class="v">${m ? m.rawMae + " mph" : "—"}</div></div>
         <div class="stat"><div class="k">Window PI80 Coverage</div><div class="v">${m ? m.pi80Cov + "%" : "—"}</div></div>
         <div class="stat"><div class="k">Window Peak Obs Gust</div><div class="v">${m ? m.peakObs + " mph" : "—"}</div></div>
       `;
     }
 
+    async function ensureHistoryLoaded(sid) {
+      if (!sid || state.historyCache[sid]) return;
+      try {
+        const resp = await fetch(`data/${sid}_history.json?t=${Date.now()}`);
+        if (resp.ok) state.historyCache[sid] = await resp.json();
+      } catch (e) {}
+    }
+
+    async function toggleHistoryPanel() {
+      state.historyOpen = !state.historyOpen;
+      const body = document.getElementById("history-body");
+      const btn = document.getElementById("history-toggle-btn");
+      const pill = document.getElementById("history-toggle-pill");
+
+      body.classList.toggle("open", state.historyOpen);
+      btn.setAttribute("aria-expanded", String(state.historyOpen));
+      pill.textContent = state.historyOpen ? "▾ Hide Verification" : "▸ Show Verification";
+
+      if (state.historyOpen) {
+        await ensureHistoryLoaded(state.activeId);
+        drawHistorySection();
+      }
+    }
+
     function setModel(modelKey) {
       state.activeModel = modelKey;
       document.getElementById("btn-gfs").classList.toggle("active", modelKey === "gfs");
       document.getElementById("btn-hrrr").classList.toggle("active", modelKey === "hrrr");
-      updateRunBadge();
+      updateLabels();
       drawLiveSection();
+      drawHistorySection();
+    }
+
+    function setHistoryCycle(hours) {
+      state.historyCycleHours = hours;
+      for (const h of [6, 12, 24, 48]) {
+        document.getElementById(`cyc-${h}`).classList.toggle("active", h === hours);
+      }
+      updateLabels();
       drawHistorySection();
     }
 
@@ -822,23 +948,21 @@
       document.getElementById("station-subtitle").textContent =
         `Group: ${meta.network_group || "—"} | Role: ${meta.station_role || "—"} | Elev: ${Math.round(meta.elevation_m || 0)} m`;
 
-      const ts = Date.now();
-      const livePromise = fetch(`data/${sid}.json?t=${ts}`).then(r => r.json());
-      const histPromise = state.historyCache[sid]
-        ? Promise.resolve(state.historyCache[sid])
-        : fetch(`data/${sid}_history.json?t=${ts}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
-
-      const [livePayload, histPayload] = await Promise.all([livePromise, histPromise]);
+      const resp = await fetch(`data/${sid}.json?t=${Date.now()}`);
+      const livePayload = await resp.json();
       state.currentLive = livePayload;
-      if (histPayload) state.historyCache[sid] = histPayload;
 
       if (livePayload && livePayload.model_updated_utc) {
         document.getElementById("updated-label").textContent = `Updated: ${fmtMstFull(parseIsoMs(livePayload.model_updated_utc))}`;
       }
 
-      updateRunBadge();
+      updateLabels();
       drawLiveSection();
-      drawHistorySection();
+
+      if (state.historyOpen) {
+        await ensureHistoryLoaded(sid);
+        drawHistorySection();
+      }
     }
 
     async function init() {
