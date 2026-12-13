@@ -7,6 +7,8 @@ import pandas as pd
 from features import build_nwp_features
 from train_model import apply_bundle_predict
 
+HISTORY_CYCLE_HOURS = (6, 12, 24, 48)
+
 
 def _score_live_model(
     live_nwp_df: pd.DataFrame,
@@ -46,8 +48,8 @@ def _score_history_model(
     bundle: dict,
     hist_obs_df: pd.DataFrame,
     cutoff_utc: pd.Timestamp,
-) -> dict[str, list[list]]:
-    """Score the past 30 days of 6-hourly stitched NWP + recent past_days=1 overlap into compact arrays."""
+) -> dict[str, dict[str, list[list]]]:
+    """Score the past 30 days across 6h, 12h, 24h, and 48h initialization cycles."""
     parts = [hist_nwp_df]
     if live_nwp_df is not None and not live_nwp_df.empty:
         now_hr = pd.Timestamp(datetime.now(timezone.utc)).floor("h")
@@ -61,39 +63,43 @@ def _score_history_model(
         .drop_duplicates(subset=["station_id", "hour_utc"], keep="last")
         .sort_values(["station_id", "hour_utc"])
     )
-    # Keep 2 extra days before cutoff so rolling features have warm history
-    warm_start = cutoff_utc - pd.Timedelta(days=2)
+    warm_start = cutoff_utc - pd.Timedelta(days=3)
     combined = combined[combined["hour_utc"] >= warm_start].copy()
     if combined.empty:
         return {}
 
-    # Emulate 6-hourly synoptic init cycles (00Z, 06Z, 12Z, 18Z) -> lead 1..6h
-    combined["forecast_lead_hours"] = ((combined["hour_utc"].dt.hour % 6) + 1.0).astype(float)
-
-    feat_df = build_nwp_features(combined, stations, obs_subhourly_df=hist_obs_df, is_live=False)
-    q50, q10, q90 = apply_bundle_predict(bundle, feat_df)
-    feat_df["mos"] = q50
-    feat_df["q10"] = q10
-    feat_df["q90"] = q90
-    feat_df["raw"] = feat_df["nwp_gust_10m"].round(2)
-
     now_utc = pd.Timestamp(datetime.now(timezone.utc))
-    feat_df = feat_df[(feat_df["hour_utc"] >= cutoff_utc) & (feat_df["hour_utc"] <= now_utc)]
+    out_by_sid: dict[str, dict[str, list[list]]] = {st["id"]: {} for st in stations}
 
-    out_by_sid: dict[str, list[list]] = {}
-    for st in stations:
-        sid = st["id"]
-        sub = feat_df[feat_df["station_id"] == sid].sort_values("hour_utc")
-        out_by_sid[sid] = [
-            [
-                int(pd.Timestamp(r.hour_utc).timestamp() * 1000),
-                round(float(r.mos), 1),
-                round(float(r.q10), 1),
-                round(float(r.q90), 1),
-                round(float(r.raw), 1),
+    for ch in HISTORY_CYCLE_HOURS:
+        feat_df = build_nwp_features(
+            combined,
+            stations,
+            obs_subhourly_df=hist_obs_df,
+            is_live=False,
+            cycle_hours=ch,
+        )
+        q50, q10, q90 = apply_bundle_predict(bundle, feat_df)
+        feat_df["mos"] = q50
+        feat_df["q10"] = q10
+        feat_df["q90"] = q90
+        feat_df["raw"] = feat_df["nwp_gust_10m"].round(2)
+
+        win_df = feat_df[(feat_df["hour_utc"] >= cutoff_utc) & (feat_df["hour_utc"] <= now_utc)]
+        for st in stations:
+            sid = st["id"]
+            sub = win_df[win_df["station_id"] == sid].sort_values("hour_utc")
+            out_by_sid[sid][str(ch)] = [
+                [
+                    int(pd.Timestamp(r.hour_utc).timestamp() * 1000),
+                    round(float(r.mos), 1),
+                    round(float(r.q10), 1),
+                    round(float(r.q90), 1),
+                    round(float(r.raw), 1),
+                ]
+                for r in sub.itertuples(index=False)
             ]
-            for r in sub.itertuples(index=False)
-        ]
+
     return out_by_sid
 
 
@@ -119,9 +125,8 @@ def export_dashboard_json(
     cutoff_utc = pd.Timestamp(now_utc - timedelta(days=int(history_days)))
 
     scored_live: dict[str, dict[str, list[dict]]] = {}
-    scored_hist: dict[str, dict[str, list[list]]] = {}
+    scored_hist: dict[str, dict[str, dict[str, list[list]]]] = {}
 
-    # Merge 30-day cached obs with live 24h obs for complete verification archive
     obs_parts = []
     if hist_obs_df is not None and not hist_obs_df.empty:
         obs_parts.append(hist_obs_df)
@@ -135,7 +140,7 @@ def export_dashboard_json(
             .drop_duplicates(subset=["station_id", "obs_time_utc"], keep="last")
             .sort_values(["station_id", "obs_time_utc"])
         )
-        full_hist_obs = full_hist_obs[full_hist_obs["obs_time_utc"] >= (cutoff_utc - pd.Timedelta(days=2))]
+        full_hist_obs = full_hist_obs[full_hist_obs["obs_time_utc"] >= (cutoff_utc - pd.Timedelta(days=3))]
 
     for m_key in ("gfs", "hrrr"):
         m_path = Path(model_dir) / f"gust_mos_{m_key}.joblib"
@@ -197,7 +202,6 @@ def export_dashboard_json(
         }
         (out_root / f"{sid}.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
-        # Compact 30-day verification archive: obs=[t_ms, gust], model=[t_ms, mos, q10, q90, raw]
         hist_obs_pts = []
         if not full_hist_obs.empty:
             st_h_obs = full_hist_obs[
@@ -211,11 +215,12 @@ def export_dashboard_json(
         hist_payload = {
             "station_id": sid,
             "history_days": int(history_days),
+            "cycle_hours": list(HISTORY_CYCLE_HOURS),
             "generated_utc": updated_iso,
             "obs": hist_obs_pts,
             "models": {
-                "gfs": scored_hist["gfs"].get(sid, []),
-                "hrrr": scored_hist["hrrr"].get(sid, []),
+                "gfs": scored_hist["gfs"].get(sid, {}),
+                "hrrr": scored_hist["hrrr"].get(sid, {}),
             },
         }
         (out_root / f"{sid}_history.json").write_text(json.dumps(hist_payload, separators=(",", ":")), encoding="utf-8")
@@ -240,4 +245,4 @@ def export_dashboard_json(
         "stations": index_items,
     }
     (out_root / "stations_index.json").write_text(json.dumps(index_payload, indent=2), encoding="utf-8")
-    print(f"[EXPORT] Wrote {len(stations)} live + 30-day history station files + index to {out_root}", flush=True)
+    print(f"[EXPORT] Wrote {len(stations)} live + multi-cycle (6/12/24/48h) history files to {out_root}", flush=True)
