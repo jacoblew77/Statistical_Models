@@ -14,11 +14,11 @@ def _make_q_model(alpha: float) -> LGBMRegressor:
     return LGBMRegressor(
         objective="quantile",
         alpha=alpha,
-        n_estimators=260,
+        n_estimators=300,
         learning_rate=0.045,
         num_leaves=31,
         min_child_samples=40,
-        colsample_bytree=0.8,
+        colsample_bytree=0.75,
         subsample=0.85,
         subsample_freq=1,
         max_bin=127,
@@ -30,7 +30,6 @@ def _make_q_model(alpha: float) -> LGBMRegressor:
 
 
 def _compute_weights(df: pd.DataFrame) -> np.ndarray:
-    # Equal weight per station-hour regardless of 5-min vs 10-min cadence
     inv_cadence = 1.0 / np.maximum(1.0, df["hour_obs_count"].to_numpy(dtype=float))
     elev = df["elev_m"].to_numpy(dtype=float)
     ridge_boost = 1.0 + 0.50 * np.clip((elev - 2100.0) / 1400.0, 0.0, 1.0)
@@ -47,10 +46,10 @@ def _fit_asymmetric_cqr(
 ) -> tuple[dict[str, float], dict[str, float], float, float]:
     """Per-station asymmetric Conformalized Quantile Regression for sub-hourly PI80 coverage."""
     y = cal_df["obs_gust_mph"].to_numpy(dtype=float)
-    err_lo = q10_cal - y  # positive when obs falls below q10
-    err_hi = y - q90_cal  # positive when obs exceeds q90
+    err_lo = q10_cal - y
+    err_hi = y - q90_cal
 
-    q_level = 1.0 - (alpha / 2.0)  # 0.90 for 80% central interval
+    q_level = 1.0 - (alpha / 2.0)
     global_lo = float(np.quantile(err_lo, min(0.995, q_level)))
     global_hi = float(np.quantile(err_hi, min(0.995, q_level)))
 
@@ -135,7 +134,7 @@ def train_subhourly_mos(
     Path(model_dir).mkdir(parents=True, exist_ok=True)
     key = model_key.strip().lower()
 
-    print(f"[{key.upper()}] Building hourly NWP features + joining native sub-hourly obs...", flush=True)
+    print(f"[{key.upper()}] Building surface + upper-air features & joining sub-hourly obs...", flush=True)
     nwp_feat = build_nwp_features(nwp_hist_df, stations, obs_subhourly_df=obs_subhourly_df, is_live=False)
 
     sub = obs_subhourly_df.copy()
@@ -147,8 +146,14 @@ def train_subhourly_mos(
         on=["station_id", "hour_utc"],
         how="inner",
     )
-    # Drop impossible zero-gust glitches during strong NWP wind events
-    df = df[~((df["obs_gust_mph"] == 0.0) & (df["nwp_gust_10m"] >= 25.0))].sort_values("obs_time_utc").reset_index(drop=True)
+
+    # Stage 2 NWP-assisted QC: catch frozen/rimed anemometers (<= 1 mph in 25+ mph NWP)
+    # and unphysical multi-hour high telemetry spikes (>= 95 mph in weak NWP/700hPa flow)
+    frozen_low = (df["obs_gust_mph"] <= 1.0) & (df["nwp_gust_10m"] >= 25.0)
+    unphys_high = (df["obs_gust_mph"] >= 95.0) & (df["nwp_gust_10m"] < 35.0) & (df["nwp_wspd_700"] < 50.0)
+    n_low, n_high = int(frozen_low.sum()), int(unphys_high.sum())
+    df = df[~(frozen_low | unphys_high)].sort_values("obs_time_utc").reset_index(drop=True)
+    print(f"[{key.upper()}] NWP-assisted QC dropped {n_low} frozen-low & {n_high} unphysical-high rows.", flush=True)
 
     n_total = len(df)
     i_tr = int(n_total * 0.70)
@@ -171,7 +176,6 @@ def train_subhourly_mos(
     q10_m = _make_q_model(0.10).fit(X_tr, y_tr, sample_weight=w_tr)
     q90_m = _make_q_model(0.90).fit(X_tr, y_tr, sample_weight=w_tr)
 
-    # Calibrate per-station asymmetric CQR on chronological calibration split
     X_cal = cal_df[FEATURE_COLS]
     q50_cal = np.clip(q50_m.predict(X_cal), 0.0, None)
     q10_cal = np.minimum(np.clip(q10_m.predict(X_cal), 0.0, None), q50_cal)
@@ -195,18 +199,27 @@ def train_subhourly_mos(
     test_df["pred_q10"] = p10
     test_df["pred_q90"] = p90
 
+    top_imp = sorted(
+        zip(FEATURE_COLS, [int(v) for v in q50_m.feature_importances_]),
+        key=lambda x: x[1],
+        reverse=True,
+    )[:20]
+
     overall = _slice_metrics(test_df)
     metrics = {
         "model_key": key,
+        "n_features": len(FEATURE_COLS),
         "n_total_subhourly": n_total,
         "n_train": len(train_df),
         "n_cal": len(cal_df),
         "n_test": len(test_df),
+        "qc_dropped": {"frozen_low": n_low, "unphysical_high": n_high},
         "overall": overall,
         "gust_ge_25": _slice_metrics(test_df[test_df["obs_gust_mph"] >= 25.0]),
         "gust_ge_35": _slice_metrics(test_df[test_df["obs_gust_mph"] >= 35.0]),
         "cqr_offsets_mph": {"lower": cqr_lo, "upper": cqr_hi},
         "by_station": {s["id"]: _slice_metrics(test_df[test_df["station_id"] == s["id"]]) for s in stations},
+        "top_20_features_q50": [{"feature": f, "splits": c} for f, c in top_imp],
     }
 
     joblib.dump(bundle, Path(model_dir) / f"gust_mos_{key}.joblib")
