@@ -1,6 +1,6 @@
 {
   "model_key": "gfs",
-  "version": "v6_highwind",
+  "version": "v6_1_highwind",
   "n_features": 83,
   "n_total_subhourly": 358198,
   "n_train": 250738,
@@ -17,8 +17,8 @@
     "mos_mae": 3.24,
     "mos_bias": 0.41,
     "mos_rmse": 4.76,
-    "pi80_cov": 0.755,
-    "pi80_width": 9.39
+    "pi80_cov": 0.756,
+    "pi80_width": 9.47
   },
   "gust_ge_25": {
     "n": 6326,
@@ -26,8 +26,8 @@
     "mos_mae": 5.49,
     "mos_bias": -2.42,
     "mos_rmse": 7.31,
-    "pi80_cov": 0.687,
-    "pi80_width": 14.1
+    "pi80_cov": 0.712,
+    "pi80_width": 15.06
   },
   "gust_ge_35": {
     "n": 1784,
@@ -35,8 +35,8 @@
     "mos_mae": 7.23,
     "mos_bias": -5.24,
     "mos_rmse": 9.29,
-    "pi80_cov": 0.519,
-    "pi80_width": 14.31
+    "pi80_cov": 0.582,
+    "pi80_width": 16.07
   },
   "gust_ge_45": {
     "n": 539,
@@ -44,8 +44,8 @@
     "mos_mae": 9.56,
     "mos_bias": -9.13,
     "mos_rmse": 12.19,
-    "pi80_cov": 0.395,
-    "pi80_width": 14.22
+    "pi80_cov": 0.447,
+    "pi80_width": 16.17
   },
   "v5_1yr_baseline_comparison": {
     "v5_gust_ge_35_mae": 9.01,
@@ -54,8 +54,8 @@
     "v5_gust_ge_35_bias": -7.87,
     "v6_gust_ge_35_bias": -5.24,
     "v5_gust_ge_35_pi80": 0.563,
-    "v6_gust_ge_35_pi80": 0.519,
-    "pi80_delta": -0.044
+    "v6_gust_ge_35_pi80": 0.582,
+    "pi80_delta": 0.019
   },
   "cqr_scaled_regimes": {
     "low": {
@@ -79,23 +79,43 @@
       }
     },
     "high": {
-      "global_lo": 0.1591,
-      "global_hi": 0.0497,
+      "global_lo": 0.1227,
+      "global_hi": 0.0,
       "by_station_lo": {
-        "ASBLS": 0.2938,
-        "ASBTP": 0.0137,
-        "AZT05": 0.0915,
-        "AZT09": 0.2644,
-        "AZT18": 0.1406,
-        "KFLG": 0.1897
+        "ASBLS": 0.2325,
+        "ASBTP": -0.0613,
+        "AZT05": 0.1165,
+        "AZT09": 0.2405,
+        "AZT18": 0.0362,
+        "KFLG": 0.1663
       },
       "by_station_hi": {
-        "ASBLS": 0.033,
-        "ASBTP": 0.2199,
-        "AZT05": -0.05,
-        "AZT09": -0.1022,
-        "AZT18": 0.0276,
-        "KFLG": -0.0473
+        "ASBLS": 0.0,
+        "ASBTP": 0.0832,
+        "AZT05": 0.0,
+        "AZT09": 0.0,
+        "AZT18": 0.0,
+        "KFLG": 0.0
+      }
+    },
+    "storm": {
+      "global_lo": 0.225,
+      "global_hi": 0.1346,
+      "by_station_lo": {
+        "ASBLS": 0.3778,
+        "ASBTP": 0.0838,
+        "AZT05": 0.0565,
+        "AZT09": 0.3249,
+        "AZT18": 0.3414,
+        "KFLG": 0.2596
+      },
+      "by_station_hi": {
+        "ASBLS": 0.1131,
+        "ASBTP": 0.2959,
+        "AZT05": 0.0,
+        "AZT09": 0.0,
+        "AZT18": 0.1018,
+        "KFLG": 0.0
       }
     }
   },
@@ -106,8 +126,8 @@
       "mos_mae": 4.55,
       "mos_bias": 0.22,
       "mos_rmse": 6.28,
-      "pi80_cov": 0.67,
-      "pi80_width": 11.8
+      "pi80_cov": 0.663,
+      "pi80_width": 11.7
     },
     "ASBLS": {
       "n": 7660,
@@ -115,8 +135,8 @@
       "mos_mae": 3.67,
       "mos_bias": 0.8,
       "mos_rmse": 5.27,
-      "pi80_cov": 0.756,
-      "pi80_width": 10.79
+      "pi80_cov": 0.753,
+      "pi80_width": 10.72
     },
     "KFLG": {
       "n": 16279,
@@ -124,8 +144,8 @@
       "mos_mae": 2.95,
       "mos_bias": 0.46,
       "mos_rmse": 4.53,
-      "pi80_cov": 0.755,
-      "pi80_width": 8.5
+      "pi80_cov": 0.757,
+      "pi80_width": 8.58
     },
     "AZT05": {
       "n": 7873,
@@ -133,8 +153,8 @@
       "mos_mae": 2.4,
       "mos_bias": 0.04,
       "mos_rmse": 3.37,
-      "pi80_cov": 0.774,
-      "pi80_width": 7.46
+      "pi80_cov": 0.775,
+      "pi80_width": 7.51
     },
     "AZT09": {
       "n": 7853,
@@ -142,8 +162,8 @@
       "mos_mae": 2.9,
       "mos_bias": 0.44,
       "mos_rmse": 4.33,
-      "pi80_cov": 0.787,
-      "pi80_width": 8.49
+      "pi80_cov": 0.791,
+      "pi80_width": 8.65
     },
     "AZT18": {
       "n": 6283,
@@ -151,8 +171,8 @@
       "mos_mae": 3.35,
       "mos_bias": 0.51,
       "mos_rmse": 4.54,
-      "pi80_cov": 0.797,
-      "pi80_width": 10.59
+      "pi80_cov": 0.803,
+      "pi80_width": 10.93
     }
   },
   "top_20_features_general_q50": [
