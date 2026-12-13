@@ -36,7 +36,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Restore v4 dataset & API cache
+      - name: Restore v5 dataset & API cache
         uses: actions/cache@v4
         with:
           path: |
@@ -44,15 +44,15 @@ jobs:
             data/obs_subhourly.parquet
             data/nwp_gfs_hist.parquet
             data/nwp_hrrr_hist.parquet
-          key: gust-mos-v4-${{ runner.os }}-${{ hashFiles('config/stations.json') }}-${{ inputs.obs_days || '365' }}-${{ inputs.nwp_days || '365' }}
+          key: gust-mos-v5-${{ runner.os }}-${{ hashFiles('config/stations.json') }}-${{ inputs.obs_days || '365' }}-${{ inputs.nwp_days || '365' }}
           restore-keys: |
+            gust-mos-v5-${{ runner.os }}-${{ hashFiles('config/stations.json') }}-
             gust-mos-v4-${{ runner.os }}-${{ hashFiles('config/stations.json') }}-
-            gust-mos-v4-${{ runner.os }}-
           save-always: true
 
       - run: pip install -r requirements.txt
 
-      - name: Run Gust MOS v4 Pipeline
+      - name: Run Gust MOS v5 Pipeline
         env:
           SYNOPTIC_TOKEN: ${{ secrets.SYNOPTIC_TOKEN }}
           PYTHONPATH: src
@@ -81,5 +81,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -f config/stations.json models/gust_mos_*.joblib models/metrics_*.json models/eval_report_combined.json docs/data
-          git diff --staged --quiet || git commit -m "Update v4 sub-hourly gust MOS models and forecasts"
+          git diff --staged --quiet || git commit -m "Update v5 upper-air sub-hourly gust MOS models and forecasts"
           git push
