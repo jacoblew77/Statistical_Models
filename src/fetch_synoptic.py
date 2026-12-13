@@ -1,123 +1,191 @@
-import json
 import os
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 import numpy as np
 import pandas as pd
-from rate_limiter import CachedRateLimitedClient
+from http_client import CachedClient
 
 SYNOPTIC_TS_URL = "https://api.synopticdata.com/v2/stations/timeseries"
 
 
-def _load_station_network_map(stations_path: str = "config/stations.json") -> dict[str, str]:
-    if not os.path.exists(stations_path):
-        return {}
-    try:
-        stations = json.load(open(stations_path, encoding="utf-8"))
-        return {
-            str(s["id"]).upper(): str(s.get("network") or "OTHER").strip().upper()
-            for s in stations
-            if s.get("id")
-        }
-    except Exception:
-        return {}
+def _extract_array(obs_block: dict, prefix: str) -> list:
+    if not isinstance(obs_block, dict):
+        return []
+    keys = [k for k in obs_block if prefix in str(k).lower() and isinstance(obs_block[k], list)]
+    keys.sort(key=lambda k: (0 if str(k).lower().startswith(f"{prefix}_set_1") else 1, str(k)))
+    for k in keys:
+        arr = obs_block.get(k) or []
+        if any(v is not None for v in arr):
+            return arr
+    return []
 
 
-def fetch_synoptic_chunk(
-    client: CachedRateLimitedClient,
+def _parse_synoptic_payload(payload: dict, valid_stids: set[str]) -> pd.DataFrame:
+    rows = []
+    for st in payload.get("STATION") or []:
+        sid = str(st.get("STID") or "").strip().upper()
+        if sid not in valid_stids:
+            continue
+        obs = st.get("OBSERVATIONS") or {}
+        times = obs.get("date_time") or []
+        gusts = _extract_array(obs, "wind_gust")
+        speeds = _extract_array(obs, "wind_speed")
+
+        for i, t_str in enumerate(times):
+            g_raw = gusts[i] if i < len(gusts) else None
+            s_raw = speeds[i] if i < len(speeds) else None
+
+            s_val = np.nan
+            if s_raw is not None:
+                try:
+                    tmp = float(s_raw)
+                    if 0.0 <= tmp <= 160.0:
+                        s_val = tmp
+                except (TypeError, ValueError):
+                    pass
+
+            has_explicit_gust = 0.0
+            g_val = np.nan
+            if g_raw is not None:
+                try:
+                    tmp = float(g_raw)
+                    if 0.0 <= tmp <= 160.0:
+                        g_val = tmp
+                        has_explicit_gust = 1.0
+                except (TypeError, ValueError):
+                    pass
+
+            effective_gust = g_val if not np.isnan(g_val) else s_val
+            if np.isnan(effective_gust):
+                continue
+
+            rows.append(
+                {
+                    "station_id": sid,
+                    "obs_time_utc": t_str,
+                    "obs_gust_mph": round(float(effective_gust), 2),
+                    "obs_speed_mph": round(float(s_val), 2) if not np.isnan(s_val) else np.nan,
+                    "has_explicit_gust": has_explicit_gust,
+                }
+            )
+
+    if not rows:
+        return pd.DataFrame(
+            columns=["station_id", "obs_time_utc", "hour_utc", "obs_gust_mph", "obs_speed_mph", "has_explicit_gust"]
+        )
+
+    df = pd.DataFrame(rows)
+    df["obs_time_utc"] = pd.to_datetime(df["obs_time_utc"], utc=True, errors="coerce")
+    df = df.dropna(subset=["obs_time_utc"]).copy()
+    df["hour_utc"] = df["obs_time_utc"].dt.floor("h")
+    return df.drop_duplicates(subset=["station_id", "obs_time_utc"]).sort_values(["station_id", "obs_time_utc"])
+
+
+def fetch_subhourly_chunk(
+    client: CachedClient,
     token: str,
     stids: list[str],
     start_utc: datetime,
     end_utc: datetime,
-    network_map: dict[str, str] | None = None,
+    bypass_cache: bool = False,
 ) -> pd.DataFrame:
     params = {
         "token": token,
         "stid": ",".join(stids),
         "start": start_utc.strftime("%Y%m%d%H%M"),
         "end": end_utc.strftime("%Y%m%d%H%M"),
-        "vars": "wind_speed,wind_gust,wind_direction,air_temp,pressure",
+        "vars": "wind_gust,wind_speed",
+        "units": "english,speed|mph",
         "obtimezone": "UTC",
-        "units": "english",
+        "hfmetars": "1",
+        "output": "json",
     }
-    payload = client.get_json(SYNOPTIC_TS_URL, params=params)
-    rows = []
-    net_lookup = network_map or {}
-
-    for st in payload.get("STATION", []):
-        stid = str(st.get("STID") or "").strip().upper()
-        meta_net = str(st.get("MNET_ID") or st.get("NETWORK") or "").strip().upper()
-        network = net_lookup.get(stid) or meta_net or "OTHER"
-
-        obs = st.get("OBSERVATIONS", {})
-        times = obs.get("date_time", [])
-        gusts = obs.get("wind_gust_set_1", [])
-        speeds = obs.get("wind_speed_set_1", [])
-        dirs = obs.get("wind_direction_set_1", [])
-        temps = obs.get("air_temp_set_1", [])
-
-        for i, dt_str in enumerate(times):
-            g_val = gusts[i] if i < len(gusts) else None
-            s_val = speeds[i] if i < len(speeds) else None
-            rows.append({
-                "station_id": stid,
-                "network": network,
-                "time_utc": pd.to_datetime(dt_str, utc=True, errors="coerce"),
-                "obs_gust_mph": pd.to_numeric(g_val, errors="coerce"),
-                "obs_speed_mph": pd.to_numeric(s_val, errors="coerce"),
-                "obs_dir_deg": pd.to_numeric(dirs[i] if i < len(dirs) else np.nan, errors="coerce"),
-                "obs_temp_f": pd.to_numeric(temps[i] if i < len(temps) else np.nan, errors="coerce"),
-            })
-
-    if not rows:
-        return pd.DataFrame()
-
-    df = pd.DataFrame(rows).dropna(subset=["time_utc"])
-    df["hour_utc"] = df["time_utc"].dt.floor("h")
-    df["has_raw_gust"] = df["obs_gust_mph"].notna().astype(float)
-
-    hourly = (
-        df.groupby(["station_id", "network", "hour_utc"], as_index=False)
-        .agg(
-            peak_gust_mph=("obs_gust_mph", "max"),
-            max_sustained_mph=("obs_speed_mph", "max"),
-            mean_speed_mph=("obs_speed_mph", "mean"),
-            wind_dir_deg=("obs_dir_deg", "mean"),
-            temp_f=("obs_temp_f", "mean"),
-            obs_sample_count=("time_utc", "count"),
-            obs_has_gust_flag=("has_raw_gust", "max"),
-        )
-    )
-    hourly["target_gust_mph"] = hourly["peak_gust_mph"].fillna(hourly["max_sustained_mph"])
-    return hourly
+    payload = client.get_json(SYNOPTIC_TS_URL, params=params, bypass_cache=bypass_cache)
+    return _parse_synoptic_payload(payload, {s.upper() for s in stids})
 
 
-def backfill_synoptic(
+def sync_subhourly_obs(
     stids: list[str],
-    days: int = 30,
-    chunk_days: int = 7,
-    out_path: str = "data/obs_hourly.parquet",
-    stations_path: str = "config/stations.json",
-):
-    token = os.environ["SYNOPTIC_TOKEN"]
-    client = CachedRateLimitedClient(min_delay_s=1.2)
-    network_map = _load_station_network_map(stations_path)
+    days: int = 365,
+    chunk_days: int = 14,
+    out_path: str = "data/obs_subhourly.parquet",
+) -> pd.DataFrame:
+    """Incrementally backfill native sub-hourly gust observations to Parquet."""
+    token = (os.environ.get("SYNOPTIC_TOKEN") or "").strip()
+    if not token:
+        raise RuntimeError("SYNOPTIC_TOKEN environment variable is required.")
+
+    client = CachedClient(min_delay_s=1.0, label="SYNOPTIC")
     end_utc = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
-    start_utc = end_utc - timedelta(days=days)
+    target_start = end_utc - timedelta(days=max(1, int(days)))
+    out_file = Path(out_path)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
 
-    parts = []
-    cur = start_utc
-    while cur < end_utc:
-        nxt = min(cur + timedelta(days=chunk_days), end_utc)
-        print(f"Fetching Synoptic {cur.date()} -> {nxt.date()}...")
-        chunk = fetch_synoptic_chunk(client, token, stids, cur, nxt, network_map=network_map)
-        if not chunk.empty:
-            parts.append(chunk)
-        cur = nxt
+    existing = pd.DataFrame()
+    if out_file.exists():
+        try:
+            existing = pd.read_parquet(out_file)
+            existing["obs_time_utc"] = pd.to_datetime(existing["obs_time_utc"], utc=True, errors="coerce")
+            existing["hour_utc"] = pd.to_datetime(existing["hour_utc"], utc=True, errors="coerce")
+        except Exception:
+            existing = pd.DataFrame()
 
-    if parts:
-        Path_parent = os.path.dirname(out_path)
-        if Path_parent:
-            os.makedirs(Path_parent, exist_ok=True)
-        full = pd.concat(parts, ignore_index=True).drop_duplicates(subset=["station_id", "hour_utc"])
-        full.to_parquet(out_path, index=False)
-        print(f"Saved {len(full)} hourly station rows to {out_path}")
+    # Determine which date ranges actually need fetching
+    existing_sids = set(existing["station_id"].unique()) if not existing.empty else set()
+    missing_sids = set(s.upper() for s in stids) - existing_sids
+
+    if not existing.empty and not missing_sids:
+        have_min = existing["obs_time_utc"].min()
+        have_max = existing["obs_time_utc"].max()
+        fetch_ranges = []
+        if have_min > target_start + timedelta(days=2):
+            fetch_ranges.append((target_start, have_min.to_pydatetime()))
+        tail_start = max(target_start, (have_max - timedelta(hours=6)).to_pydatetime())
+        if tail_start < end_utc:
+            fetch_ranges.append((tail_start, end_utc))
+    else:
+        fetch_ranges = [(target_start, end_utc)]
+
+    parts = [existing] if not existing.empty else []
+    for rng_start, rng_end in fetch_ranges:
+        cur = rng_start
+        while cur < rng_end:
+            nxt = min(cur + timedelta(days=chunk_days), rng_end)
+            is_recent = (end_utc - nxt) < timedelta(days=2)
+            print(f"[SYNOPTIC] Fetching sub-hourly {cur.date()} -> {nxt.date()}...", flush=True)
+            chunk = fetch_subhourly_chunk(client, token, stids, cur, nxt, bypass_cache=is_recent)
+            if not chunk.empty:
+                parts.append(chunk)
+            cur = nxt
+
+    if not parts:
+        raise RuntimeError("No Synoptic sub-hourly observations retrieved.")
+
+    full = (
+        pd.concat(parts, ignore_index=True)
+        .dropna(subset=["obs_time_utc"])
+        .drop_duplicates(subset=["station_id", "obs_time_utc"], keep="last")
+    )
+    full = full[full["station_id"].isin({s.upper() for s in stids})]
+    full = full[full["obs_time_utc"] >= target_start].sort_values(["station_id", "obs_time_utc"]).reset_index(drop=True)
+    full.to_parquet(out_file, index=False)
+    print(
+        f"[SYNOPTIC] Saved {len(full)} native sub-hourly rows to {out_file} "
+        f"(net_calls={client.net_calls}, cache_hits={client.cache_hits})",
+        flush=True,
+    )
+    return full
+
+
+def fetch_recent_subhourly(stids: list[str], lookback_hours: int = 24) -> pd.DataFrame:
+    """Single-call live fetch of the last `lookback_hours` of native sub-hourly gusts."""
+    token = (os.environ.get("SYNOPTIC_TOKEN") or "").strip()
+    if not token:
+        return pd.DataFrame()
+    client = CachedClient(min_delay_s=0.5, label="SYNOPTIC_LIVE")
+    end_utc = datetime.now(timezone.utc)
+    start_utc = end_utc - timedelta(hours=max(1, int(lookback_hours)))
+    df = fetch_subhourly_chunk(client, token, stids, start_utc, end_utc, bypass_cache=True)
+    counts = df.groupby("station_id").size().to_dict() if not df.empty else {}
+    print(f"[SYNOPTIC_LIVE] Fetched {len(df)} native obs points over {lookback_hours}h: {counts}", flush=True)
+    return df

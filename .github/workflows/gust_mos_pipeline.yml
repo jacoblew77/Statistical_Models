@@ -6,23 +6,19 @@ on:
   workflow_dispatch:
     inputs:
       retrain_model:
-        description: "Retrain the LightGBM gust MOS model before generating forecasts"
+        description: "Retrain sub-hourly quantile + CQR models"
         type: boolean
-        default: false
-      run_cv:
-        description: "Run 4-fold rolling CV during retrain (slower; false recommended for multi-year/large station runs)"
-        type: boolean
-        default: false
+        default: true
       obs_days:
-        description: "Historical observation days to fetch/cache when retraining (e.g. 365 or 1826 for 5y)"
+        description: "Historical observation days when retraining"
         type: string
         default: "365"
       nwp_days:
-        description: "Historical Open-Meteo archive days to fetch/cache when retraining (e.g. 365 or 1826 for 5y)"
+        description: "Historical NWP days when retraining"
         type: string
         default: "365"
       model_key:
-        description: "NWP model to run ('gfs', 'hrrr', or 'both')"
+        description: "Model to run (both, gfs, or hrrr)"
         type: string
         default: "both"
 
@@ -32,7 +28,7 @@ permissions:
 jobs:
   pipeline:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -40,166 +36,37 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Restore persistent API & dataset cache
+      - name: Restore v4 dataset & API cache
         uses: actions/cache@v4
         with:
           path: |
             data/cache
-            data/obs_hourly.parquet
+            data/obs_subhourly.parquet
             data/nwp_gfs_hist.parquet
             data/nwp_hrrr_hist.parquet
-            data/merged_gfs_full.parquet
-            data/merged_hrrr_full.parquet
-          key: gust-mos-cache-v3-${{ inputs.model_key || 'both' }}-${{ runner.os }}
+          key: gust-mos-v4-${{ runner.os }}-${{ hashFiles('config/stations.json') }}
           restore-keys: |
-            gust-mos-cache-v3-both-${{ runner.os }}
-            gust-mos-cache-v3-gfs-${{ runner.os }}
-            gust-mos-cache-v3-hrrr-${{ runner.os }}
-            gust-mos-cache-v2-gfs-${{ runner.os }}
-            gust-mos-cache-v2-hrrr-${{ runner.os }}
-            gust-mos-cache-v2-
+            gust-mos-v4-${{ runner.os }}-
 
       - run: pip install -r requirements.txt
 
-      - env:
+      - name: Run Gust MOS v4 Pipeline
+        env:
           SYNOPTIC_TOKEN: ${{ secrets.SYNOPTIC_TOKEN }}
           PYTHONPATH: src
           PYTHONUNBUFFERED: "1"
-          RETRAIN_MODEL: ${{ inputs.retrain_model }}
-          RUN_CV: ${{ inputs.run_cv }}
-          OBS_DAYS: ${{ inputs.obs_days }}
-          NWP_DAYS: ${{ inputs.nwp_days }}
-          NWP_MODEL_KEY: ${{ inputs.model_key || 'both' }}
         run: |
-          python - <<'EOF'
-          import json, os, pandas as pd
-          from pathlib import Path
-          from rate_limiter import CachedRateLimitedClient
-          from fetch_synoptic import backfill_synoptic
-          from fetch_openmeteo import fetch_station_forecast, fetch_station_historical
-          from train_model import train_and_evaluate
-          from export_web_data import export_for_pages
+          RETRAIN_FLAG=""
+          if [ "${{ inputs.retrain_model }}" = "true" ]; then
+            RETRAIN_FLAG="--retrain"
+          fi
+          python src/run_pipeline.py \
+            --models "${{ inputs.model_key || 'both' }}" \
+            --obs-days "${{ inputs.obs_days || '365' }}" \
+            --nwp-days "${{ inputs.nwp_days || '365' }}" \
+            $RETRAIN_FLAG
 
-          def log(msg: str) -> None:
-              print(msg, flush=True)
-
-          def bar(cur: int, tot: int, width: int = 20) -> str:
-              t = max(1, int(tot))
-              c = max(0, min(int(cur), t))
-              done = int(round((c / t) * width))
-              return f"[{'#' * done}{'-' * (width - done)}] {c}/{t}"
-
-          log("Initializing pipeline environment and station config...")
-          stations = json.load(open("config/stations.json", encoding="utf-8"))
-          stids = [s["id"] for s in stations]
-          raw_model_key = (os.environ.get("NWP_MODEL_KEY") or "both").strip().lower()
-          if raw_model_key == "both":
-              models_to_run = ["gfs", "hrrr"]
-          elif raw_model_key in {"gfs", "hrrr"}:
-              models_to_run = [raw_model_key]
-          else:
-              raise ValueError(f"Unsupported model_key '{raw_model_key}'. Expected 'gfs', 'hrrr', or 'both'.")
-
-          retrain_flag = str(os.environ.get("RETRAIN_MODEL", "false")).lower() == "true"
-          run_cv_flag = str(os.environ.get("RUN_CV", "false")).lower() == "true"
-          model_missing = not (Path("models/gust_mos_lgbm.joblib").exists() and Path("models/metrics.json").exists())
-          obs_days = int(os.environ.get("OBS_DAYS", "365"))
-          nwp_days = int(os.environ.get("NWP_DAYS", "365"))
-          nwp_chunk_days = 90 if nwp_days >= 180 else 30
-
-          if retrain_flag or model_missing:
-              log(f"[OBS] {bar(1, len(models_to_run) + 1)} Syncing {obs_days}d Synoptic observations...")
-              backfill_synoptic(stids, days=obs_days, chunk_days=14, out_path="data/obs_hourly.parquet", stations_path="config/stations.json")
-          obs_df = pd.read_parquet("data/obs_hourly.parquet") if Path("data/obs_hourly.parquet").exists() else pd.DataFrame()
-          log(f"[OBS] Loaded {len(obs_df)} observation rows.")
-
-          forecasts_by_model: dict[str, pd.DataFrame] = {}
-
-          for m_idx, m_key in enumerate(models_to_run, start=1):
-              forecast_days = 5 if m_key == "gfs" else 2
-              hist_cache_parquet = Path(f"data/nwp_{m_key}_hist.parquet")
-              merged_cache_parquet = Path(f"data/merged_{m_key}_full.parquet")
-              is_primary_export = (m_key == models_to_run[0])
-
-              log(f"[{m_key.upper()}] {bar(m_idx, len(models_to_run))} Starting model={m_key.upper()} (forecast_days={forecast_days})...")
-
-              if retrain_flag or model_missing:
-                  hist_client = CachedRateLimitedClient(min_delay_s=2.0, label=f"{m_key.upper()}_HIST")
-                  hist_parts = []
-                  if hist_cache_parquet.exists():
-                      existing_hist = pd.read_parquet(hist_cache_parquet)
-                      hist_parts.append(existing_hist)
-
-                  for s_idx, st in enumerate(stations, start=1):
-                      hdf = fetch_station_historical(hist_client, st, days_back=nwp_days, model_key=m_key, chunk_days=nwp_chunk_days)
-                      if not hdf.empty:
-                          hist_parts.append(hdf)
-                      if s_idx == 1 or s_idx == len(stations) or s_idx % 25 == 0:
-                          log(f"[{m_key.upper()}] {bar(s_idx, len(stations))} History progress ({st['id']}, {len(hdf)} rows)")
-
-                  if not hist_parts:
-                      raise RuntimeError(f"No historical {m_key.upper()} rows returned from Open-Meteo.")
-
-                  hist_nwp_df = (
-                      pd.concat(hist_parts, ignore_index=True)
-                      .drop_duplicates(subset=["station_id", "hour_utc"], keep="last")
-                  )
-                  hist_nwp_df.to_parquet(hist_cache_parquet, index=False)
-
-                  merged = pd.merge(obs_df, hist_nwp_df, on=["station_id", "hour_utc"], how="inner")
-                  min_merged_rows = max(5000, len(stations) * 1500)
-                  if len(merged) >= min_merged_rows:
-                      merged.to_parquet(merged_cache_parquet, index=False)
-
-                  train_and_evaluate(
-                      merged,
-                      stations,
-                      model_key=m_key,
-                      artifact_prefix=m_key,
-                      enable_exp_features=True,
-                      save_canonical=is_primary_export,
-                      run_cv=run_cv_flag,
-                  )
-
-              log(f"[{m_key.upper()}] Fetching {forecast_days}-day live {m_key.upper()} forecast...")
-              fc_client = CachedRateLimitedClient(min_delay_s=2.0, label=f"{m_key.upper()}_FC")
-              fc_parts = []
-              for s_idx, st in enumerate(stations, start=1):
-                  fdf = fetch_station_forecast(fc_client, st, model_key=m_key, forecast_days=forecast_days)
-                  if not fdf.empty:
-                      fc_parts.append(fdf)
-                  if s_idx == 1 or s_idx == len(stations) or s_idx % 25 == 0:
-                      log(f"[{m_key.upper()}] Live forecast {bar(s_idx, len(stations))} ({st['id']})")
-              if not fc_parts:
-                  raise RuntimeError(f"No forecast {m_key.upper()} rows returned from Open-Meteo.")
-              forecasts_by_model[m_key] = pd.concat(fc_parts, ignore_index=True)
-
-          primary_key = models_to_run[0]
-          primary_fc = forecasts_by_model[primary_key]
-          export_for_pages(
-              stations,
-              primary_fc,
-              model_key=primary_key,
-              gfs_fc_df=forecasts_by_model.get("gfs"),
-              hrrr_fc_df=forecasts_by_model.get("hrrr"),
-          )
-          log("Dashboard export complete for GFS and HRRR.")
-          EOF
-
-      - name: Save cache even if job stops early
-        if: always()
-        uses: actions/cache@v4
-        with:
-          path: |
-            data/cache
-            data/obs_hourly.parquet
-            data/nwp_gfs_hist.parquet
-            data/nwp_hrrr_hist.parquet
-            data/merged_gfs_full.parquet
-            data/merged_hrrr_full.parquet
-          key: gust-mos-cache-v3-${{ inputs.model_key || 'both' }}-${{ runner.os }}-${{ github.run_id }}
-
-      - name: Upload single combined diagnostic report artifact
+      - name: Upload combined evaluation report
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -207,10 +74,92 @@ jobs:
           path: models/eval_report_combined.json
           if-no-files-found: ignore
 
-      - name: Commit and push updated artifacts
+      - name: Commit updated models and dashboard data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f config/stations.json models/gust_mos_lgbm.joblib models/gust_mos_gfs.joblib models/gust_mos_hrrr.joblib models/metrics.json models/metrics_gfs.json models/metrics_hrrr.json models/eval_report_combined.json docs/data
-          git diff --staged --quiet || git commit -m "Refresh forecasts and station UI with GFS/HRRR toggle and subhourly obs"
+          git add -f config/stations.json models/gust_mos_*.joblib models/metrics_*.json models/eval_report_combined.json docs/data
+          git diff --staged --quiet || git commit -m "Update v4 sub-hourly gust MOS models and forecasts"
+          git pushname: Gust MOS Pipeline
+
+on:
+  schedule:
+    - cron: "15 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      retrain_model:
+        description: "Retrain sub-hourly quantile + CQR models"
+        type: boolean
+        default: true
+      obs_days:
+        description: "Historical observation days when retraining"
+        type: string
+        default: "365"
+      nwp_days:
+        description: "Historical NWP days when retraining"
+        type: string
+        default: "365"
+      model_key:
+        description: "Model to run (both, gfs, or hrrr)"
+        type: string
+        default: "both"
+
+permissions:
+  contents: write
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Restore v4 dataset & API cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/cache
+            data/obs_subhourly.parquet
+            data/nwp_gfs_hist.parquet
+            data/nwp_hrrr_hist.parquet
+          key: gust-mos-v4-${{ runner.os }}-${{ hashFiles('config/stations.json') }}
+          restore-keys: |
+            gust-mos-v4-${{ runner.os }}-
+
+      - run: pip install -r requirements.txt
+
+      - name: Run Gust MOS v4 Pipeline
+        env:
+          SYNOPTIC_TOKEN: ${{ secrets.SYNOPTIC_TOKEN }}
+          PYTHONPATH: src
+          PYTHONUNBUFFERED: "1"
+        run: |
+          RETRAIN_FLAG=""
+          if [ "${{ inputs.retrain_model }}" = "true" ]; then
+            RETRAIN_FLAG="--retrain"
+          fi
+          python src/run_pipeline.py \
+            --models "${{ inputs.model_key || 'both' }}" \
+            --obs-days "${{ inputs.obs_days || '365' }}" \
+            --nwp-days "${{ inputs.nwp_days || '365' }}" \
+            $RETRAIN_FLAG
+
+      - name: Upload combined evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gust-mos-diagnostics-combined
+          path: models/eval_report_combined.json
+          if-no-files-found: ignore
+
+      - name: Commit updated models and dashboard data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f config/stations.json models/gust_mos_*.joblib models/metrics_*.json models/eval_report_combined.json docs/data
+          git diff --staged --quiet || git commit -m "Update v4 sub-hourly gust MOS models and forecasts"
           git push
