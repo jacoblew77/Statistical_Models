@@ -13,7 +13,7 @@ class CachedClient:
         cache_dir: str = "data/cache",
         min_delay_s: float = 1.2,
         max_retries: int = 5,
-        timeout_s: float = 45.0,
+        timeout_s: float = 120.0,
         label: str = "HTTP",
     ):
         self.cache_dir = Path(cache_dir)
@@ -53,7 +53,20 @@ class CachedClient:
             self._throttle()
             self._last_ts = time.monotonic()
             self.net_calls += 1
-            resp = self._session.get(url, params=params, timeout=self.timeout_s)
+
+            try:
+                resp = self._session.get(url, params=params, timeout=self.timeout_s)
+            except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+                if attempt < self.max_retries:
+                    sleep_s = min(60.0, (2 ** attempt) * 3.0)
+                    print(
+                        f"[{self.label}] Network/timeout error ({exc.__class__.__name__}); "
+                        f"retrying in {sleep_s:.1f}s ({attempt + 1}/{self.max_retries})...",
+                        flush=True,
+                    )
+                    time.sleep(sleep_s)
+                    continue
+                raise
 
             if resp.status_code == 429 and attempt < self.max_retries:
                 retry_after = resp.headers.get("Retry-After")
