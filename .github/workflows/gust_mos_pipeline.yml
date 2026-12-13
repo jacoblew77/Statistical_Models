@@ -44,9 +44,11 @@ jobs:
             data/obs_subhourly.parquet
             data/nwp_gfs_hist.parquet
             data/nwp_hrrr_hist.parquet
-          key: gust-mos-v4-${{ runner.os }}-${{ hashFiles('config/stations.json') }}
+          key: gust-mos-v4-${{ runner.os }}-${{ hashFiles('config/stations.json') }}-${{ inputs.obs_days || '365' }}-${{ inputs.nwp_days || '365' }}
           restore-keys: |
+            gust-mos-v4-${{ runner.os }}-${{ hashFiles('config/stations.json') }}-
             gust-mos-v4-${{ runner.os }}-
+          save-always: true
 
       - run: pip install -r requirements.txt
 
