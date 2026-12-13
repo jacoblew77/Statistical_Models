@@ -78,6 +78,17 @@
     }
     .nav-btn:hover:not(:disabled) { border-color: #60a5fa; background: #172554; }
     .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .dt-input, .cycle-select {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 9px;
+      font-size: 0.8rem;
+      font-family: inherit;
+      color-scheme: dark;
+    }
+    .dt-input:focus, .cycle-select:focus { outline: none; border-color: #60a5fa; }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -179,14 +190,14 @@
       font-size: 0.8rem;
       font-weight: 600;
     }
-    .history-body {
+    .panel-body {
       display: none;
       flex-direction: column;
       gap: 12px;
       padding-top: 8px;
       border-top: 1px solid var(--border);
     }
-    .history-body.open { display: flex; }
+    .panel-body.open { display: flex; }
     .controls-bar {
       display: flex;
       flex-wrap: wrap;
@@ -256,7 +267,7 @@
       line-height: 1.48;
       display: none;
       z-index: 30;
-      min-width: 225px;
+      min-width: 230px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     }
     .stats {
@@ -277,7 +288,7 @@
 <body>
   <header>
     <div>
-      <h1>Northern Arizona Gust MOS — Station Forecast & 30-Day Verification</h1>
+      <h1>Northern Arizona Gust MOS — Station Forecast & Verification</h1>
       <div class="sub">All times in Mountain Standard Time (MST, UTC-7) • Sub-hourly gusts vs. MOS + PI80 & Raw NWP</div>
     </div>
     <div class="header-right">
@@ -319,7 +330,7 @@
         <div class="stats" id="live-stats"></div>
       </section>
 
-      <!-- Card 2: Collapsible 30-Day Model Verification (closed by default) -->
+      <!-- Card 2: Collapsible 30-Day Model Verification (closed by default, 7d default) -->
       <section class="card">
         <button id="history-toggle-btn" class="collapse-header" onclick="toggleHistoryPanel()" aria-expanded="false">
           <div>
@@ -329,7 +340,7 @@
           <span id="history-toggle-pill" class="collapse-toggle-pill">▸ Show Verification</span>
         </button>
 
-        <div id="history-body" class="history-body">
+        <div id="history-body" class="panel-body">
           <div class="controls-bar">
             <div class="control-cluster">
               <span class="ctrl-label">Init Freq:</span>
@@ -369,6 +380,50 @@
           <div class="stats" id="history-stats"></div>
         </div>
       </section>
+
+      <!-- Card 3: Collapsible Historical Forecast Init Replay (closed by default, genuine v6.1 model scoring) -->
+      <section class="card">
+        <button id="replay-toggle-btn" class="collapse-header" onclick="toggleReplayPanel()" aria-expanded="false">
+          <div>
+            <h2>Historical Forecast Init Replay</h2>
+            <div class="sub" id="replay-subtitle">Pick an initialization date & cycle (MST, last 30 days) to compare a full 48h HRRR forecast vs. obs</div>
+          </div>
+          <span id="replay-toggle-pill" class="collapse-toggle-pill">▸ Show Init Replay</span>
+        </button>
+
+        <div id="replay-body" class="panel-body">
+          <div class="controls-bar">
+            <div class="control-cluster">
+              <span class="ctrl-label">Init (MST):</span>
+              <button id="replay-back-24h" class="nav-btn" onclick="stepReplayIndex(-4)">-24h</button>
+              <button id="replay-back-6h" class="nav-btn" onclick="stepReplayIndex(-1)">-6h</button>
+              <input id="replay-date-input" class="dt-input" type="date" onchange="onReplayPickerChange()" />
+              <select id="replay-cycle-select" class="cycle-select" onchange="onReplayPickerChange()">
+                <option value="5">5:00 AM MST (12Z)</option>
+                <option value="11">11:00 AM MST (18Z)</option>
+                <option value="17">5:00 PM MST (00Z)</option>
+                <option value="23">11:00 PM MST (06Z)</option>
+              </select>
+              <button id="replay-fwd-6h" class="nav-btn" onclick="stepReplayIndex(1)">+6h</button>
+              <button id="replay-fwd-24h" class="nav-btn" onclick="stepReplayIndex(4)">+24h</button>
+            </div>
+            <div class="sub" id="replay-horizon-label">—</div>
+          </div>
+
+          <div class="legend">
+            <span><i class="dot" style="background:var(--obs)"></i>Obs Gust Points (sub-hourly)</span>
+            <span><i class="dot" style="background:var(--fc)"></i>MOS Gust Forecast + PI80</span>
+            <span><i class="dot" style="background:var(--raw)"></i>Raw Model Gust Line</span>
+            <span><i class="dash-swatch" style="border-top-color:#93c5fd"></i>Chosen Init Time</span>
+          </div>
+
+          <div class="chart-wrap">
+            <svg id="replay-chart" class="chart-svg" viewBox="0 0 980 410"></svg>
+          </div>
+
+          <div class="stats" id="replay-stats"></div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -376,7 +431,8 @@
 
   <script>
     const MST_OFFSET_MS = -7 * 3600 * 1000;
-    const DAY_MS = 24 * 3600 * 1000;
+    const HOUR_MS = 3600 * 1000;
+    const DAY_MS = 24 * HOUR_MS;
     const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -384,13 +440,16 @@
       stations: [],
       activeId: null,
       activeModel: "hrrr",
-      historyOpen: false,      // collapsed by default
-      historySpanDays: 7,      // default 7 days
-      historyCycleHours: 6,    // 6 | 12 | 24 | 48
-      historyOffsetDays: 0,    // 0 = ending now
+      historyOpen: false,
+      historySpanDays: 7,
+      historyCycleHours: 6,
+      historyOffsetDays: 0,
+      replayOpen: false,
+      replayInitMs: null,
       filterText: "",
       currentLive: null,
-      historyCache: {},        // sid -> parsed {sid}_history.json
+      historyCache: {},
+      replayCache: {},
       globalRunMeta: {}
     };
 
@@ -404,6 +463,7 @@
       const ampm = h24 >= 12 ? "PM" : "AM";
       const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
       return {
+        yr: d.getUTCFullYear(),
         dow: DAYS[d.getUTCDay()],
         mon: MONTHS[d.getUTCMonth()],
         m: pad2(d.getUTCMonth() + 1),
@@ -433,6 +493,11 @@
       return `${p.dow} ${p.mon} ${p.day}`;
     }
 
+    function toMstDateString(ms) {
+      const p = toMstParts(ms);
+      return `${p.yr}-${p.m}-${p.dd}`;
+    }
+
     function parseIsoMs(s) {
       if (!s) return NaN;
       const t = new Date(s).getTime();
@@ -455,9 +520,9 @@
     }
 
     function fmtCycleRunForTimestamp(tMs, cycleHours) {
-      const cycleMs = cycleHours * 3600 * 1000;
+      const cycleMs = cycleHours * HOUR_MS;
       const cycleStartMs = Math.floor(tMs / cycleMs) * cycleMs;
-      const leadH = Math.max(1, Math.floor((tMs - cycleStartMs) / 3600000) + 1);
+      const leadH = Math.max(1, Math.floor((tMs - cycleStartMs) / HOUR_MS) + 1);
       const utcHr = pad2(new Date(cycleStartMs).getUTCHours());
       return `${state.activeModel.toUpperCase()} ${utcHr}Z • ${fmtMstFull(cycleStartMs)} (+${leadH}h)`;
     }
@@ -468,6 +533,9 @@
         `${state.activeModel.toUpperCase()} ${state.historyCycleHours}h stitched cycles vs. observed sub-hourly gusts`;
       document.getElementById("legend-cycle-label").innerHTML =
         `<i class="dash-swatch"></i>${state.historyCycleHours}h Model Run Boundaries`;
+      const maxH = state.activeModel === "gfs" ? "5-day (120h)" : "48h";
+      document.getElementById("replay-subtitle").textContent =
+        `Pick an initialization date & cycle (MST, last 30 days) to compare a full ${maxH} ${state.activeModel.toUpperCase()} forecast vs. obs`;
     }
 
     function getForecastForModel(payload, modelKey) {
@@ -482,8 +550,28 @@
       if (!histPayload || !histPayload.models) return [];
       const entry = histPayload.models[modelKey];
       if (!entry) return [];
-      if (Array.isArray(entry)) return entry; // backward-compatible fallback
+      if (Array.isArray(entry)) return entry;
       return entry[String(cycleHours)] || entry["6"] || Object.values(entry)[0] || [];
+    }
+
+    function getReplayInitsList(replayPayload, modelKey) {
+      const m = replayPayload && replayPayload.models && replayPayload.models[modelKey];
+      if (!m || !m.inits) return [];
+      return Object.keys(m.inits).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+    }
+
+    function findNearestInitMs(inits, targetMs) {
+      if (!inits.length) return null;
+      let best = inits[0];
+      let bestDiff = Math.abs(best - targetMs);
+      for (let i = 1; i < inits.length; i++) {
+        const d = Math.abs(inits[i] - targetMs);
+        if (d < bestDiff) {
+          best = inits[i];
+          bestDiff = d;
+        }
+      }
+      return best;
     }
 
     function renderStationList() {
@@ -539,14 +627,15 @@
       return pt.matrixTransform(ctm.inverse()).x;
     }
 
-    function computeWindowMetrics(obsPts, fcPts) {
+    function computeWindowMetrics(obsPts, fcPts, minPostT = -Infinity) {
       if (!obsPts.length || !fcPts.length) return null;
       let mosErr = 0, rawErr = 0, inBand = 0, n = 0;
       let peakObs = 0;
       for (const o of obsPts) {
+        if (o.t < minPostT) continue;
         if (o.obs > peakObs) peakObs = o.obs;
         const fc = nearestByTime(fcPts, o.t, 45 * 60 * 1000);
-        if (!fc || fc.mos == null) continue;
+        if (!fc || fc.t < minPostT || fc.mos == null) continue;
         mosErr += Math.abs(fc.mos - o.obs);
         if (fc.raw != null) rawErr += Math.abs(fc.raw - o.obs);
         if (fc.q10 != null && fc.q90 != null && o.obs >= fc.q10 && o.obs <= fc.q90) inBand += 1;
@@ -562,7 +651,7 @@
       };
     }
 
-    function renderChart(svgId, { obs, fc, minT, maxT, isHistory }) {
+    function renderChart(svgId, { obs, fc, minT, maxT, isHistory, replayInitMs = null }) {
       const svg = document.getElementById(svgId);
       svg.innerHTML = "";
 
@@ -602,7 +691,7 @@
         const drawStepHrs = (state.historySpanDays >= 30 && state.historyCycleHours < 24)
           ? 24
           : state.historyCycleHours;
-        const stepMs = drawStepHrs * 3600 * 1000;
+        const stepMs = drawStepHrs * HOUR_MS;
         const showBoundaryLabels = (spanT / stepMs) <= 18;
         const firstBoundary = Math.ceil(minT / stepMs) * stepMs;
         for (let bt = firstBoundary; bt <= maxT; bt += stepMs) {
@@ -631,8 +720,16 @@
         html += `<text x="${xx.toFixed(1)}" y="${H - pad.b + 18}" fill="#94a3b8" font-size="10" text-anchor="middle" transform="rotate(20 ${xx.toFixed(1)} ${H - pad.b + 18})">${lbl}</text>`;
       }
 
+      // Chosen Init marker line in Replay mode
+      if (replayInitMs != null && replayInitMs >= minT && replayInitMs <= maxT) {
+        const ix = xScale(replayInitMs).toFixed(1);
+        const utcHr = pad2(new Date(replayInitMs).getUTCHours());
+        html += `<line x1="${ix}" y1="${pad.t}" x2="${ix}" y2="${H - pad.b}" stroke="#93c5fd" stroke-width="1.5" stroke-dasharray="4 3" />`;
+        html += `<text x="${ix}" y="${pad.t - 8}" fill="#93c5fd" font-size="10" font-weight="700" text-anchor="middle">INIT ${utcHr}Z</text>`;
+      }
+
       // "NOW" vertical indicator on Live chart only
-      if (!isHistory) {
+      if (!isHistory && replayInitMs == null) {
         const nowMs = Date.now();
         if (nowMs >= minT && nowMs <= maxT) {
           const nx = xScale(nowMs).toFixed(1);
@@ -647,7 +744,7 @@
         const segs = [];
         let cur = [validBand[0]];
         for (let i = 1; i < validBand.length; i++) {
-          if (validBand[i].t - validBand[i - 1].t > 3 * 3600 * 1000) {
+          if (validBand[i].t - validBand[i - 1].t > 3 * HOUR_MS) {
             segs.push(cur);
             cur = [validBand[i]];
           } else {
@@ -668,7 +765,7 @@
       if (validRaw.length > 1) {
         let rawPath = "";
         for (let i = 0; i < validRaw.length; i++) {
-          const cmd = (i === 0 || validRaw[i].t - validRaw[i - 1].t > 3 * 3600 * 1000) ? "M" : "L";
+          const cmd = (i === 0 || validRaw[i].t - validRaw[i - 1].t > 3 * HOUR_MS) ? "M" : "L";
           rawPath += `${cmd}${xScale(validRaw[i].t).toFixed(1)},${yScale(validRaw[i].raw).toFixed(1)} `;
         }
         html += `<path d="${rawPath}" fill="none" stroke="#38bdf8" stroke-width="1.7" stroke-dasharray="5 3" opacity="0.88" />`;
@@ -679,14 +776,14 @@
       if (validFc.length > 1) {
         let mosPath = "";
         for (let i = 0; i < validFc.length; i++) {
-          const cmd = (i === 0 || validFc[i].t - validFc[i - 1].t > 3 * 3600 * 1000) ? "M" : "L";
+          const cmd = (i === 0 || validFc[i].t - validFc[i - 1].t > 3 * HOUR_MS) ? "M" : "L";
           mosPath += `${cmd}${xScale(validFc[i].t).toFixed(1)},${yScale(validFc[i].mos).toFixed(1)} `;
         }
         html += `<path d="${mosPath}" fill="none" stroke="#22c55e" stroke-width="2.3" />`;
       }
 
       // Sub-hourly observation gust dots
-      const dotR = isHistory && state.historySpanDays >= 14 ? 1.7 : (isHistory && state.historySpanDays >= 7 ? 2.1 : 2.6);
+      const dotR = isHistory && state.historySpanDays >= 14 ? 1.7 : (isHistory && state.historySpanDays >= 7 ? 2.1 : 2.5);
       const dotOp = isHistory && state.historySpanDays >= 14 ? 0.72 : 0.9;
       for (const d of obs) {
         html += `<circle cx="${xScale(d.t).toFixed(1)}" cy="${yScale(d.obs).toFixed(1)}" r="${dotR}" fill="#f59e0b" opacity="${dotOp}" />`;
@@ -717,7 +814,7 @@
         const clampedX = Math.max(pad.l, Math.min(W - pad.r, svgX));
         const cursorT = minT + ((clampedX - pad.l) / plotW) * spanT;
 
-        const nearFc = nearestByTime(fc, cursorT, 2 * 3600 * 1000);
+        const nearFc = nearestByTime(fc, cursorT, 2 * HOUR_MS);
         const nearObs = nearestByTime(obs, cursorT, 45 * 60 * 1000);
 
         if (!nearFc && !nearObs) {
@@ -756,9 +853,17 @@
           hoverObs.style.display = "none";
         }
 
-        const runLabel = isHistory
-          ? fmtCycleRunForTimestamp(snapT, state.historyCycleHours)
-          : fmtActiveRunLabel();
+        let runLabel;
+        if (replayInitMs != null) {
+          const leadH = Math.round((snapT - replayInitMs) / HOUR_MS);
+          const utcHr = pad2(new Date(replayInitMs).getUTCHours());
+          const leadStr = leadH >= 0 ? `+${leadH}h` : `${leadH}h`;
+          runLabel = `${state.activeModel.toUpperCase()} ${utcHr}Z • ${fmtMstFull(replayInitMs)} (${leadStr})`;
+        } else if (isHistory) {
+          runLabel = fmtCycleRunForTimestamp(snapT, state.historyCycleHours);
+        } else {
+          runLabel = fmtActiveRunLabel();
+        }
 
         const lines = [`<strong>${fmtMstFull(snapT)}</strong>`];
         if (nearFc) {
@@ -884,28 +989,169 @@
       `;
     }
 
+    function syncReplayControls(inits) {
+      const dateInp = document.getElementById("replay-date-input");
+      const cycSel = document.getElementById("replay-cycle-select");
+      if (!inits.length) {
+        dateInp.disabled = true;
+        cycSel.disabled = true;
+        return;
+      }
+      dateInp.disabled = false;
+      cycSel.disabled = false;
+      dateInp.min = toMstDateString(inits[0]);
+      dateInp.max = toMstDateString(inits[inits.length - 1]);
+
+      if (state.replayInitMs == null) {
+        // Default to ~48h ago so there is a full 48h verified replay right away
+        const target = inits[inits.length - 1] - 48 * HOUR_MS;
+        state.replayInitMs = findNearestInitMs(inits, target);
+      } else {
+        state.replayInitMs = findNearestInitMs(inits, state.replayInitMs);
+      }
+
+      const idx = inits.indexOf(state.replayInitMs);
+      const p = toMstParts(state.replayInitMs);
+      dateInp.value = toMstDateString(state.replayInitMs);
+      cycSel.value = String(p.h24);
+
+      document.getElementById("replay-back-24h").disabled = idx <= 0;
+      document.getElementById("replay-back-6h").disabled = idx <= 0;
+      document.getElementById("replay-fwd-6h").disabled = idx >= inits.length - 1;
+      document.getElementById("replay-fwd-24h").disabled = idx >= inits.length - 1;
+    }
+
+    function drawReplaySection() {
+      if (!state.replayOpen) return;
+
+      const r = state.replayCache[state.activeId];
+      const h = state.historyCache[state.activeId];
+      const inits = getReplayInitsList(r, state.activeModel);
+      syncReplayControls(inits);
+
+      if (!r || !inits.length || state.replayInitMs == null) {
+        renderChart("replay-chart", { obs: [], fc: [], minT: null, maxT: null, isHistory: false });
+        document.getElementById("replay-stats").innerHTML = "";
+        return;
+      }
+
+      const mObj = r.models[state.activeModel];
+      const horizonH = mObj.horizon_hours || (state.activeModel === "gfs" ? 120 : 48);
+      const rows = mObj.inits[String(state.replayInitMs)] || [];
+
+      const fc = rows.map(arr => ({
+        t: state.replayInitMs + arr[0] * HOUR_MS,
+        mos: arr[1],
+        q10: arr[2],
+        q90: arr[3],
+        raw: arr[4]
+      }));
+
+      const winStart = state.replayInitMs - 12 * HOUR_MS;
+      const fcEnd = fc.length ? fc[fc.length - 1].t : (state.replayInitMs + horizonH * HOUR_MS);
+      const winEnd = Math.max(fcEnd, state.replayInitMs + horizonH * HOUR_MS);
+
+      const obs = ((h && h.obs) || [])
+        .filter(o => o[0] >= winStart && o[0] <= winEnd)
+        .map(o => ({ t: o[0], obs: o[1], spd: null }));
+
+      const utcHr = pad2(new Date(state.replayInitMs).getUTCHours());
+      document.getElementById("replay-horizon-label").textContent =
+        `${state.activeModel.toUpperCase()} ${utcHr}Z (${fmtMstFull(state.replayInitMs)}) → +${horizonH}h`;
+
+      renderChart("replay-chart", {
+        obs,
+        fc,
+        minT: winStart,
+        maxT: winEnd,
+        isHistory: false,
+        replayInitMs: state.replayInitMs
+      });
+
+      const m = computeWindowMetrics(obs, fc, state.replayInitMs);
+      const peakFc = fc.length ? Math.max(...fc.map(d => d.mos ?? 0)).toFixed(1) : "—";
+
+      document.getElementById("replay-stats").innerHTML = `
+        <div class="stat"><div class="k">Post-Init MOS MAE (+${horizonH}h)</div><div class="v">${m ? m.mosMae + " mph" : "—"}</div></div>
+        <div class="stat"><div class="k">Post-Init Raw ${state.activeModel.toUpperCase()} MAE</div><div class="v">${m ? m.rawMae + " mph" : "—"}</div></div>
+        <div class="stat"><div class="k">Post-Init PI80 Coverage</div><div class="v">${m ? m.pi80Cov + "%" : "—"}</div></div>
+        <div class="stat"><div class="k">Peak Forecast / Peak Obs</div><div class="v" style="font-size:0.95rem;">${peakFc} / ${m ? m.peakObs : "—"} mph</div></div>
+      `;
+    }
+
     async function ensureHistoryLoaded(sid) {
-      if (!sid || state.historyCache[sid]) return;
+      if (!sid) return null;
+      if (state.historyCache[sid]) return state.historyCache[sid];
       try {
         const resp = await fetch(`data/${sid}_history.json?t=${Date.now()}`);
-        if (resp.ok) state.historyCache[sid] = await resp.json();
+        if (resp.ok) {
+          state.historyCache[sid] = await resp.json();
+          return state.historyCache[sid];
+        }
       } catch (e) {}
+      return null;
+    }
+
+    async function ensureReplayLoaded(sid) {
+      if (!sid) return null;
+      if (state.replayCache[sid]) return state.replayCache[sid];
+      try {
+        const resp = await fetch(`data/${sid}_replay.json?t=${Date.now()}`);
+        if (resp.ok) {
+          state.replayCache[sid] = await resp.json();
+          return state.replayCache[sid];
+        }
+      } catch (e) {}
+      return null;
     }
 
     async function toggleHistoryPanel() {
       state.historyOpen = !state.historyOpen;
-      const body = document.getElementById("history-body");
-      const btn = document.getElementById("history-toggle-btn");
-      const pill = document.getElementById("history-toggle-pill");
-
-      body.classList.toggle("open", state.historyOpen);
-      btn.setAttribute("aria-expanded", String(state.historyOpen));
-      pill.textContent = state.historyOpen ? "▾ Hide Verification" : "▸ Show Verification";
+      document.getElementById("history-body").classList.toggle("open", state.historyOpen);
+      document.getElementById("history-toggle-btn").setAttribute("aria-expanded", String(state.historyOpen));
+      document.getElementById("history-toggle-pill").textContent =
+        state.historyOpen ? "▾ Hide Verification" : "▸ Show Verification";
 
       if (state.historyOpen) {
         await ensureHistoryLoaded(state.activeId);
         drawHistorySection();
       }
+    }
+
+    async function toggleReplayPanel() {
+      state.replayOpen = !state.replayOpen;
+      document.getElementById("replay-body").classList.toggle("open", state.replayOpen);
+      document.getElementById("replay-toggle-btn").setAttribute("aria-expanded", String(state.replayOpen));
+      document.getElementById("replay-toggle-pill").textContent =
+        state.replayOpen ? "▾ Hide Init Replay" : "▸ Show Init Replay";
+
+      if (state.replayOpen) {
+        await Promise.all([
+          ensureHistoryLoaded(state.activeId),
+          ensureReplayLoaded(state.activeId)
+        ]);
+        drawReplaySection();
+      }
+    }
+
+    function onReplayPickerChange() {
+      const dateStr = document.getElementById("replay-date-input").value;
+      const mstHour = Number(document.getElementById("replay-cycle-select").value);
+      if (!dateStr || Number.isNaN(mstHour)) return;
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const targetMs = Date.UTC(y, m - 1, d, mstHour, 0, 0) - MST_OFFSET_MS;
+      const inits = getReplayInitsList(state.replayCache[state.activeId], state.activeModel);
+      state.replayInitMs = findNearestInitMs(inits, targetMs);
+      drawReplaySection();
+    }
+
+    function stepReplayIndex(delta) {
+      const inits = getReplayInitsList(state.replayCache[state.activeId], state.activeModel);
+      if (!inits.length || state.replayInitMs == null) return;
+      const curIdx = inits.indexOf(state.replayInitMs);
+      const nextIdx = Math.min(inits.length - 1, Math.max(0, (curIdx === -1 ? inits.length - 1 : curIdx) + delta));
+      state.replayInitMs = inits[nextIdx];
+      drawReplaySection();
     }
 
     function setModel(modelKey) {
@@ -915,6 +1161,7 @@
       updateLabels();
       drawLiveSection();
       drawHistorySection();
+      drawReplaySection();
     }
 
     function setHistoryCycle(hours) {
@@ -948,8 +1195,12 @@
       document.getElementById("station-subtitle").textContent =
         `Group: ${meta.network_group || "—"} | Role: ${meta.station_role || "—"} | Elev: ${Math.round(meta.elevation_m || 0)} m`;
 
-      const resp = await fetch(`data/${sid}.json?t=${Date.now()}`);
-      const livePayload = await resp.json();
+      const ts = Date.now();
+      const livePromise = fetch(`data/${sid}.json?t=${ts}`).then(r => r.json());
+      const histPromise = (state.historyOpen || state.replayOpen) ? ensureHistoryLoaded(sid) : Promise.resolve(null);
+      const replayPromise = state.replayOpen ? ensureReplayLoaded(sid) : Promise.resolve(null);
+
+      const [livePayload] = await Promise.all([livePromise, histPromise, replayPromise]);
       state.currentLive = livePayload;
 
       if (livePayload && livePayload.model_updated_utc) {
@@ -958,11 +1209,8 @@
 
       updateLabels();
       drawLiveSection();
-
-      if (state.historyOpen) {
-        await ensureHistoryLoaded(sid);
-        drawHistorySection();
-      }
+      drawHistorySection();
+      drawReplaySection();
     }
 
     async function init() {
