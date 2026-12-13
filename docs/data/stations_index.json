@@ -1,5 +1,5 @@
 {
-  "model_updated_utc": "2026-12-13 03:52 UTC",
+  "model_updated_utc": "2026-12-13 04:20 UTC",
   "default_model_key": "hrrr",
   "stations": [
     {
@@ -8,9 +8,9 @@
       "elevation_m": 3522.0,
       "network_group": "MOUNTAIN_MESONET",
       "station_role": "control_station",
-      "latest_obs_gust_mph": 16.3,
-      "peak_forecast_gust_mph": 55.85,
-      "model_updated_utc": "2026-12-13 03:52 UTC"
+      "latest_obs_gust_mph": 10.12,
+      "peak_forecast_gust_mph": 55.0,
+      "model_updated_utc": "2026-12-13 04:20 UTC"
     },
     {
       "station_id": "ASBLS",
@@ -18,9 +18,9 @@
       "elevation_m": 2858.7,
       "network_group": "MOUNTAIN_MESONET",
       "station_role": "control_station",
-      "latest_obs_gust_mph": 12.65,
-      "peak_forecast_gust_mph": 51.74,
-      "model_updated_utc": "2026-12-13 03:52 UTC"
+      "latest_obs_gust_mph": 12.54,
+      "peak_forecast_gust_mph": 47.63,
+      "model_updated_utc": "2026-12-13 04:20 UTC"
     },
     {
       "station_id": "KFLG",
@@ -28,9 +28,9 @@
       "elevation_m": 2137.0,
       "network_group": "ASOS_AWOS",
       "station_role": "control_station",
-      "latest_obs_gust_mph": 8.06,
-      "peak_forecast_gust_mph": 40.24,
-      "model_updated_utc": "2026-12-13 03:52 UTC"
+      "latest_obs_gust_mph": 9.21,
+      "peak_forecast_gust_mph": 34.93,
+      "model_updated_utc": "2026-12-13 04:20 UTC"
     },
     {
       "station_id": "AZT05",
@@ -38,9 +38,9 @@
       "elevation_m": 2222.0,
       "network_group": "RWIS",
       "station_role": "rwis_test",
-      "latest_obs_gust_mph": 4.7,
-      "peak_forecast_gust_mph": 38.14,
-      "model_updated_utc": "2026-12-13 03:52 UTC"
+      "latest_obs_gust_mph": 4.48,
+      "peak_forecast_gust_mph": 40.82,
+      "model_updated_utc": "2026-12-13 04:20 UTC"
     },
     {
       "station_id": "AZT09",
@@ -48,9 +48,9 @@
       "elevation_m": 1661.2,
       "network_group": "RWIS",
       "station_role": "rwis_test",
-      "latest_obs_gust_mph": 12.53,
-      "peak_forecast_gust_mph": 25.8,
-      "model_updated_utc": "2026-12-13 03:52 UTC"
+      "latest_obs_gust_mph": 12.08,
+      "peak_forecast_gust_mph": 20.88,
+      "model_updated_utc": "2026-12-13 04:20 UTC"
     },
     {
       "station_id": "AZT18",
@@ -58,9 +58,9 @@
       "elevation_m": 2781.0,
       "network_group": "RWIS",
       "station_role": "rwis_test",
-      "latest_obs_gust_mph": 12.08,
-      "peak_forecast_gust_mph": 31.04,
-      "model_updated_utc": "2026-12-13 03:52 UTC"
+      "latest_obs_gust_mph": 12.75,
+      "peak_forecast_gust_mph": 31.65,
+      "model_updated_utc": "2026-12-13 04:20 UTC"
     }
   ]
 }
