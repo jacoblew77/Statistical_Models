@@ -18,6 +18,7 @@ HW_TRAIN_SIGNAL_THRESH = 18.0
 HW_GATE_CENTER_MPH = 22.0
 HW_GATE_SCALE_MPH = 4.0
 CQR_HIGH_WIND_THRESH = 20.0
+CQR_STORM_WIND_THRESH = 28.0
 CQR_MIN_SPREAD_MPH = 2.5
 
 
@@ -47,7 +48,6 @@ def _compute_weights(df: pd.DataFrame, specialist: bool = False) -> np.ndarray:
     ridge_boost = 1.0 + 0.50 * np.clip((elev - 2100.0) / 1400.0, 0.0, 1.0)
     gust = df["obs_gust_mph"].to_numpy(dtype=float)
 
-    # Stronger convex sample weighting on gusts >= 25-35+ mph
     tail_norm = np.clip((gust - 20.0) / 20.0, 0.0, 1.75)
     tail_scale = 4.0 if specialist else 2.75
     tail_boost = 1.0 + tail_scale * np.power(tail_norm, 1.5)
@@ -92,27 +92,43 @@ def _fit_regime_scaled_cqr(
     q90_cal: np.ndarray,
     alpha: float = 0.20,
 ) -> dict:
-    """Regime-conditioned (low < 20 mph, high >= 20 mph) spread-scaled asymmetric CQR."""
+    """3-tier (low < 20, high 20-28, storm >= 28 mph) spread-scaled asymmetric CQR with non-negative high/storm upper bounds."""
     y = cal_df["obs_gust_mph"].to_numpy(dtype=float)
     sids = cal_df["station_id"].to_numpy()
     spread = np.maximum(q90_cal - q10_cal, CQR_MIN_SPREAD_MPH)
 
     score_lo = (q10_cal - y) / spread
     score_hi = (y - q90_cal) / spread
-    q_level = 1.0 - (alpha / 2.0)  # 0.90 per tail -> ~80% central coverage
+    q_level = 1.0 - (alpha / 2.0)
 
-    out = {"low": {"global_lo": 0.0, "global_hi": 0.0, "by_station_lo": {}, "by_station_hi": {}},
-           "high": {"global_lo": 0.0, "global_hi": 0.0, "by_station_lo": {}, "by_station_hi": {}}}
+    masks = {
+        "low": q50_cal < CQR_HIGH_WIND_THRESH,
+        "high": (q50_cal >= CQR_HIGH_WIND_THRESH) & (q50_cal < CQR_STORM_WIND_THRESH),
+        "storm": q50_cal >= CQR_STORM_WIND_THRESH,
+    }
+    out = {
+        name: {"global_lo": 0.0, "global_hi": 0.0, "by_station_lo": {}, "by_station_hi": {}}
+        for name in ("low", "high", "storm")
+    }
 
-    for regime_name, r_mask in (("low", q50_cal < CQR_HIGH_WIND_THRESH), ("high", q50_cal >= CQR_HIGH_WIND_THRESH)):
+    for regime_name in ("low", "high", "storm"):
+        r_mask = masks[regime_name]
+        clamp_hi = regime_name in {"high", "storm"}
         n_reg = int(np.sum(r_mask))
+
         if n_reg >= 20:
             adj_g = min(0.995, q_level * (1.0 + 1.0 / n_reg))
             g_lo = float(np.quantile(score_lo[r_mask], adj_g))
             g_hi = float(np.quantile(score_hi[r_mask], adj_g))
+        elif regime_name == "storm":
+            g_lo = float(out["high"]["global_lo"])
+            g_hi = float(out["high"]["global_hi"])
         else:
             g_lo = float(np.quantile(score_lo, q_level))
             g_hi = float(np.quantile(score_hi, q_level))
+
+        if clamp_hi:
+            g_hi = max(0.0, g_hi)
 
         out[regime_name]["global_lo"] = round(g_lo, 4)
         out[regime_name]["global_hi"] = round(g_hi, 4)
@@ -122,8 +138,12 @@ def _fit_regime_scaled_cqr(
             n = int(np.sum(m))
             if n >= 40:
                 adj_q = min(0.995, q_level * (1.0 + 1.0 / n))
-                out[regime_name]["by_station_lo"][str(sid)] = round(float(np.quantile(score_lo[m], adj_q)), 4)
-                out[regime_name]["by_station_hi"][str(sid)] = round(float(np.quantile(score_hi[m], adj_q)), 4)
+                st_lo = float(np.quantile(score_lo[m], adj_q))
+                st_hi = float(np.quantile(score_hi[m], adj_q))
+                if clamp_hi:
+                    st_hi = max(0.0, st_hi)
+                out[regime_name]["by_station_lo"][str(sid)] = round(st_lo, 4)
+                out[regime_name]["by_station_hi"][str(sid)] = round(st_hi, 4)
             else:
                 out[regime_name]["by_station_lo"][str(sid)] = round(g_lo, 4)
                 out[regime_name]["by_station_hi"][str(sid)] = round(g_hi, 4)
@@ -132,7 +152,6 @@ def _fit_regime_scaled_cqr(
 
 
 def apply_bundle_predict(bundle: dict, feat_df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    # Backward-compatible guard if a v5 bundle is ever loaded
     if "cqr_scaled_regimes" not in bundle:
         cols = bundle["cols"]
         X = feat_df[cols]
@@ -146,17 +165,21 @@ def apply_bundle_predict(bundle: dict, feat_df: pd.DataFrame) -> tuple[np.ndarra
     q50, q10_raw, q90_raw = _predict_raw_quantiles(bundle, feat_df)
     spread = np.maximum(q90_raw - q10_raw, CQR_MIN_SPREAD_MPH)
     regimes = bundle["cqr_scaled_regimes"]
+    storm_reg = regimes.get("storm", regimes["high"])
 
-    is_high = q50 >= CQR_HIGH_WIND_THRESH
+    is_storm = q50 >= CQR_STORM_WIND_THRESH
+    is_high = (q50 >= CQR_HIGH_WIND_THRESH) & (~is_storm)
     sids = feat_df["station_id"]
 
     low_lo = sids.map(regimes["low"]["by_station_lo"]).fillna(regimes["low"]["global_lo"]).to_numpy(dtype=float)
     low_hi = sids.map(regimes["low"]["by_station_hi"]).fillna(regimes["low"]["global_hi"]).to_numpy(dtype=float)
     high_lo = sids.map(regimes["high"]["by_station_lo"]).fillna(regimes["high"]["global_lo"]).to_numpy(dtype=float)
     high_hi = sids.map(regimes["high"]["by_station_hi"]).fillna(regimes["high"]["global_hi"]).to_numpy(dtype=float)
+    storm_lo = sids.map(storm_reg["by_station_lo"]).fillna(storm_reg["global_lo"]).to_numpy(dtype=float)
+    storm_hi = sids.map(storm_reg["by_station_hi"]).fillna(storm_reg["global_hi"]).to_numpy(dtype=float)
 
-    k_lo = np.where(is_high, high_lo, low_lo)
-    k_hi = np.where(is_high, high_hi, low_hi)
+    k_lo = np.where(is_storm, storm_lo, np.where(is_high, high_lo, low_lo))
+    k_hi = np.where(is_storm, storm_hi, np.where(is_high, high_hi, low_hi))
 
     q10 = np.clip(q10_raw - k_lo * spread, 0.0, q50)
     q90 = np.maximum(q50, q90_raw + k_hi * spread)
@@ -232,7 +255,6 @@ def train_subhourly_mos(
     cal_df = df.iloc[i_tr:i_cal].copy()
     test_df = df.iloc[i_cal:].copy()
 
-    # Residual target relative to leak-free wind anchor
     X_tr = train_df[FEATURE_COLS]
     y_res_tr = train_df["obs_gust_mph"].to_numpy(dtype=float) - train_df["wind_anchor_mph"].to_numpy(dtype=float)
     w_tr = _compute_weights(train_df, specialist=False)
@@ -246,7 +268,6 @@ def train_subhourly_mos(
     q10_m = _make_q_model(0.10, specialist=False).fit(X_tr, y_res_tr, sample_weight=w_tr)
     q90_m = _make_q_model(0.90, specialist=False).fit(X_tr, y_res_tr, sample_weight=w_tr)
 
-    # Predictor-gated High-Wind Specialist (zero target leakage)
     hw_mask = train_df["wind_gate_signal_mph"].to_numpy(dtype=float) >= HW_TRAIN_SIGNAL_THRESH
     hw_train = train_df.loc[hw_mask]
     hw_q50_m = hw_q10_m = hw_q90_m = None
@@ -265,7 +286,7 @@ def train_subhourly_mos(
 
     bundle = {
         "model_key": key,
-        "version": "v6_highwind",
+        "version": "v6_1_highwind",
         "cols": FEATURE_COLS,
         "q50_model": q50_m,
         "q10_model": q10_m,
@@ -311,7 +332,7 @@ def train_subhourly_mos(
 
     metrics = {
         "model_key": key,
-        "version": "v6_highwind",
+        "version": "v6_1_highwind",
         "n_features": len(FEATURE_COLS),
         "n_total_subhourly": n_total,
         "n_train": len(train_df),
