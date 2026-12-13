@@ -20,6 +20,62 @@ def _extract_array(obs_block: dict, prefix: str) -> list:
     return []
 
 
+def clean_subhourly_outliers(df: pd.DataFrame, label: str = "QC") -> pd.DataFrame:
+    """Remove isolated high spikes and low dropouts using a centered 5-point local median."""
+    if df.empty:
+        return df
+
+    work = df.sort_values(["station_id", "obs_time_utc"]).reset_index(drop=True).copy()
+    keep_mask = np.ones(len(work), dtype=bool)
+    high_dropped = 0
+    low_dropped = 0
+
+    for sid, grp in work.groupby("station_id", sort=False):
+        idx = grp.index.to_numpy()
+        g = grp["obs_gust_mph"].to_numpy(dtype=float)
+        t_sec = grp["obs_time_utc"].astype("int64").to_numpy() / 1e9
+
+        if len(g) < 3:
+            continue
+
+        local_med = (
+            pd.Series(g)
+            .rolling(window=5, center=True, min_periods=3)
+            .median()
+            .to_numpy(dtype=float)
+        )
+
+        # Only apply temporal spike/dropout checks when neighbors are reasonably close (<= 60 min)
+        dt_prev = np.r_[np.inf, np.diff(t_sec)]
+        dt_next = np.r_[np.diff(t_sec), np.inf]
+        has_close_neighbor = np.minimum(dt_prev, dt_next) <= 3600.0
+
+        high_spike = (
+            has_close_neighbor
+            & (g >= 45.0)
+            & ((g - local_med) > np.maximum(25.0, 0.85 * local_med))
+        )
+        low_dropout = (
+            has_close_neighbor
+            & (local_med >= 20.0)
+            & ((local_med - g) > np.maximum(18.0, 0.65 * local_med))
+        )
+
+        bad = high_spike | low_dropout
+        if np.any(bad):
+            keep_mask[idx[bad]] = False
+            high_dropped += int(np.sum(high_spike))
+            low_dropped += int(np.sum(low_dropout))
+
+    if high_dropped or low_dropped:
+        print(
+            f"[{label}] Removed {high_dropped} high spikes and {low_dropped} low dropouts "
+            f"(kept {int(np.sum(keep_mask))}/{len(work)} rows)",
+            flush=True,
+        )
+    return work.loc[keep_mask].reset_index(drop=True)
+
+
 def _parse_synoptic_payload(payload: dict, valid_stids: set[str]) -> pd.DataFrame:
     rows = []
     for st in payload.get("STATION") or []:
@@ -39,7 +95,7 @@ def _parse_synoptic_payload(payload: dict, valid_stids: set[str]) -> pd.DataFram
             if s_raw is not None:
                 try:
                     tmp = float(s_raw)
-                    if 0.0 <= tmp <= 160.0:
+                    if 0.0 <= tmp <= 120.0:
                         s_val = tmp
                 except (TypeError, ValueError):
                     pass
@@ -49,7 +105,7 @@ def _parse_synoptic_payload(payload: dict, valid_stids: set[str]) -> pd.DataFram
             if g_raw is not None:
                 try:
                     tmp = float(g_raw)
-                    if 0.0 <= tmp <= 160.0:
+                    if 0.0 <= tmp <= 135.0:
                         g_val = tmp
                         has_explicit_gust = 1.0
                 except (TypeError, ValueError):
@@ -58,6 +114,10 @@ def _parse_synoptic_payload(payload: dict, valid_stids: set[str]) -> pd.DataFram
             effective_gust = g_val if not np.isnan(g_val) else s_val
             if np.isnan(effective_gust):
                 continue
+
+            # Clamp impossible gust < sustained speed - 2 mph
+            if not np.isnan(s_val) and effective_gust < s_val - 2.0:
+                effective_gust = s_val
 
             rows.append(
                 {
@@ -110,7 +170,7 @@ def sync_subhourly_obs(
     chunk_days: int = 14,
     out_path: str = "data/obs_subhourly.parquet",
 ) -> pd.DataFrame:
-    """Incrementally backfill native sub-hourly gust observations to Parquet."""
+    """Incrementally backfill native sub-hourly gust observations to Parquet with outlier QC."""
     token = (os.environ.get("SYNOPTIC_TOKEN") or "").strip()
     if not token:
         raise RuntimeError("SYNOPTIC_TOKEN environment variable is required.")
@@ -130,7 +190,6 @@ def sync_subhourly_obs(
         except Exception:
             existing = pd.DataFrame()
 
-    # Determine which date ranges actually need fetching
     existing_sids = set(existing["station_id"].unique()) if not existing.empty else set()
     missing_sids = set(s.upper() for s in stids) - existing_sids
 
@@ -167,10 +226,11 @@ def sync_subhourly_obs(
         .drop_duplicates(subset=["station_id", "obs_time_utc"], keep="last")
     )
     full = full[full["station_id"].isin({s.upper() for s in stids})]
-    full = full[full["obs_time_utc"] >= target_start].sort_values(["station_id", "obs_time_utc"]).reset_index(drop=True)
+    full = full[full["obs_time_utc"] >= target_start]
+    full = clean_subhourly_outliers(full, label="SYNOPTIC_QC")
     full.to_parquet(out_file, index=False)
     print(
-        f"[SYNOPTIC] Saved {len(full)} native sub-hourly rows to {out_file} "
+        f"[SYNOPTIC] Saved {len(full)} cleaned sub-hourly rows to {out_file} "
         f"(net_calls={client.net_calls}, cache_hits={client.cache_hits})",
         flush=True,
     )
@@ -178,7 +238,7 @@ def sync_subhourly_obs(
 
 
 def fetch_recent_subhourly(stids: list[str], lookback_hours: int = 24) -> pd.DataFrame:
-    """Single-call live fetch of the last `lookback_hours` of native sub-hourly gusts."""
+    """Single-call live fetch of the last `lookback_hours` of native sub-hourly gusts with outlier QC."""
     token = (os.environ.get("SYNOPTIC_TOKEN") or "").strip()
     if not token:
         return pd.DataFrame()
@@ -186,6 +246,7 @@ def fetch_recent_subhourly(stids: list[str], lookback_hours: int = 24) -> pd.Dat
     end_utc = datetime.now(timezone.utc)
     start_utc = end_utc - timedelta(hours=max(1, int(lookback_hours)))
     df = fetch_subhourly_chunk(client, token, stids, start_utc, end_utc, bypass_cache=True)
+    df = clean_subhourly_outliers(df, label="SYNOPTIC_LIVE_QC")
     counts = df.groupby("station_id").size().to_dict() if not df.empty else {}
-    print(f"[SYNOPTIC_LIVE] Fetched {len(df)} native obs points over {lookback_hours}h: {counts}", flush=True)
+    print(f"[SYNOPTIC_LIVE] Fetched {len(df)} cleaned native obs points over {lookback_hours}h: {counts}", flush=True)
     return df
