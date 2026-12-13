@@ -14,9 +14,10 @@
       --border: #334155;
       --obs: #f59e0b;
       --fc: #22c55e;
-      --band: rgba(34, 197, 94, 0.16);
+      --band: rgba(34, 197, 94, 0.17);
       --raw: #38bdf8;
       --accent: #3b82f6;
+      --runline: #64748b;
     }
     * { box-sizing: border-box; }
     body {
@@ -26,7 +27,7 @@
       color: var(--text);
     }
     header {
-      padding: 16px 24px;
+      padding: 14px 22px;
       border-bottom: 1px solid var(--border);
       display: flex;
       flex-wrap: wrap;
@@ -36,12 +37,12 @@
       background: var(--panel-2);
     }
     h1 { margin: 0; font-size: 1.15rem; }
-    .sub { color: var(--muted); font-size: 0.85rem; }
+    .sub { color: var(--muted); font-size: 0.84rem; }
     .header-right {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
     }
     .toggle-group {
       display: inline-flex;
@@ -54,18 +55,44 @@
       background: transparent;
       color: var(--muted);
       border: 0;
-      padding: 7px 14px;
+      padding: 6px 12px;
       font-weight: 600;
+      font-size: 0.82rem;
       cursor: pointer;
     }
+    .toggle-btn:hover { color: var(--text); }
     .toggle-btn.active {
       background: var(--accent);
       color: #ffffff;
     }
+    .nav-btn {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 10px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .nav-btn:hover:not(:disabled) { border-color: #60a5fa; background: #172554; }
+    .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #172554;
+      border: 1px solid #3b82f6;
+      color: #dbeafe;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
     .layout {
       display: grid;
-      grid-template-columns: 300px 1fr;
-      min-height: calc(100vh - 68px);
+      grid-template-columns: 290px 1fr;
+      min-height: calc(100vh - 64px);
     }
     @media (max-width: 860px) {
       .layout { grid-template-columns: 1fr; }
@@ -75,7 +102,7 @@
       padding: 14px;
       background: var(--panel-2);
       overflow-y: auto;
-      max-height: calc(100vh - 68px);
+      max-height: calc(100vh - 64px);
     }
     .search {
       width: 100%;
@@ -104,7 +131,7 @@
     .st-btn:hover { background: var(--panel); border-color: var(--border); }
     .st-btn.active { background: #172554; border-color: #60a5fa; }
     .st-meta { font-size: 0.75rem; color: var(--muted); }
-    main { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+    main { padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
@@ -115,15 +142,34 @@
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
-      align-items: baseline;
-      gap: 12px;
+      align-items: center;
+      gap: 10px;
       margin-bottom: 10px;
     }
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      border-radius: 9px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+    .history-nav {
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .history-nav.visible { display: inline-flex; }
     .legend {
       display: flex;
       flex-wrap: wrap;
       gap: 16px;
-      font-size: 0.82rem;
+      font-size: 0.81rem;
       color: var(--muted);
       margin-bottom: 10px;
     }
@@ -135,23 +181,33 @@
       margin-right: 6px;
       vertical-align: middle;
     }
+    .dash-swatch {
+      display: inline-block;
+      width: 14px;
+      height: 0;
+      border-top: 2px dashed var(--runline);
+      margin-right: 6px;
+      vertical-align: middle;
+    }
     .chart-wrap { position: relative; width: 100%; overflow-x: auto; }
-    svg { width: 100%; height: 420px; display: block; background: var(--panel-2); border-radius: 10px; }
+    svg { width: 100%; height: 430px; display: block; background: var(--panel-2); border-radius: 10px; user-select: none; }
     .tooltip {
       position: fixed;
       pointer-events: none;
       background: rgba(15, 23, 42, 0.96);
-      border: 1px solid #64748b;
+      border: 1px solid #60a5fa;
       border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 0.78rem;
-      line-height: 1.4;
+      padding: 9px 11px;
+      font-size: 0.8rem;
+      line-height: 1.45;
       display: none;
-      z-index: 20;
+      z-index: 25;
+      min-width: 195px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
     }
     .stats {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
       gap: 10px;
     }
     .stat {
@@ -160,23 +216,22 @@
       border-radius: 8px;
       padding: 10px 12px;
     }
-    .stat .k { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; }
-    .stat .v { font-size: 1.1rem; font-weight: 700; margin-top: 2px; }
+    .stat .k { font-size: 0.71rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .stat .v { font-size: 1.08rem; font-weight: 700; margin-top: 3px; }
   </style>
 </head>
 <body>
   <header>
     <div>
-      <h1>Northern Arizona Gust MOS — Station Forecast & Obs Evolution</h1>
-      <div class="sub">Unconnected sub-hourly/native gust points vs. MOS forecast + PI80 band and raw model gusts</div>
+      <h1>Northern Arizona Gust MOS — Station Forecast & 30-Day Verification</h1>
+      <div class="sub">All times in Mountain Standard Time (MST, UTC-7) • Sub-hourly gusts vs. MOS + PI80 & Raw NWP</div>
     </div>
     <div class="header-right">
       <div class="toggle-group" role="group" aria-label="Model selector">
-        <button id="btn-gfs" class="toggle-btn active" onclick="setModel('gfs')">GFS</button>
-        <button id="btn-hrrr" class="toggle-btn" onclick="setModel('hrrr')">HRRR</button>
+        <button id="btn-hrrr" class="toggle-btn active" onclick="setModel('hrrr')">HRRR</button>
+        <button id="btn-gfs" class="toggle-btn" onclick="setModel('gfs')">GFS</button>
       </div>
       <div class="sub" id="updated-label">Updated: —</div>
-      <div class="sub" id="status-label">Loading stations...</div>
     </div>
   </header>
 
@@ -192,15 +247,37 @@
             <h2 id="station-title" style="margin:0;font-size:1.2rem;">Select a station</h2>
             <div class="sub" id="station-subtitle"></div>
           </div>
-          <div class="sub" id="active-model-badge">Model: GFS</div>
+          <div id="run-init-badge" class="pill">Model Run: —</div>
         </div>
+
+        <div class="controls-bar">
+          <div class="toggle-group" role="group" aria-label="View mode">
+            <button id="mode-live" class="toggle-btn active" onclick="setViewMode('live')">Live Forecast</button>
+            <button id="mode-history" class="toggle-btn" onclick="setViewMode('history')">30-Day History</button>
+          </div>
+
+          <div id="history-nav" class="history-nav">
+            <div class="toggle-group" role="group" aria-label="History span">
+              <button id="span-3" class="toggle-btn active" onclick="setHistorySpan(3)">3d</button>
+              <button id="span-7" class="toggle-btn" onclick="setHistorySpan(7)">7d</button>
+              <button id="span-14" class="toggle-btn" onclick="setHistorySpan(14)">14d</button>
+              <button id="span-30" class="toggle-btn" onclick="setHistorySpan(30)">30d</button>
+            </div>
+            <button id="btn-prev" class="nav-btn" onclick="stepHistory(-1)">← Prev</button>
+            <span id="window-range-label" class="sub" style="min-width:170px;text-align:center;">—</span>
+            <button id="btn-next" class="nav-btn" onclick="stepHistory(1)">Next →</button>
+          </div>
+        </div>
+
         <div class="legend">
-          <span><i class="dot" style="background:var(--obs)"></i>Obs Gust Points (unconnected)</span>
+          <span><i class="dot" style="background:var(--obs)"></i>Obs Gust Points (sub-hourly)</span>
           <span><i class="dot" style="background:var(--fc)"></i>MOS Gust Forecast + PI80</span>
           <span><i class="dot" style="background:var(--raw)"></i>Raw Model Gust Line</span>
+          <span id="legend-run-lines"><i class="dash-swatch"></i>6h Model Run Boundaries (00Z/06Z/12Z/18Z)</span>
         </div>
+
         <div class="chart-wrap">
-          <svg id="gust-chart" viewBox="0 0 960 420"></svg>
+          <svg id="gust-chart" viewBox="0 0 980 430"></svg>
         </div>
       </div>
 
@@ -211,22 +288,85 @@
   <div id="tooltip" class="tooltip"></div>
 
   <script>
+    const MST_OFFSET_MS = -7 * 3600 * 1000;
+    const DAY_MS = 24 * 3600 * 1000;
+    const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
     const state = {
       stations: [],
       activeId: null,
-      activeModel: "gfs",
+      activeModel: "hrrr",
+      viewMode: "live",       // "live" | "history"
+      historySpanDays: 3,     // 3 | 7 | 14 | 30
+      historyOffsetDays: 0,   // 0 = ending now, >0 = shifted back in time
       filterText: "",
-      currentPayload: null
+      currentLive: null,
+      historyCache: {},       // sid -> parsed {sid}_history.json
+      globalRunMeta: {}
     };
+
     const tooltip = document.getElementById("tooltip");
 
-    function showTip(evt, html) {
-      tooltip.innerHTML = html;
-      tooltip.style.display = "block";
-      tooltip.style.left = `${Math.min(window.innerWidth - 260, evt.clientX + 14)}px`;
-      tooltip.style.top = `${Math.min(window.innerHeight - 130, evt.clientY + 14)}px`;
+    function pad2(n) { return String(n).padStart(2, "0"); }
+
+    function toMstParts(ms) {
+      const d = new Date(ms + MST_OFFSET_MS);
+      const h24 = d.getUTCHours();
+      const ampm = h24 >= 12 ? "PM" : "AM";
+      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+      return {
+        mon: MONTHS[d.getUTCMonth()],
+        m: pad2(d.getUTCMonth() + 1),
+        day: d.getUTCDate(),
+        dd: pad2(d.getUTCDate()),
+        h24,
+        h12,
+        min: pad2(d.getUTCMinutes()),
+        ampm
+      };
     }
-    function hideTip() { tooltip.style.display = "none"; }
+
+    function fmtMstFull(ms) {
+      if (ms == null || Number.isNaN(ms)) return "—";
+      const p = toMstParts(ms);
+      return `${p.mon} ${p.day}, ${p.h12}:${p.min} ${p.ampm} MST`;
+    }
+
+    function fmtMstAxis(ms, includeHour = true) {
+      const p = toMstParts(ms);
+      if (!includeHour) return `${p.mon} ${p.day}`;
+      return `${p.m}/${p.dd} ${p.h12}${p.ampm.toLowerCase()}`;
+    }
+
+    function fmtMstShortDate(ms) {
+      const p = toMstParts(ms);
+      return `${p.mon} ${p.day}`;
+    }
+
+    function parseIsoMs(s) {
+      if (!s) return NaN;
+      const t = new Date(s).getTime();
+      return Number.isNaN(t) ? NaN : t;
+    }
+
+    function updateRunBadge() {
+      const badge = document.getElementById("run-init-badge");
+      const metaMap = (state.currentLive && state.currentLive.model_runs) || state.globalRunMeta || {};
+      const info = metaMap[state.activeModel];
+      const mLabel = state.activeModel.toUpperCase();
+
+      if (state.viewMode === "history") {
+        badge.textContent = `${mLabel} Verification • 6h Stitched Cycles`;
+        return;
+      }
+      if (info && info.run_init_utc) {
+        const initMs = parseIsoMs(info.run_init_utc);
+        const cyc = info.run_cycle_z || "";
+        badge.textContent = `${mLabel} ${cyc} Run (${fmtMstFull(initMs)})`;
+      } else {
+        badge.textContent = `Model: ${mLabel} (Run time unavailable)`;
+      }
+    }
 
     function getForecastForModel(payload, modelKey) {
       if (!payload) return [];
@@ -265,123 +405,350 @@
       }
     }
 
-    function drawChart(payload) {
+    function nearestByTime(arr, targetT, maxDiffMs = Infinity) {
+      if (!arr.length) return null;
+      let lo = 0, hi = arr.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (arr[mid].t < targetT) lo = mid + 1;
+        else hi = mid;
+      }
+      let best = arr[lo];
+      if (lo > 0 && Math.abs(arr[lo - 1].t - targetT) < Math.abs(best.t - targetT)) {
+        best = arr[lo - 1];
+      }
+      return Math.abs(best.t - targetT) <= maxDiffMs ? best : null;
+    }
+
+    function computeWindowMetrics(obsPts, fcPts) {
+      if (!obsPts.length || !fcPts.length) return null;
+      let mosErr = 0, rawErr = 0, inBand = 0, n = 0;
+      let peakObs = 0;
+      for (const o of obsPts) {
+        if (o.obs > peakObs) peakObs = o.obs;
+        const fc = nearestByTime(fcPts, o.t, 45 * 60 * 1000);
+        if (!fc || fc.mos == null) continue;
+        mosErr += Math.abs(fc.mos - o.obs);
+        if (fc.raw != null) rawErr += Math.abs(fc.raw - o.obs);
+        if (fc.q10 != null && fc.q90 != null && o.obs >= fc.q10 && o.obs <= fc.q90) inBand += 1;
+        n += 1;
+      }
+      if (!n) return null;
+      return {
+        n,
+        mosMae: (mosErr / n).toFixed(2),
+        rawMae: (rawErr / n).toFixed(2),
+        pi80Cov: ((inBand / n) * 100).toFixed(1),
+        peakObs: peakObs.toFixed(1)
+      };
+    }
+
+    function getActiveSeries() {
+      if (state.viewMode === "live") {
+        const p = state.currentLive;
+        if (!p) return { obs: [], fc: [], minT: null, maxT: null };
+        const obs = (p.subhourly_obs || []).map(d => ({
+          t: parseIsoMs(d.timestamp_utc),
+          obs: d.obs_gust_mph,
+          spd: d.wind_speed_mph
+        })).filter(d => !Number.isNaN(d.t) && d.obs != null).sort((a, b) => a.t - b.t);
+
+        const fc = getForecastForModel(p, state.activeModel).map(d => ({
+          t: parseIsoMs(d.hour_utc),
+          mos: d.mos_gust_mph,
+          q10: d.pred_q10_mph,
+          q90: d.pred_q90_mph,
+          raw: d.raw_nwp_gust_mph
+        })).filter(d => !Number.isNaN(d.t)).sort((a, b) => a.t - b.t);
+
+        const allT = [...obs.map(d => d.t), ...fc.map(d => d.t)];
+        return {
+          obs,
+          fc,
+          minT: allT.length ? Math.min(...allT) : null,
+          maxT: allT.length ? Math.max(...allT) : null
+        };
+      }
+
+      // 30-Day History mode
+      const h = state.historyCache[state.activeId];
+      if (!h) return { obs: [], fc: [], minT: null, maxT: null };
+
+      const rawFcArr = (h.models && h.models[state.activeModel]) || [];
+      const rawObsArr = h.obs || [];
+      const allMaxT = Math.max(
+        rawFcArr.length ? rawFcArr[rawFcArr.length - 1][0] : 0,
+        rawObsArr.length ? rawObsArr[rawObsArr.length - 1][0] : 0
+      );
+      if (!allMaxT) return { obs: [], fc: [], minT: null, maxT: null };
+
+      const maxDays = h.history_days || 30;
+      const maxOffset = Math.max(0, maxDays - state.historySpanDays);
+      state.historyOffsetDays = Math.min(Math.max(0, state.historyOffsetDays), maxOffset);
+
+      const winEnd = allMaxT - state.historyOffsetDays * DAY_MS;
+      const winStart = winEnd - state.historySpanDays * DAY_MS;
+
+      const obs = rawObsArr
+        .filter(r => r[0] >= winStart && r[0] <= winEnd)
+        .map(r => ({ t: r[0], obs: r[1], spd: null }));
+
+      const fc = rawFcArr
+        .filter(r => r[0] >= winStart && r[0] <= winEnd)
+        .map(r => ({ t: r[0], mos: r[1], q10: r[2], q90: r[3], raw: r[4] }));
+
+      document.getElementById("window-range-label").textContent =
+        `${fmtMstShortDate(winStart)} – ${fmtMstShortDate(winEnd)} (MST)`;
+      document.getElementById("btn-prev").disabled = state.historyOffsetDays >= maxOffset;
+      document.getElementById("btn-next").disabled = state.historyOffsetDays <= 0;
+
+      return { obs, fc, minT: winStart, maxT: winEnd };
+    }
+
+    function drawChart() {
       const svg = document.getElementById("gust-chart");
       svg.innerHTML = "";
 
-      const subObs = (payload.subhourly_obs || []).map(d => ({
-        t: new Date(d.timestamp_utc).getTime(),
-        label: d.timestamp_utc.slice(5, 16).replace("T", " "),
-        obs: d.obs_gust_mph,
-        spd: d.wind_speed_mph
-      })).filter(d => !Number.isNaN(d.t) && d.obs != null);
-
-      const rawFc = getForecastForModel(payload, state.activeModel);
-      const fcList = rawFc.map(d => ({
-        t: new Date(d.hour_utc).getTime(),
-        label: d.hour_utc.slice(5, 16).replace("T", " "),
-        mos: d.mos_gust_mph,
-        q10: d.pred_q10_mph,
-        q90: d.pred_q90_mph,
-        raw: d.raw_nwp_gust_mph
-      })).filter(d => !Number.isNaN(d.t));
-
-      const allTimes = [...subObs.map(d => d.t), ...fcList.map(d => d.t)];
+      const { obs, fc, minT, maxT } = getActiveSeries();
       const allVals = [
-        ...subObs.map(d => d.obs),
-        ...fcList.flatMap(d => [d.mos, d.q10, d.q90, d.raw])
+        ...obs.map(d => d.obs),
+        ...fc.flatMap(d => [d.mos, d.q10, d.q90, d.raw])
       ].filter(v => v != null && !Number.isNaN(v));
 
-      if (!allTimes.length || !allVals.length) {
-        svg.innerHTML = `<text x="480" y="210" fill="#94a3b8" text-anchor="middle">No observation or forecast data available for ${payload.station_id}</text>`;
+      if (minT == null || maxT == null || !allVals.length) {
+        svg.innerHTML = `<text x="490" y="215" fill="#94a3b8" text-anchor="middle">No observation or forecast data available for this window</text>`;
+        renderStats(obs, fc);
         return;
       }
 
-      const W = 960, H = 420;
-      const pad = { l: 52, r: 24, t: 24, b: 56 };
+      const W = 980, H = 430;
+      const pad = { l: 52, r: 24, t: 28, b: 60 };
       const plotW = W - pad.l - pad.r;
       const plotH = H - pad.t - pad.b;
 
-      const minT = Math.min(...allTimes);
-      const maxT = Math.max(...allTimes);
       const spanT = Math.max(1, maxT - minT);
-
       const minV = 0;
       const maxV = Math.max(25, Math.ceil(Math.max(...allVals) / 5) * 5 + 5);
 
       const xScale = t => pad.l + ((t - minT) / spanT) * plotW;
       const yScale = v => pad.t + plotH - ((v - minV) / (maxV - minV)) * plotH;
 
+      let html = "";
+
+      // Horizontal mph gridlines
       for (let g = 0; g <= maxV; g += 10) {
         const y = yScale(g);
-        svg.innerHTML += `<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="#1e293b" stroke-width="1" />`;
-        svg.innerHTML += `<text x="${pad.l - 8}" y="${y + 4}" fill="#94a3b8" font-size="11" text-anchor="end">${g}</text>`;
+        html += `<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="#1e293b" stroke-width="1" />`;
+        html += `<text x="${pad.l - 8}" y="${y + 4}" fill="#94a3b8" font-size="11" text-anchor="end">${g}</text>`;
       }
 
+      // 6-hour model run delimiters (00Z, 06Z, 12Z, 18Z) when span <= 7 days (or 24h when 14–30d)
+      const stepHrs = state.viewMode === "history" && state.historySpanDays > 7 ? 24 : 6;
+      const stepMs = stepHrs * 3600 * 1000;
+      const firstBoundary = Math.ceil(minT / stepMs) * stepMs;
+      for (let bt = firstBoundary; bt <= maxT; bt += stepMs) {
+        const bx = xScale(bt);
+        const utcHr = new Date(bt).getUTCHours();
+        const is00Z = utcHr === 0;
+        html += `<line x1="${bx.toFixed(1)}" y1="${pad.t}" x2="${bx.toFixed(1)}" y2="${H - pad.b}"
+                  stroke="${is00Z ? "#475569" : "#283548"}" stroke-width="${is00Z ? "1.1" : "0.9"}"
+                  stroke-dasharray="3 4" />`;
+        if (state.viewMode === "history" && state.historySpanDays <= 3) {
+          html += `<text x="${(bx + 3).toFixed(1)}" y="${pad.t + 11}" fill="#64748b" font-size="9">${pad2(utcHr)}Z</text>`;
+        }
+      }
+
+      // X-axis MST tick labels
       const tickCount = 8;
+      const showHours = state.viewMode === "live" || state.historySpanDays <= 7;
       for (let i = 0; i <= tickCount; i++) {
         const tt = minT + (spanT * i) / tickCount;
         const xx = xScale(tt);
-        const lbl = new Date(tt).toISOString().slice(5, 16).replace("T", " ");
-        svg.innerHTML += `<line x1="${xx}" y1="${pad.t}" x2="${xx}" y2="${H - pad.b}" stroke="#172033" stroke-width="1" />`;
-        svg.innerHTML += `<text x="${xx}" y="${H - pad.b + 18}" fill="#94a3b8" font-size="10" text-anchor="middle" transform="rotate(20 ${xx} ${H - pad.b + 18})">${lbl}</text>`;
+        const lbl = fmtMstAxis(tt, showHours);
+        html += `<text x="${xx.toFixed(1)}" y="${H - pad.b + 18}" fill="#94a3b8" font-size="10" text-anchor="middle" transform="rotate(18 ${xx.toFixed(1)} ${H - pad.b + 18})">${lbl}</text>`;
       }
 
-      // Shaded PI80 confidence band
-      const validBand = fcList.filter(d => d.q10 != null && d.q90 != null);
+      // "NOW" vertical indicator in Live mode
+      if (state.viewMode === "live") {
+        const nowMs = Date.now();
+        if (nowMs >= minT && nowMs <= maxT) {
+          const nx = xScale(nowMs).toFixed(1);
+          html += `<line x1="${nx}" y1="${pad.t}" x2="${nx}" y2="${H - pad.b}" stroke="#f8fafc" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.55" />`;
+          html += `<text x="${nx}" y="${pad.t - 8}" fill="#e2e8f0" font-size="10" font-weight="700" text-anchor="middle">NOW</text>`;
+        }
+      }
+
+      // Shaded PI80 confidence band (split segments across any >3h data gaps)
+      const validBand = fc.filter(d => d.q10 != null && d.q90 != null);
       if (validBand.length > 1) {
-        const upperPts = validBand.map(d => `${xScale(d.t).toFixed(1)},${yScale(d.q90).toFixed(1)}`).join(" ");
-        const lowerPts = [...validBand].reverse().map(d => `${xScale(d.t).toFixed(1)},${yScale(d.q10).toFixed(1)}`).join(" ");
-        svg.innerHTML += `<polygon points="${upperPts} ${lowerPts}" fill="rgba(34, 197, 94, 0.16)" />`;
+        const segs = [];
+        let cur = [validBand[0]];
+        for (let i = 1; i < validBand.length; i++) {
+          if (validBand[i].t - validBand[i - 1].t > 3 * 3600 * 1000) {
+            segs.push(cur);
+            cur = [validBand[i]];
+          } else {
+            cur.push(validBand[i]);
+          }
+        }
+        segs.push(cur);
+        for (const seg of segs) {
+          if (seg.length < 2) continue;
+          const upper = seg.map(d => `${xScale(d.t).toFixed(1)},${yScale(d.q90).toFixed(1)}`).join(" ");
+          const lower = [...seg].reverse().map(d => `${xScale(d.t).toFixed(1)},${yScale(d.q10).toFixed(1)}`).join(" ");
+          html += `<polygon points="${upper} ${lower}" fill="rgba(34, 197, 94, 0.17)" />`;
+        }
       }
 
       // Raw model gust line
-      const validRaw = fcList.filter(d => d.raw != null);
+      const validRaw = fc.filter(d => d.raw != null);
       if (validRaw.length > 1) {
-        const rawPath = validRaw.map((d, i) => `${i === 0 ? "M" : "L"}${xScale(d.t).toFixed(1)},${yScale(d.raw).toFixed(1)}`).join(" ");
-        svg.innerHTML += `<path d="${rawPath}" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5 3" opacity="0.9" />`;
+        let rawPath = "";
+        for (let i = 0; i < validRaw.length; i++) {
+          const cmd = (i === 0 || validRaw[i].t - validRaw[i - 1].t > 3 * 3600 * 1000) ? "M" : "L";
+          rawPath += `${cmd}${xScale(validRaw[i].t).toFixed(1)},${yScale(validRaw[i].raw).toFixed(1)} `;
+        }
+        html += `<path d="${rawPath}" fill="none" stroke="#38bdf8" stroke-width="1.7" stroke-dasharray="5 3" opacity="0.88" />`;
       }
 
       // MOS forecast line
-      const validFc = fcList.filter(d => d.mos != null);
+      const validFc = fc.filter(d => d.mos != null);
       if (validFc.length > 1) {
-        const dPath = validFc.map((d, i) => `${i === 0 ? "M" : "L"}${xScale(d.t).toFixed(1)},${yScale(d.mos).toFixed(1)}`).join(" ");
-        svg.innerHTML += `<path d="${dPath}" fill="none" stroke="#22c55e" stroke-width="2.5" />`;
+        let mosPath = "";
+        for (let i = 0; i < validFc.length; i++) {
+          const cmd = (i === 0 || validFc[i].t - validFc[i - 1].t > 3 * 3600 * 1000) ? "M" : "L";
+          mosPath += `${cmd}${xScale(validFc[i].t).toFixed(1)},${yScale(validFc[i].mos).toFixed(1)} `;
+        }
+        html += `<path d="${mosPath}" fill="none" stroke="#22c55e" stroke-width="2.3" />`;
       }
 
-      // Unconnected observation gust points only
-      for (const d of subObs) {
-        const cx = xScale(d.t).toFixed(1);
-        const cy = yScale(d.obs).toFixed(1);
-        svg.innerHTML += `
-          <circle cx="${cx}" cy="${cy}" r="2.8" fill="#f59e0b" opacity="0.92"
-            onmousemove="showTip(event, '<strong>${d.label} UTC (Obs)</strong><br/>Gust: <b>${d.obs} mph</b>${d.spd != null ? `<br/>Wind Speed: <b>${d.spd} mph</b>` : ""}')"
-            onmouseleave="hideTip()" />
-        `;
+      // Sub-hourly observation gust dots (smaller radius on 14d/30d views for crispness)
+      const dotR = state.viewMode === "history" && state.historySpanDays >= 14 ? 1.7 : (state.viewMode === "history" && state.historySpanDays >= 7 ? 2.1 : 2.6);
+      const dotOp = state.viewMode === "history" && state.historySpanDays >= 14 ? 0.72 : 0.9;
+      for (const d of obs) {
+        html += `<circle cx="${xScale(d.t).toFixed(1)}" cy="${yScale(d.obs).toFixed(1)}" r="${dotR}" fill="#f59e0b" opacity="${dotOp}" />`;
       }
 
-      for (const d of validFc) {
-        const cx = xScale(d.t).toFixed(1);
-        const cy = yScale(d.mos).toFixed(1);
-        svg.innerHTML += `
-          <circle cx="${cx}" cy="${cy}" r="3" fill="#22c55e" opacity="0.85"
-            onmousemove="showTip(event, '<strong>${d.label} UTC (${state.activeModel.toUpperCase()} Fcst)</strong><br/>MOS Gust: <b>${d.mos} mph</b><br/>PI80: <b>${d.q10} – ${d.q90} mph</b><br/>Raw Model Gust: <b>${d.raw} mph</b>')"
-            onmouseleave="hideTip()" />
-        `;
-      }
+      // Interactive crosshair layer + full-plot invisible hover capture rect
+      html += `
+        <g id="hover-layer" style="display:none;pointer-events:none;">
+          <line id="hover-line" x1="0" y1="${pad.t}" x2="0" y2="${H - pad.b}" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3 3" />
+          <circle id="hover-mos" r="5" fill="#22c55e" stroke="#0f172a" stroke-width="2" />
+          <circle id="hover-raw" r="4" fill="#38bdf8" stroke="#0f172a" stroke-width="1.5" />
+          <circle id="hover-obs" r="5" fill="#f59e0b" stroke="#0f172a" stroke-width="2" />
+        </g>
+        <rect id="hover-capture" x="${pad.l}" y="${pad.t}" width="${plotW}" height="${plotH}" fill="transparent" style="cursor:crosshair;" />
+      `;
+
+      svg.innerHTML = html;
+
+      // Wire effortless crosshair snapping
+      const capture = document.getElementById("hover-capture");
+      const hoverLayer = document.getElementById("hover-layer");
+      const hoverLine = document.getElementById("hover-line");
+      const hoverMos = document.getElementById("hover-mos");
+      const hoverRaw = document.getElementById("hover-raw");
+      const hoverObs = document.getElementById("hover-obs");
+
+      capture.addEventListener("mousemove", evt => {
+        const rect = svg.getBoundingClientRect();
+        const svgX = ((evt.clientX - rect.left) / rect.width) * W;
+        const clampedX = Math.max(pad.l, Math.min(W - pad.r, svgX));
+        const cursorT = minT + ((clampedX - pad.l) / plotW) * spanT;
+
+        const nearFc = nearestByTime(fc, cursorT, 2 * 3600 * 1000);
+        const nearObs = nearestByTime(obs, cursorT, 45 * 60 * 1000);
+
+        if (!nearFc && !nearObs) {
+          hoverLayer.style.display = "none";
+          tooltip.style.display = "none";
+          return;
+        }
+
+        const snapT = nearFc ? nearFc.t : nearObs.t;
+        const sx = xScale(snapT);
+        hoverLayer.style.display = "block";
+        hoverLine.setAttribute("x1", sx.toFixed(1));
+        hoverLine.setAttribute("x2", sx.toFixed(1));
+
+        if (nearFc && nearFc.mos != null) {
+          hoverMos.style.display = "block";
+          hoverMos.setAttribute("cx", xScale(nearFc.t).toFixed(1));
+          hoverMos.setAttribute("cy", yScale(nearFc.mos).toFixed(1));
+        } else {
+          hoverMos.style.display = "none";
+        }
+
+        if (nearFc && nearFc.raw != null) {
+          hoverRaw.style.display = "block";
+          hoverRaw.setAttribute("cx", xScale(nearFc.t).toFixed(1));
+          hoverRaw.setAttribute("cy", yScale(nearFc.raw).toFixed(1));
+        } else {
+          hoverRaw.style.display = "none";
+        }
+
+        if (nearObs && nearObs.obs != null) {
+          hoverObs.style.display = "block";
+          hoverObs.setAttribute("cx", xScale(nearObs.t).toFixed(1));
+          hoverObs.setAttribute("cy", yScale(nearObs.obs).toFixed(1));
+        } else {
+          hoverObs.style.display = "none";
+        }
+
+        let lines = [`<strong>${fmtMstFull(snapT)}</strong>`];
+        if (nearFc) {
+          lines.push(`<span style="color:#4ade80">MOS Gust:</span> <b>${nearFc.mos} mph</b>`);
+          if (nearFc.q10 != null && nearFc.q90 != null) {
+            lines.push(`<span style="color:#86efac">PI80 Band:</span> <b>${nearFc.q10} – ${nearFc.q90} mph</b>`);
+          }
+          if (nearFc.raw != null) {
+            lines.push(`<span style="color:#38bdf8">Raw ${state.activeModel.toUpperCase()}:</span> <b>${nearFc.raw} mph</b>`);
+          }
+        }
+        if (nearObs) {
+          lines.push(`<span style="color:#fbbf24">Obs Gust:</span> <b>${nearObs.obs} mph</b>`);
+        }
+
+        tooltip.innerHTML = lines.join("<br/>");
+        tooltip.style.display = "block";
+        tooltip.style.left = `${Math.min(window.innerWidth - 230, evt.clientX + 16)}px`;
+        tooltip.style.top = `${Math.min(window.innerHeight - 145, evt.clientY + 14)}px`;
+      });
+
+      capture.addEventListener("mouseleave", () => {
+        hoverLayer.style.display = "none";
+        tooltip.style.display = "none";
+      });
+
+      renderStats(obs, fc);
     }
 
-    function renderStats(payload) {
-      const subObs = payload.subhourly_obs || [];
-      const fc = getForecastForModel(payload, state.activeModel);
-      const lastSub = subObs.length ? subObs[subObs.length - 1] : null;
-      const peakFc = fc.length ? Math.max(...fc.map(x => x.mos_gust_mph ?? 0)) : null;
+    function renderStats(obs, fc) {
+      const box = document.getElementById("station-stats");
+      if (state.viewMode === "history") {
+        const m = computeWindowMetrics(obs, fc);
+        box.innerHTML = `
+          <div class="stat"><div class="k">Window MOS MAE</div><div class="v">${m ? m.mosMae + " mph" : "—"}</div></div>
+          <div class="stat"><div class="k">Window Raw ${state.activeModel.toUpperCase()} MAE</div><div class="v">${m ? m.rawMae + " mph" : "—"}</div></div>
+          <div class="stat"><div class="k">Window PI80 Coverage</div><div class="v">${m ? m.pi80Cov + "%" : "—"}</div></div>
+          <div class="stat"><div class="k">Window Peak Obs Gust</div><div class="v">${m ? m.peakObs + " mph" : "—"}</div></div>
+        `;
+        return;
+      }
 
-      document.getElementById("station-stats").innerHTML = `
-        <div class="stat"><div class="k">Latest Obs Gust</div><div class="v">${lastSub?.obs_gust_mph != null ? lastSub.obs_gust_mph + " mph" : "—"}</div></div>
-        <div class="stat"><div class="k">Obs Points Plotted</div><div class="v">${subObs.length}</div></div>
-        <div class="stat"><div class="k">Peak ${state.activeModel.toUpperCase()} Gust</div><div class="v">${peakFc != null ? peakFc.toFixed(1) + " mph" : "—"}</div></div>
-        <div class="stat"><div class="k">Model Updated</div><div class="v" style="font-size:0.9rem;">${payload.model_updated_utc || "—"}</div></div>
+      const lastObs = obs.length ? obs[obs.length - 1] : null;
+      const peakFc = fc.length ? Math.max(...fc.map(x => x.mos ?? 0)) : null;
+      const metaMap = (state.currentLive && state.currentLive.model_runs) || state.globalRunMeta || {};
+      const runInfo = metaMap[state.activeModel];
+      const runLabel = runInfo && runInfo.run_init_utc
+        ? `${runInfo.run_cycle_z} (${fmtMstFull(parseIsoMs(runInfo.run_init_utc))})`
+        : "—";
+
+      box.innerHTML = `
+        <div class="stat"><div class="k">Latest Obs Gust</div><div class="v">${lastObs ? lastObs.obs + " mph" : "—"}</div></div>
+        <div class="stat"><div class="k">Peak ${state.activeModel.toUpperCase()} MOS Gust</div><div class="v">${peakFc != null ? peakFc.toFixed(1) + " mph" : "—"}</div></div>
+        <div class="stat"><div class="k">Active ${state.activeModel.toUpperCase()} Run</div><div class="v" style="font-size:0.88rem;">${runLabel}</div></div>
+        <div class="stat"><div class="k">Obs Points (24h)</div><div class="v">${obs.length}</div></div>
       `;
     }
 
@@ -389,11 +756,39 @@
       state.activeModel = modelKey;
       document.getElementById("btn-gfs").classList.toggle("active", modelKey === "gfs");
       document.getElementById("btn-hrrr").classList.toggle("active", modelKey === "hrrr");
-      document.getElementById("active-model-badge").textContent = `Model: ${modelKey.toUpperCase()}`;
-      if (state.currentPayload) {
-        drawChart(state.currentPayload);
-        renderStats(state.currentPayload);
+      updateRunBadge();
+      drawChart();
+    }
+
+    async function setViewMode(mode) {
+      state.viewMode = mode;
+      document.getElementById("mode-live").classList.toggle("active", mode === "live");
+      document.getElementById("mode-history").classList.toggle("active", mode === "history");
+      document.getElementById("history-nav").classList.toggle("visible", mode === "history");
+
+      if (mode === "history" && state.activeId && !state.historyCache[state.activeId]) {
+        try {
+          const resp = await fetch(`data/${state.activeId}_history.json?t=${Date.now()}`);
+          if (resp.ok) state.historyCache[state.activeId] = await resp.json();
+        } catch (e) {}
       }
+      updateRunBadge();
+      drawChart();
+    }
+
+    function setHistorySpan(days) {
+      state.historySpanDays = days;
+      for (const d of [3, 7, 14, 30]) {
+        document.getElementById(`span-${d}`).classList.toggle("active", d === days);
+      }
+      drawChart();
+    }
+
+    function stepHistory(dir) {
+      // dir = -1 goes back in time (larger offset); +1 goes forward toward now
+      const step = Math.max(1, Math.floor(state.historySpanDays * 0.75));
+      state.historyOffsetDays = Math.max(0, state.historyOffsetDays - dir * step);
+      drawChart();
     }
 
     async function selectStation(sid) {
@@ -406,12 +801,19 @@
 
       const resp = await fetch(`data/${sid}.json?t=${Date.now()}`);
       const payload = await resp.json();
-      state.currentPayload = payload;
+      state.currentLive = payload;
       if (payload.model_updated_utc) {
-        document.getElementById("updated-label").textContent = `Updated: ${payload.model_updated_utc}`;
+        const ms = parseIsoMs(payload.model_updated_utc);
+        document.getElementById("updated-label").textContent = `Updated: ${fmtMstFull(ms)}`;
       }
-      drawChart(payload);
-      renderStats(payload);
+      if (state.viewMode === "history" && !state.historyCache[sid]) {
+        try {
+          const hResp = await fetch(`data/${sid}_history.json?t=${Date.now()}`);
+          if (hResp.ok) state.historyCache[sid] = await hResp.json();
+        } catch (e) {}
+      }
+      updateRunBadge();
+      drawChart();
     }
 
     async function init() {
@@ -419,10 +821,12 @@
       const data = await resp.json();
       const list = Array.isArray(data) ? data : (data.stations || []);
       state.stations = list;
-      if (!Array.isArray(data) && data.model_updated_utc) {
-        document.getElementById("updated-label").textContent = `Updated: ${data.model_updated_utc}`;
+      if (!Array.isArray(data)) {
+        if (data.model_runs) state.globalRunMeta = data.model_runs;
+        if (data.model_updated_utc) {
+          document.getElementById("updated-label").textContent = `Updated: ${fmtMstFull(parseIsoMs(data.model_updated_utc))}`;
+        }
       }
-      document.getElementById("status-label").textContent = `${state.stations.length} stations loaded`;
       renderStationList();
       if (state.stations.length) {
         await selectStation(state.stations[0].station_id);
