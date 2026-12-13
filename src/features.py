@@ -114,6 +114,7 @@ def build_nwp_features(
     stations: list[dict],
     obs_subhourly_df: pd.DataFrame | None = None,
     is_live: bool = False,
+    cycle_hours: int | None = None,
 ) -> pd.DataFrame:
     """Build surface + upper-air NWP, mountain-wave, phase-window, and live/lagged residual features."""
     meta = {s["id"]: s for s in stations}
@@ -154,7 +155,6 @@ def build_nwp_features(
     out["nwp_gust_ramp_1h"] = gust10 - out["nwp_gust_prev_1h"]
     out["nwp_gust_roll3_max"] = grp_g.transform(lambda s: s.rolling(3, min_periods=1).max()).fillna(gust10)
     out["nwp_gust_roll3_std"] = grp_g.transform(lambda s: s.rolling(3, min_periods=1).std()).fillna(0.0)
-    # ±3h centered rolling max to absorb NWP frontal timing / phase error
     out["nwp_gust_win7_max"] = grp_g.transform(lambda s: s.rolling(7, center=True, min_periods=1).max()).fillna(gust10)
 
     out["gust_factor_nwp"] = gust10 / (spd10 + 1.0)
@@ -215,7 +215,6 @@ def build_nwp_features(
         .fillna(w700)
     )
     out["max_wind_envelope_mph"] = np.maximum(np.maximum(gust10, w850), w700)
-    # Leak-free anchor for residual target: ridge sites blend 700 hPa momentum floor
     out["wind_anchor_mph"] = np.where(
         out["is_high_ridge"] > 0.5,
         np.maximum(gust10, 0.65 * w700),
@@ -257,7 +256,6 @@ def build_nwp_features(
     out["lapse_700_500_f"] = t700 - t500
     out["stab_sfc_700_f"] = t2m - t700
 
-    # Crest-level static stability (higher = stronger stable/inversion layer right above 700 hPa)
     out["crest_stability_600_700_f"] = (t600 - t700) + 12.0
     pos_crest_stab = np.clip(out["crest_stability_600_700_f"], 0.0, 25.0)
     out["wave_break_ne_700_idx"] = pos_crest_stab * np.maximum(0.0, out["ne_flow_700_mph"]) / 10.0
@@ -276,12 +274,17 @@ def build_nwp_features(
     out["pbl_x_wspd_700"] = np.clip(pbl_m / 1000.0, 0.0, 4.0) * w700
     out["nwp_cape"] = _num_col(out, "nwp_cape", 0.0)
 
-    if "forecast_lead_hours" not in out.columns:
+    epoch_h = ((out["hour_utc"] - pd.Timestamp("1970-01-01", tz="UTC")).dt.total_seconds() // 3600).astype("int64")
+    if cycle_hours is not None and not is_live:
+        cyc_h = max(1, int(cycle_hours))
+        out["forecast_lead_hours"] = ((epoch_h % cyc_h) + 1).astype(float)
+    elif "forecast_lead_hours" not in out.columns:
         out["forecast_lead_hours"] = ((out["hour_utc"].dt.hour % 24) + 1.0).astype(float)
+
     lead_h = pd.to_numeric(out["forecast_lead_hours"], errors="coerce").fillna(12.0)
     out["forecast_lead_hours"] = lead_h
 
-    # Sub-hourly median & p90 residual features (wider +40/+45 mph ceiling for active storms)
+    # Sub-hourly median & p90 residual features
     out["decayed_obs_residual_mph"] = 0.0
     out["decayed_obs_p90_residual_mph"] = 0.0
     if obs_subhourly_df is not None and not obs_subhourly_df.empty:
@@ -311,20 +314,30 @@ def build_nwp_features(
             out["decayed_obs_residual_mph"] = out["station_id"].map(med_map).fillna(0.0).to_numpy(dtype=float) * decay
             out["decayed_obs_p90_residual_mph"] = out["station_id"].map(p90_map).fillna(0.0).to_numpy(dtype=float) * decay
         else:
-            prior_med = (
+            prior_med_s = (
                 merged_tmp.groupby("station_id")["_raw_med_err"]
                 .transform(lambda s: s.shift(1).rolling(3, min_periods=1).mean())
                 .fillna(0.0)
                 .clip(-15.0, 40.0)
-                .to_numpy(dtype=float)
             )
-            prior_p90 = (
+            prior_p90_s = (
                 merged_tmp.groupby("station_id")["_raw_p90_err"]
                 .transform(lambda s: s.shift(1).rolling(3, min_periods=1).mean())
                 .fillna(0.0)
                 .clip(-10.0, 45.0)
-                .to_numpy(dtype=float)
             )
+            if cycle_hours is not None:
+                # Freeze pre-init residual across the entire cycle so later lead hours never peek at newer obs
+                cyc_h = max(1, int(cycle_hours))
+                merged_tmp["_cycle_id"] = (epoch_h // cyc_h).to_numpy()
+                merged_tmp["_pm"] = prior_med_s
+                merged_tmp["_pp"] = prior_p90_s
+                prior_med = merged_tmp.groupby(["station_id", "_cycle_id"])["_pm"].transform("first").to_numpy(dtype=float)
+                prior_p90 = merged_tmp.groupby(["station_id", "_cycle_id"])["_pp"].transform("first").to_numpy(dtype=float)
+            else:
+                prior_med = prior_med_s.to_numpy(dtype=float)
+                prior_p90 = prior_p90_s.to_numpy(dtype=float)
+
             out["decayed_obs_residual_mph"] = prior_med * decay
             out["decayed_obs_p90_residual_mph"] = prior_p90 * decay
 
