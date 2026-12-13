@@ -65,9 +65,56 @@ VAR_TO_COL = {
 }
 
 MODEL_PROFILES = {
-    "gfs": {"api_model": "gfs_global", "forecast_days": 5, "default_chunk_days": 90},
-    "hrrr": {"api_model": "ncep_hrrr_conus", "forecast_days": 2, "default_chunk_days": 45},
+    "gfs": {
+        "api_model": "gfs_global",
+        "forecast_days": 5,
+        "default_chunk_days": 90,
+        "meta_urls": [
+            "https://api.open-meteo.com/data/ncep_gfs013/static/meta.json",
+            "https://api.open-meteo.com/data/ncep_gfs025/static/meta.json",
+        ],
+    },
+    "hrrr": {
+        "api_model": "ncep_hrrr_conus",
+        "forecast_days": 2,
+        "default_chunk_days": 45,
+        "meta_urls": [
+            "https://api.open-meteo.com/data/ncep_hrrr_conus/static/meta.json",
+        ],
+    },
 }
+
+
+def fetch_model_run_metadata(model_key: str) -> dict:
+    """Fetch the latest Open-Meteo model initialization timestamp (best-effort, never fails pipeline)."""
+    key = model_key.strip().lower()
+    prof = MODEL_PROFILES[key]
+    for url in prof.get("meta_urls", []):
+        try:
+            resp = requests.get(url, timeout=12)
+            if resp.status_code != 200:
+                continue
+            meta = resp.json()
+            init_ts = meta.get("last_run_initialisation_time")
+            avail_ts = meta.get("last_run_availability_time")
+            if init_ts:
+                init_dt = datetime.fromtimestamp(int(init_ts), tz=timezone.utc)
+                avail_dt = datetime.fromtimestamp(int(avail_ts), tz=timezone.utc) if avail_ts else None
+                info = {
+                    "model_key": key,
+                    "api_model": prof["api_model"],
+                    "run_init_utc": init_dt.isoformat(),
+                    "run_cycle_z": f"{init_dt.strftime('%H')}Z",
+                    "run_available_utc": avail_dt.isoformat() if avail_dt else None,
+                }
+                print(
+                    f"[{key.upper()}_META] Active run: {info['run_cycle_z']} ({info['run_init_utc']})",
+                    flush=True,
+                )
+                return info
+        except Exception:
+            continue
+    return {"model_key": key, "api_model": prof["api_model"], "run_init_utc": None, "run_cycle_z": None}
 
 
 def _parse_multi_location_payload(payload, stations: list[dict], model_key: str) -> pd.DataFrame:
@@ -104,7 +151,6 @@ def _fetch_with_var_fallback(
     base_params: dict,
     bypass_cache: bool = False,
 ):
-    """Try full upper-air variable list; fall back cleanly if an older archive chunk rejects a field."""
     var_sets = [
         ALL_HOURLY_VARS,
         CORE_VARS + [v for v in UPPER_AIR_VARS if v not in {"boundary_layer_height", "cape"}],
@@ -133,7 +179,7 @@ def sync_historical_nwp(
     chunk_days: int | None = None,
     out_path: str | None = None,
 ) -> pd.DataFrame:
-    """Batched multi-station historical forecast sync with upper-air schema check."""
+    """Batched multi-station historical forecast sync (preserves full cached history, returns requested window)."""
     key = model_key.strip().lower()
     if key not in MODEL_PROFILES:
         raise ValueError(f"Unsupported model_key '{model_key}'.")
@@ -152,7 +198,6 @@ def sync_historical_nwp(
         try:
             existing = pd.read_parquet(out_file)
             existing["hour_utc"] = pd.to_datetime(existing["hour_utc"], utc=True, errors="coerce")
-            # Force refresh if cached parquet lacks the new upper-air columns
             if "nwp_wspd_700" not in existing.columns:
                 print(f"[{key.upper()}_HIST] Cached parquet missing upper-air columns; refreshing.", flush=True)
                 existing = pd.DataFrame()
@@ -211,16 +256,17 @@ def sync_historical_nwp(
         .dropna(subset=["hour_utc"])
         .drop_duplicates(subset=["station_id", "hour_utc"], keep="last")
     )
-    full = full[full["station_id"].isin(stids)]
-    full = full[full["hour_utc"] >= target_start].sort_values(["station_id", "hour_utc"]).reset_index(drop=True)
+    full = full[full["station_id"].isin(stids)].sort_values(["station_id", "hour_utc"]).reset_index(drop=True)
+    # Persist full accumulated history so short 30-day syncs never truncate a 5-year cache
     full.to_parquet(out_file, index=False)
-    avail_upper = [c for c in full.columns if c.startswith(("nwp_wspd_", "nwp_temp_", "nwp_pbl_", "nwp_cape"))]
+
+    sliced = full[full["hour_utc"] >= target_start].reset_index(drop=True)
     print(
-        f"[{key.upper()}_HIST] Saved {len(full)} hourly rows ({len(avail_upper)} upper-air/PBL cols) -> {out_file} "
-        f"(net_calls={client.net_calls}, cache_hits={client.cache_hits})",
+        f"[{key.upper()}_HIST] Cached {len(full)} total rows (returning {len(sliced)} rows >= {target_start.date()}) "
+        f"| net_calls={client.net_calls}, cache_hits={client.cache_hits}",
         flush=True,
     )
-    return full
+    return sliced
 
 
 def fetch_live_nwp(stations: list[dict], model_key: str, past_days: int = 1) -> pd.DataFrame:
