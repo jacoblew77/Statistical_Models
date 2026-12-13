@@ -16,8 +16,8 @@ HOURLY_VARS = [
 ]
 
 MODEL_PROFILES = {
-    "gfs": {"api_model": "gfs_global", "forecast_days": 5},
-    "hrrr": {"api_model": "ncep_hrrr_conus", "forecast_days": 2},
+    "gfs": {"api_model": "gfs_global", "forecast_days": 5, "default_chunk_days": 90},
+    "hrrr": {"api_model": "ncep_hrrr_conus", "forecast_days": 2, "default_chunk_days": 45},
 }
 
 
@@ -58,7 +58,7 @@ def sync_historical_nwp(
     stations: list[dict],
     model_key: str,
     days_back: int = 365,
-    chunk_days: int = 90,
+    chunk_days: int | None = None,
     out_path: str | None = None,
 ) -> pd.DataFrame:
     """Batched multi-station historical forecast sync (1 HTTP call per chunk for all stations)."""
@@ -66,10 +66,11 @@ def sync_historical_nwp(
     if key not in MODEL_PROFILES:
         raise ValueError(f"Unsupported model_key '{model_key}'.")
     prof = MODEL_PROFILES[key]
+    eff_chunk_days = int(prof["default_chunk_days"] if chunk_days is None else min(chunk_days, prof["default_chunk_days"]))
 
     out_file = Path(out_path or f"data/nwp_{key}_hist.parquet")
     out_file.parent.mkdir(parents=True, exist_ok=True)
-    client = CachedClient(min_delay_s=1.5, label=f"{key.upper()}_HIST")
+    client = CachedClient(min_delay_s=1.5, timeout_s=120.0, label=f"{key.upper()}_HIST")
 
     end_dt = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
     target_start = end_dt - timedelta(days=max(1, int(days_back)))
@@ -104,7 +105,7 @@ def sync_historical_nwp(
     for rng_start, rng_end in fetch_ranges:
         cur = rng_start
         while cur < rng_end:
-            nxt = min(cur + timedelta(days=chunk_days), rng_end)
+            nxt = min(cur + timedelta(days=eff_chunk_days), rng_end)
             params = {
                 "latitude": lats,
                 "longitude": lons,
@@ -150,7 +151,7 @@ def fetch_live_nwp(stations: list[dict], model_key: str, past_days: int = 1) -> 
     """Single batched call for live forecast + past_days=1 (enables live residual calculation)."""
     key = model_key.strip().lower()
     prof = MODEL_PROFILES[key]
-    client = CachedClient(min_delay_s=1.0, label=f"{key.upper()}_LIVE")
+    client = CachedClient(min_delay_s=1.0, timeout_s=60.0, label=f"{key.upper()}_LIVE")
 
     params = {
         "latitude": ",".join(str(s["lat"]) for s in stations),
