@@ -195,7 +195,7 @@ def _score_replay_runs(
             sub["decayed_obs_residual_mph"] = init_med * decay
             sub["decayed_obs_p90_residual_mph"] = init_p90 * decay
             sub["_init_ms"] = start_s * 1000
-            sub["_lead_int"] = np.rint(lead_h).astype(int)
+            sub["lead_int"] = np.rint(lead_h).astype(int)
             slices.append(sub)
 
     if not slices:
@@ -211,7 +211,7 @@ def _score_replay_runs(
     out_by_sid: dict[str, dict[str, list[list]]] = {st["id"]: {} for st in stations}
     for (sid, init_ms), grp in stacked.groupby(["station_id", "_init_ms"], sort=False):
         out_by_sid[str(sid)][str(int(init_ms))] = [
-            [int(r._lead_int), float(r.mos), float(r.q10), float(r.q90), float(r.raw)]
+            [int(r.lead_int), float(r.mos), float(r.q10), float(r.q90), float(r.raw)]
             for r in grp.itertuples(index=False)
         ]
 
