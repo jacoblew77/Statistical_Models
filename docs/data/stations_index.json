@@ -1,0 +1,52 @@
+{
+  "model_updated_utc": "2026-12-14T23:56:06.398659+00:00",
+  "default_model_key": "hrrr",
+  "model_runs": {
+    "hrrr": {
+      "model_key": "hrrr",
+      "source_tier": "virtual",
+      "run_init_utc": "2026-12-14T18:00:00+00:00",
+      "run_cycle_z": "18Z",
+      "horizon_hours": 48
+    },
+    "gfs": {
+      "model_key": "gfs",
+      "source_tier": "virtual",
+      "run_init_utc": "2026-12-14T18:00:00+00:00",
+      "run_cycle_z": "18Z",
+      "horizon_hours": 120
+    }
+  },
+  "stations": [
+    {
+      "station_id": "ASBTP",
+      "name": "Snowbowl Top Patrol",
+      "elevation_m": 3522.0,
+      "network_group": "MOUNTAIN_MESONET",
+      "station_role": "control_station",
+      "latest_obs_gust_mph": 55.5,
+      "peak_forecast_gust_mph": 37.5,
+      "model_updated_utc": "2026-12-14T23:56:06.398659+00:00"
+    },
+    {
+      "station_id": "ASBLS",
+      "name": "Little Spruce",
+      "elevation_m": 2858.7,
+      "network_group": "MOUNTAIN_MESONET",
+      "station_role": "candidate_station",
+      "latest_obs_gust_mph": 21.2,
+      "peak_forecast_gust_mph": 26.6,
+      "model_updated_utc": "2026-12-14T23:56:06.398659+00:00"
+    },
+    {
+      "station_id": "KFLG",
+      "name": "Flagstaff Pulliam Airport",
+      "elevation_m": 2137.0,
+      "network_group": "ASOS_AWOS",
+      "station_role": "control_station",
+      "latest_obs_gust_mph": 17.0,
+      "peak_forecast_gust_mph": 28.8,
+      "model_updated_utc": "2026-12-14T23:56:06.398659+00:00"
+    }
+  ]
+}
