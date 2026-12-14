@@ -131,10 +131,8 @@ def _score_replay_runs(
     if combined.empty:
         return {}
 
-    # Build all 83 base features once
     base_feat = build_nwp_features(combined, stations, obs_subhourly_df=hist_obs_df, is_live=False)
 
-    # Precompute strictly lagged pre-init 3-hour rolling median & p90 residuals for every station-hour
     hr_stats = (
         hist_obs_df.groupby(["station_id", "hour_utc"], as_index=False)["obs_gust_mph"]
         .agg(_hr_med="median", _hr_p90=lambda s: float(np.quantile(s, 0.90)))
@@ -169,18 +167,20 @@ def _score_replay_runs(
         return {}
     init_times = pd.date_range(first_init, last_init, freq=f"{REPLAY_STEP_HOURS}h", tz="UTC")
 
+    epoch = pd.Timestamp("1970-01-01", tz="UTC")
     slices = []
     for st in stations:
         sid = st["id"]
         st_df = base_feat[base_feat["station_id"] == sid].sort_values("hour_utc").reset_index(drop=True)
         if st_df.empty:
             continue
-        t_ns = st_df["hour_utc"].astype("int64").to_numpy()
+        # Compare in Unix seconds (resolution-safe across pandas 2.x/3.x us/ns dtypes)
+        t_sec = (st_df["hour_utc"] - epoch).dt.total_seconds().to_numpy(dtype=np.int64)
         for init_t in init_times:
-            start_ns = int(init_t.value)
-            end_ns = int((init_t + pd.Timedelta(hours=horizon_h)).value)
-            lo = int(np.searchsorted(t_ns, start_ns, side="left"))
-            hi = int(np.searchsorted(t_ns, end_ns, side="right"))
+            start_s = int(init_t.timestamp())
+            end_s = start_s + horizon_h * 3600
+            lo = int(np.searchsorted(t_sec, start_s, side="left"))
+            hi = int(np.searchsorted(t_sec, end_s, side="right"))
             if hi - lo < 6:
                 continue
 
@@ -194,7 +194,7 @@ def _score_replay_runs(
             sub["forecast_lead_hours"] = lead_h
             sub["decayed_obs_residual_mph"] = init_med * decay
             sub["decayed_obs_p90_residual_mph"] = init_p90 * decay
-            sub["_init_ms"] = int(init_t.timestamp() * 1000)
+            sub["_init_ms"] = start_s * 1000
             sub["_lead_int"] = np.rint(lead_h).astype(int)
             slices.append(sub)
 
