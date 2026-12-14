@@ -1,0 +1,99 @@
+name: AZ Wind MOS Pipeline
+
+on:
+  schedule:
+    - cron: "20 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      retrain:
+        description: "Train models from scratch on NOAA AWS Zarr"
+        required: false
+        default: true
+        type: boolean
+      days:
+        description: "Historical training depth in days (60d pilot default)"
+        required: false
+        default: "60"
+        type: string
+      replay_days:
+        description: "Full-hourly historical replay window in days"
+        required: false
+        default: "14"
+        type: string
+      lead_stride:
+        description: "Lead-hour stride for older training cycles (1 or 3)"
+        required: false
+        default: "3"
+        type: string
+      models:
+        description: "Models to run (both, hrrr, gfs)"
+        required: false
+        default: "both"
+        type: choice
+        options:
+          - both
+          - hrrr
+          - gfs
+      no_upper_air:
+        description: "Skip virtual pressure-level pull (fast core-only smoke test)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: az-wind-mos-pipeline
+  cancel-in-progress: false
+
+jobs:
+  run-mos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run NOAA Zarr Wind MOS Pipeline
+        env:
+          SYNOPTIC_TOKEN: ${{ secrets.SYNOPTIC_TOKEN }}
+          LGBM_N_JOBS: "4"
+        run: |
+          ARGS=(
+            "--models" "${{ inputs.models || 'both' }}"
+            "--days" "${{ inputs.days || '60' }}"
+            "--replay-days" "${{ inputs.replay_days || '14' }}"
+            "--lead-stride" "${{ inputs.lead_stride || '3' }}"
+          )
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.retrain }}" == "true" ]]; then
+            ARGS+=("--retrain")
+          fi
+          if [[ "${{ inputs.no_upper_air }}" == "true" ]]; then
+            ARGS+=("--no-upper-air")
+          fi
+          python src/pipeline.py "${ARGS[@]}"
+
+      - name: Commit updated models & dashboard data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A models/ docs/data/
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Update NOAA Zarr MOS forecasts & metrics [skip ci]"
+            git pull --rebase origin main
+            git push origin main
+          fi

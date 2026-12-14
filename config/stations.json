@@ -5,7 +5,6 @@
     "lat": 35.32581,
     "lon": -111.68559,
     "elevation_m": 3522.0,
-    "network": "AVALANCHE / MESONET",
     "network_group": "MOUNTAIN_MESONET",
     "station_role": "control_station"
   },
@@ -15,9 +14,8 @@
     "lat": 35.33224,
     "lon": -111.70983,
     "elevation_m": 2858.7,
-    "network": "AVALANCHE / MESONET",
     "network_group": "MOUNTAIN_MESONET",
-    "station_role": "control_station"
+    "station_role": "candidate_station"
   },
   {
     "id": "KFLG",
@@ -25,38 +23,7 @@
     "lat": 35.1403,
     "lon": -111.6692,
     "elevation_m": 2137.0,
-    "network": "ASOS",
     "network_group": "ASOS_AWOS",
     "station_role": "control_station"
-  },
-  {
-    "id": "AZT05",
-    "name": "I-40 @ Riordan Overpass",
-    "lat": 35.19525,
-    "lon": -111.73903,
-    "elevation_m": 2222.0,
-    "network": "ADOT RWIS",
-    "network_group": "RWIS",
-    "station_role": "rwis_test"
-  },
-  {
-    "id": "AZT09",
-    "name": "I-40 @ Two Guns",
-    "lat": 35.1177,
-    "lon": -111.09912,
-    "elevation_m": 1661.2,
-    "network": "ADOT RWIS",
-    "network_group": "RWIS",
-    "station_role": "rwis_test"
-  },
-  {
-    "id": "AZT18",
-    "name": "SR-260 @ MP-378",
-    "lat": 34.04726,
-    "lon": -109.58415,
-    "elevation_m": 2781.0,
-    "network": "ADOT RWIS",
-    "network_group": "RWIS",
-    "station_role": "rwis_test"
   }
 ]

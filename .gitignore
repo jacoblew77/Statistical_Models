@@ -1,0 +1,20 @@
+# Python bytecode & virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets & local scratch/cache data
+.env
+data/
+cache/
+*.parquet
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Explicitly allow pipeline outputs committed by GitHub Actions
+!models/
+!docs/data/
