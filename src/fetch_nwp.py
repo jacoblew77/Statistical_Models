@@ -1,5 +1,5 @@
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import dynamical_catalog
 import numpy as np
 import pandas as pd
@@ -121,8 +121,8 @@ def _build_station_selector(ds: xr.Dataset, stations: list[dict], projected_xy: 
         fwd = Transformer.from_crs("EPSG:4326", grid_crs, always_xy=True)
         inv = Transformer.from_crs(grid_crs, "EPSG:4326", always_xy=True)
 
-        x_vals = ds.coords["x"].to_numpy(dtype=float)
-        y_vals = ds.coords["y"].to_numpy(dtype=float)
+        x_vals = ds.coords["x"].to_numpy().astype(float)
+        y_vals = ds.coords["y"].to_numpy().astype(float)
         ix_list, iy_list = [], []
 
         for idx, st in enumerate(stations):
@@ -147,8 +147,8 @@ def _build_station_selector(ds: xr.Dataset, stations: list[dict], projected_xy: 
         return indexer, rot_angles
 
     # Geographic lat/lon grid (GFS)
-    lat_vals = ds.coords["latitude"].to_numpy(dtype=float)
-    lon_vals = ds.coords["longitude"].to_numpy(dtype=float)
+    lat_vals = ds.coords["latitude"].to_numpy().astype(float)
+    lon_vals = ds.coords["longitude"].to_numpy().astype(float)
     lon_0_360 = bool(np.nanmax(lon_vals) > 185.0)
 
     ilat_list, ilon_list = [], []
@@ -251,21 +251,21 @@ def _extract_core_batches(
             "lead_hours": lead_grid.astype(float),
         }
 
-        u10 = loaded[resolved_vars["u10"]].to_numpy(dtype=float) if "u10" in resolved_vars else np.zeros((ni, nl, ns))
-        v10 = loaded[resolved_vars["v10"]].to_numpy(dtype=float) if "v10" in resolved_vars else np.zeros((ni, nl, ns))
+        u10 = loaded[resolved_vars["u10"]].to_numpy().astype(float) if "u10" in resolved_vars else np.zeros((ni, nl, ns))
+        v10 = loaded[resolved_vars["v10"]].to_numpy().astype(float) if "v10" in resolved_vars else np.zeros((ni, nl, ns))
         spd10, dir10 = _uv_to_speed_dir_mph(u10, v10, rot_angles)
         data["nwp_speed_10m"] = spd10.reshape(-1)
         data["nwp_dir_10m"] = dir10.reshape(-1)
 
         if "gust_sfc" in resolved_vars:
-            gust_mph = loaded[resolved_vars["gust_sfc"]].to_numpy(dtype=float) * MPS_TO_MPH
+            gust_mph = loaded[resolved_vars["gust_sfc"]].to_numpy().astype(float) * MPS_TO_MPH
             data["nwp_gust_surface"] = gust_mph.reshape(-1)
         else:
             data["nwp_gust_surface"] = spd10.reshape(-1)
 
         if "u80" in resolved_vars and "v80" in resolved_vars:
-            u80 = loaded[resolved_vars["u80"]].to_numpy(dtype=float)
-            v80 = loaded[resolved_vars["v80"]].to_numpy(dtype=float)
+            u80 = loaded[resolved_vars["u80"]].to_numpy().astype(float)
+            v80 = loaded[resolved_vars["v80"]].to_numpy().astype(float)
             spd80, _ = _uv_to_speed_dir_mph(u80, v80, rot_angles)
             data["nwp_speed_80m"] = spd80.reshape(-1)
         else:
@@ -273,33 +273,33 @@ def _extract_core_batches(
 
         if "t2m" in resolved_vars:
             da_t = loaded[resolved_vars["t2m"]]
-            data["nwp_temp_2m"] = _to_fahrenheit(da_t.to_numpy(dtype=float), da_t.attrs.get("units")).reshape(-1)
+            data["nwp_temp_2m"] = _to_fahrenheit(da_t.to_numpy().astype(float), da_t.attrs.get("units")).reshape(-1)
         else:
             data["nwp_temp_2m"] = np.full(ni * nl * ns, np.nan)
 
         if "td2m" in resolved_vars:
             da_td = loaded[resolved_vars["td2m"]]
-            data["nwp_dewpoint_2m"] = _to_fahrenheit(da_td.to_numpy(dtype=float), da_td.attrs.get("units")).reshape(-1)
+            data["nwp_dewpoint_2m"] = _to_fahrenheit(da_td.to_numpy().astype(float), da_td.attrs.get("units")).reshape(-1)
         else:
             data["nwp_dewpoint_2m"] = np.full(ni * nl * ns, np.nan)
 
         if "mslp" in resolved_vars:
-            mslp_raw = loaded[resolved_vars["mslp"]].to_numpy(dtype=float)
+            mslp_raw = loaded[resolved_vars["mslp"]].to_numpy().astype(float)
             mslp_hpa = np.where(mslp_raw > 2000.0, mslp_raw / 100.0, mslp_raw)
             data["nwp_mslp"] = mslp_hpa.reshape(-1)
         else:
             data["nwp_mslp"] = np.full(ni * nl * ns, 1013.25)
 
         if "swrad" in resolved_vars:
-            sw = np.clip(loaded[resolved_vars["swrad"]].to_numpy(dtype=float), 0.0, 1365.0)
+            sw = np.clip(loaded[resolved_vars["swrad"]].to_numpy().astype(float), 0.0, 1365.0)
             data["nwp_swrad"] = sw.reshape(-1)
         else:
             data["nwp_swrad"] = np.zeros(ni * nl * ns)
 
         if "pbl" in resolved_vars:
-            data["nwp_pbl_h_m"] = loaded[resolved_vars["pbl"]].to_numpy(dtype=float).reshape(-1)
+            data["nwp_pbl_h_m"] = loaded[resolved_vars["pbl"]].to_numpy().astype(float).reshape(-1)
         if "cape" in resolved_vars:
-            data["nwp_cape"] = loaded[resolved_vars["cape"]].to_numpy(dtype=float).reshape(-1)
+            data["nwp_cape"] = loaded[resolved_vars["cape"]].to_numpy().astype(float).reshape(-1)
 
         frames.append(pd.DataFrame(data))
         if b_start + batch_size < len(init_values):
@@ -319,7 +319,7 @@ def _attach_virtual_upper_air(
 ) -> tuple[pd.DataFrame, list[str]]:
     """
     Pull 850/700/600/500 hPa winds, temps, heights, and RH from the virtual pressure_level group.
-    Uses a polite lead stride (default 3h) and linearly interpolates along lead_hours within each
+    Uses a polite lead stride and linearly interpolates along lead_hours within each
     (station_id, init_time_utc) trajectory so zero future init runs ever leak.
     """
     spec = MODEL_SPECS[model_key]
@@ -329,33 +329,37 @@ def _attach_virtual_upper_air(
     try:
         ds_pl = _open_catalog_dataset(v_id, group="pressure_level")
     except Exception as exc:
-        print(f"[{model_key.upper()}_PL] Virtual pressure_level store unavailable ({exc}); using surface/80m fallbacks.", flush=True)
+        print(
+            f"[{model_key.upper()}_PL] Virtual pressure_level store unavailable ({exc}); using surface/80m fallbacks.",
+            flush=True,
+        )
         return core_df, pulled_cols
 
     try:
-        # Match available init_times in the virtual store
-        avail_inits = pd.Index(ds_pl.coords["init_time"].values)
-        common_inits = avail_inits.intersection(pd.Index(init_values)).values
+        pl_inits_raw = ds_pl.coords["init_time"].values
+        target_ns = init_values.astype("datetime64[ns]")
+        pl_ns = pl_inits_raw.astype("datetime64[ns]")
+        common_mask = np.isin(pl_ns, target_ns)
+        common_inits = pl_inits_raw[common_mask]
         if len(common_inits) == 0:
             return core_df, pulled_cols
 
-        # Determine pressure_level coordinate units (hPa vs Pa)
         pl_coord_name = "pressure_level" if "pressure_level" in ds_pl.coords else next(
             (c for c in ds_pl.coords if "pressure" in c or "isobaric" in c), None
         )
         if pl_coord_name is None:
             return core_df, pulled_cols
 
-        pl_raw = ds_pl.coords[pl_coord_name].to_numpy(dtype=float)
+        pl_raw = ds_pl.coords[pl_coord_name].to_numpy().astype(float)
         is_pa = float(np.nanmax(pl_raw)) > 2000.0
-        target_Map = {}
+        target_map = {}
         for hpa in PL_LEVELS_HPA:
             target_val = float(hpa * 100.0) if is_pa else float(hpa)
             idx_pl = int(np.argmin(np.abs(pl_raw - target_val)))
             tol = 2500.0 if is_pa else 25.0
             if abs(pl_raw[idx_pl] - target_val) <= tol:
-                target_Map[hpa] = idx_pl
-        if not target_Map:
+                target_map[hpa] = idx_pl
+        if not target_map:
             return core_df, pulled_cols
 
         lead_all = _lead_coord_to_hours(ds_pl.coords["lead_time"])
@@ -367,12 +371,14 @@ def _attach_virtual_upper_air(
         spatial_idx, rot_angles = _build_station_selector(ds_pl, stations, projected_xy=spec["projected_xy"])
         sids = [s["id"] for s in stations]
 
-        pl_vars = [v for v in ("wind_u", "wind_v", "temperature", "geopotential_height", "relative_humidity") if v in ds_pl.data_vars]
+        pl_vars = [
+            v for v in ("wind_u", "wind_v", "temperature", "geopotential_height", "relative_humidity") if v in ds_pl.data_vars
+        ]
         if not pl_vars:
             return core_df, pulled_cols
 
-        sel_pl_indices = [target_Map[h] for h in sorted(target_Map.keys())]
-        sel_hpas = sorted(target_Map.keys())
+        sel_hpas = sorted(target_map.keys())
+        sel_pl_indices = [target_map[h] for h in sel_hpas]
         batch_sz = int(spec["init_batch_virtual"])
 
         pl_frames = []
@@ -394,12 +400,12 @@ def _attach_virtual_upper_air(
                 "lead_hours": np.tile(np.repeat(pl_leads, ns), ni).astype(float),
             }
 
-            u_all = loaded["wind_u"].to_numpy(dtype=float) if "wind_u" in pl_vars else None
-            v_all = loaded["wind_v"].to_numpy(dtype=float) if "wind_v" in pl_vars else None
-            t_all = loaded["temperature"].to_numpy(dtype=float) if "temperature" in pl_vars else None
+            u_all = loaded["wind_u"].to_numpy().astype(float) if "wind_u" in pl_vars else None
+            v_all = loaded["wind_v"].to_numpy().astype(float) if "wind_v" in pl_vars else None
+            t_all = loaded["temperature"].to_numpy().astype(float) if "temperature" in pl_vars else None
             t_units = loaded["temperature"].attrs.get("units") if "temperature" in pl_vars else None
-            gh_all = loaded["geopotential_height"].to_numpy(dtype=float) if "geopotential_height" in pl_vars else None
-            rh_all = loaded["relative_humidity"].to_numpy(dtype=float) if "relative_humidity" in pl_vars else None
+            gh_all = loaded["geopotential_height"].to_numpy().astype(float) if "geopotential_height" in pl_vars else None
+            rh_all = loaded["relative_humidity"].to_numpy().astype(float) if "relative_humidity" in pl_vars else None
 
             for p_pos, hpa in enumerate(sel_hpas):
                 if u_all is not None and v_all is not None:
@@ -423,21 +429,24 @@ def _attach_virtual_upper_air(
         pl_df = pd.concat(pl_frames, ignore_index=True)
         pulled_cols = [c for c in pl_df.columns if c.startswith("nwp_")]
 
-        merged = pd.merge(
-            core_df,
-            pl_df,
-            on=["station_id", "init_time_utc", "lead_hours"],
-            how="left",
-        ).sort_values(["station_id", "init_time_utc", "lead_hours"]).reset_index(drop=True)
+        merged = (
+            pd.merge(
+                core_df,
+                pl_df,
+                on=["station_id", "init_time_utc", "lead_hours"],
+                how="left",
+            )
+            .sort_values(["station_id", "init_time_utc", "lead_hours"])
+            .reset_index(drop=True)
+        )
 
         # Interpolate smoothly along lead_hours strictly inside each (station_id, init_time_utc) forecast run
         if stride > 1 and pulled_cols:
             wdir_cols = [c for c in pulled_cols if "_wdir_" in c]
             scalar_cols = [c for c in pulled_cols if c not in wdir_cols]
-            if scalar_cols:
-                merged[scalar_cols] = (
-                    merged.groupby(["station_id", "init_time_utc"], sort=False)[scalar_cols]
-                    .transform(lambda g: g.interpolate(method="linear", limit_direction="both"))
+            for sc in scalar_cols:
+                merged[sc] = merged.groupby(["station_id", "init_time_utc"], sort=False)[sc].transform(
+                    lambda s: s.interpolate(method="linear", limit_direction="both")
                 )
             for dc in wdir_cols:
                 rad = np.deg2rad(merged[dc].to_numpy(dtype=float))
@@ -454,7 +463,10 @@ def _attach_virtual_upper_air(
 
         return merged, pulled_cols
     except Exception as exc:
-        print(f"[{model_key.upper()}_PL] Upper-air extraction skipped due to error ({exc}); continuing with core vars.", flush=True)
+        print(
+            f"[{model_key.upper()}_PL] Upper-air extraction skipped due to error ({exc}); continuing with core vars.",
+            flush=True,
+        )
         return core_df, []
 
 
@@ -499,7 +511,6 @@ def fetch_historical_nwp(
 
     now_utc = pd.Timestamp(datetime.now(timezone.utc))
     start_utc = now_utc - pd.Timedelta(days=max(2, int(days_back)))
-    # Restrict strictly to 6-hourly synoptic cycles (00Z / 06Z / 12Z / 18Z)
     mask = (all_inits >= start_utc) & (all_inits <= now_utc) & ((all_inits.hour % 6) == 0)
     sel_inits_pd = all_inits[mask]
     if len(sel_inits_pd) == 0:
@@ -539,10 +550,11 @@ def fetch_historical_nwp(
             upper_air_stride_hours=upper_air_stride_hours,
         )
 
-    # Drop completely unpopulated trailing cycles (e.g., an in-progress ingest cycle of all NaNs)
-    df = df.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"]).sort_values(
-        ["station_id", "init_time_utc", "lead_hours"]
-    ).reset_index(drop=True)
+    df = (
+        df.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"])
+        .sort_values(["station_id", "init_time_utc", "lead_hours"])
+        .reset_index(drop=True)
+    )
 
     _log_nwp_diagnostics(df, key, time.monotonic() - t0, label="HIST")
     return df
@@ -572,13 +584,14 @@ def fetch_live_nwp(
 
     chosen_df = pd.DataFrame()
     chosen_init_utc: pd.Timestamp | None = None
+    chosen_raw_init = None
     chosen_source = "core"
 
     for src_name, ds in ds_candidates:
         all_inits_raw = ds.coords["init_time"].values
         all_inits_pd = pd.to_datetime(all_inits_raw, utc=True)
         syn_mask = (all_inits_pd.hour % 6) == 0 if key == "gfs" else np.ones(len(all_inits_pd), dtype=bool)
-        cand_raw = all_inits_raw[syn_mask][-6:]  # Inspect up to the last 6 cycles from newest backwards
+        cand_raw = all_inits_raw[syn_mask][-6:]
 
         lead_all = _lead_coord_to_hours(ds.coords["lead_time"])
         idx_1h = np.where((lead_all >= 0.0) & (lead_all <= float(spec["max_lead_hours"])))[0]
@@ -592,6 +605,7 @@ def fetch_live_nwp(
                     init_ts = pd.Timestamp(pd.to_datetime(raw_init, utc=True))
                     if chosen_init_utc is None or init_ts > chosen_init_utc:
                         chosen_init_utc = init_ts
+                        chosen_raw_init = raw_init
                         chosen_df = valid_sub.copy()
                         chosen_source = src_name
                     break
@@ -600,16 +614,15 @@ def fetch_live_nwp(
         if chosen_init_utc is not None and src_name == "virtual":
             break
 
-    if chosen_df.empty or chosen_init_utc is None:
+    if chosen_df.empty or chosen_init_utc is None or chosen_raw_init is None:
         raise RuntimeError(f"Could not locate a valid recent {key.upper()} forecast cycle.")
 
     if include_upper_air:
-        raw_arr = np.asarray([chosen_init_utc.tz_localize(None).to_datetime64()])
         chosen_df, _ = _attach_virtual_upper_air(
             chosen_df,
             stations=stations,
             model_key=key,
-            init_values=raw_arr,
+            init_values=np.asarray([chosen_raw_init]),
             upper_air_stride_hours=3,
         )
 
