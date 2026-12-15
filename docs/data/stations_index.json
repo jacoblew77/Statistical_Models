@@ -1,20 +1,28 @@
 {
-  "model_updated_utc": "2026-12-15T01:03:59.525687+00:00",
+  "model_updated_utc": "2026-12-15T02:05:59.206534+00:00",
   "default_model_key": "hrrr",
   "model_runs": {
     "hrrr": {
       "model_key": "hrrr",
       "source_tier": "virtual",
-      "run_init_utc": "2026-12-14T18:00:00+00:00",
-      "run_cycle_z": "18Z",
-      "horizon_hours": 48
+      "run_init_utc": "2026-12-15T00:00:00+00:00",
+      "run_cycle_z": "00Z",
+      "horizon_hours": 48,
+      "raw_gust_is_real": true,
+      "bufkit_matched": true,
+      "raw_gust_source": "zarr_gust",
+      "raw_gust_label": "Raw HRRR Surface Gust"
     },
     "gfs": {
       "model_key": "gfs",
       "source_tier": "virtual",
       "run_init_utc": "2026-12-14T18:00:00+00:00",
       "run_cycle_z": "18Z",
-      "horizon_hours": 120
+      "horizon_hours": 120,
+      "raw_gust_is_real": false,
+      "bufkit_matched": true,
+      "raw_gust_source": "bufkit_gust",
+      "raw_gust_label": "Raw GFS Gust (BUFKIT)"
     }
   },
   "stations": [
@@ -24,9 +32,9 @@
       "elevation_m": 3522.0,
       "network_group": "MOUNTAIN_MESONET",
       "station_role": "control_station",
-      "latest_obs_gust_mph": 67.7,
-      "peak_forecast_gust_mph": 60.9,
-      "model_updated_utc": "2026-12-15T01:03:59.525687+00:00"
+      "latest_obs_gust_mph": 63.8,
+      "peak_forecast_gust_mph": 32.7,
+      "model_updated_utc": "2026-12-15T02:05:59.206534+00:00"
     },
     {
       "station_id": "ASBLS",
@@ -34,9 +42,9 @@
       "elevation_m": 2858.7,
       "network_group": "MOUNTAIN_MESONET",
       "station_role": "candidate_station",
-      "latest_obs_gust_mph": 19.2,
-      "peak_forecast_gust_mph": 26.2,
-      "model_updated_utc": "2026-12-15T01:03:59.525687+00:00"
+      "latest_obs_gust_mph": 30.1,
+      "peak_forecast_gust_mph": 18.7,
+      "model_updated_utc": "2026-12-15T02:05:59.206534+00:00"
     },
     {
       "station_id": "KFLG",
@@ -44,9 +52,9 @@
       "elevation_m": 2137.0,
       "network_group": "ASOS_AWOS",
       "station_role": "control_station",
-      "latest_obs_gust_mph": 5.0,
-      "peak_forecast_gust_mph": 21.6,
-      "model_updated_utc": "2026-12-15T01:03:59.525687+00:00"
+      "latest_obs_gust_mph": 6.0,
+      "peak_forecast_gust_mph": 10.2,
+      "model_updated_utc": "2026-12-15T02:05:59.206534+00:00"
     }
   ]
 }
