@@ -61,7 +61,7 @@ def _score_authentic_replays(
     if hist_nwp_df is None or hist_nwp_df.empty:
         return {}
 
-    t0 = time.monotonic()
+    t_total = time.monotonic()
     tag = f"{model_key.upper()}_REPLAY"
 
     sub_nwp = hist_nwp_df[hist_nwp_df["init_time_utc"] >= replay_cutoff_utc].copy()
@@ -93,6 +93,8 @@ def _score_authentic_replays(
     total_groups = max(1, int(grouped.ngroups))
     log_every = max(1, total_groups // 4)
 
+    # Start serialization loop timer after feature building & inference so ETA is accurate
+    t_loop = time.monotonic()
     for g_idx, ((sid, init_ms), grp) in enumerate(grouped, start=1):
         out_by_sid[str(sid)][str(int(init_ms))] = [
             [int(r.lead_int), float(r.mos), float(r.q10), float(r.q90), float(r.raw)]
@@ -103,13 +105,14 @@ def _score_authentic_replays(
                 tag,
                 g_idx,
                 total_groups,
-                t0,
+                t_loop,
                 detail=f"{g_idx}/{total_groups} station-runs | {len(feat_df):,} rows",
             )
 
     n_inits = int(feat_df["init_ms"].nunique())
     print(
-        f"[EXPORT_REPLAY] Scored {len(feat_df):,} authentic {model_key.upper()} rows across {n_inits} archived init runs.",
+        f"[EXPORT_REPLAY] Scored {len(feat_df):,} authentic {model_key.upper()} rows across "
+        f"{n_inits} archived init runs in {time.monotonic() - t_total:.1f}s.",
         flush=True,
     )
     return out_by_sid

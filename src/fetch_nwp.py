@@ -12,6 +12,15 @@ from progress import log_progress
 
 MPS_TO_MPH = 2.23693629
 
+# Regional 4-point geostrophic cross-stencil centered over Flagstaff / San Francisco Peaks
+GEO_CENTER_LAT = 35.25
+GEO_CENTER_LON = -111.68
+GEO_DLAT_DEG = 1.25  # ~139 km half-spacing N/S
+GEO_DLON_DEG = 1.50  # ~136 km half-spacing E/W at 35.25°N
+GEO_OMEGA = 7.2921159e-5
+GEO_F = 2.0 * GEO_OMEGA * math.sin(math.radians(GEO_CENTER_LAT))
+GEO_RHO = 1.00  # Consistent ~2,100 m elevation density (kg/m^3) across train & live
+
 # Modest async concurrency for public AWS Open Data buckets (with retry backoff below)
 try:
     zarr.config.set({"async.concurrency": 16})
@@ -23,7 +32,9 @@ MODEL_SPECS = {
         "core_dataset": "noaa-hrrr-forecast-48-hour",
         "virtual_dataset": "noaa-hrrr-forecast-48-hour-virtual",
         "max_lead_hours": 48,
+        "live_probe_lead_hours": 24,
         "projected_xy": True,
+        "nbhd_radius": 2,  # 5x5 grid cells (~15x15 km)
         "single_lead_chunk": True,  # HRRR core chunks all 49 lead hours together
         "init_batch_core": 40,
         "init_batch_virtual": 8,
@@ -32,7 +43,9 @@ MODEL_SPECS = {
         "core_dataset": "noaa-gfs-forecast",
         "virtual_dataset": "noaa-gfs-forecast-virtual",
         "max_lead_hours": 120,  # Purely hourly 0..120h (5 days)
+        "live_probe_lead_hours": 48,
         "projected_xy": False,
+        "nbhd_radius": 1,  # 3x3 grid cells (~75x75 km)
         "single_lead_chunk": False,
         "init_batch_core": 48,
         "init_batch_virtual": 8,
@@ -143,38 +156,50 @@ def _load_slice_with_retry(ds_slice: xr.Dataset, label: str, max_retries: int = 
     return ds_slice
 
 
-def _build_station_selector(ds: xr.Dataset, stations: list[dict], projected_xy: bool) -> tuple[dict, np.ndarray]:
+def _get_hrrr_transformers(ds: xr.Dataset) -> tuple[Transformer, Transformer]:
+    crs_wkt = None
+    if "spatial_ref" in ds:
+        crs_wkt = ds["spatial_ref"].attrs.get("crs_wkt") or ds["spatial_ref"].attrs.get("spatial_ref")
+    if crs_wkt:
+        grid_crs = CRS.from_wkt(crs_wkt)
+    else:
+        grid_crs = CRS.from_proj4(
+            "+proj=lcc +lat_1=38.5 +lat_2=38.5 +lat_0=38.5 +lon_0=-97.5 +x_0=0 +y_0=0 +R=6371229 +units=m +no_defs"
+        )
+    fwd = Transformer.from_crs("EPSG:4326", grid_crs, always_xy=True)
+    inv = Transformer.from_crs(grid_crs, "EPSG:4326", always_xy=True)
+    return fwd, inv
+
+
+def _build_station_geometry(
+    ds: xr.Dataset,
+    stations: list[dict],
+    projected_xy: bool,
+    nbhd_radius: int,
+) -> dict:
     """
-    Build vectorized 1D station indexers so xarray extracts (init_time, lead_time, station)
-    directly from the single shared spatial chunk, plus grid->Earth rotation angles (radians).
+    Build both:
+      1. A single contiguous bounding-box slice covering all stations + their local neighborhood halos.
+      2. Relative `(row, col)` indices inside that box + grid->Earth wind rotation angles (radians).
     """
     sids = [s["id"] for s in stations]
     rot_angles = np.zeros(len(stations), dtype=float)
+    row_indices: list[int] = []
+    col_indices: list[int] = []
 
     if projected_xy:
-        crs_wkt = None
-        if "spatial_ref" in ds:
-            crs_wkt = ds["spatial_ref"].attrs.get("crs_wkt") or ds["spatial_ref"].attrs.get("spatial_ref")
-        if crs_wkt:
-            grid_crs = CRS.from_wkt(crs_wkt)
-        else:
-            grid_crs = CRS.from_proj4(
-                "+proj=lcc +lat_1=38.5 +lat_2=38.5 +lat_0=38.5 +lon_0=-97.5 +x_0=0 +y_0=0 +R=6371229 +units=m +no_defs"
-            )
-
-        fwd = Transformer.from_crs("EPSG:4326", grid_crs, always_xy=True)
-        inv = Transformer.from_crs(grid_crs, "EPSG:4326", always_xy=True)
-
+        row_dim, col_dim = "y", "x"
+        fwd, inv = _get_hrrr_transformers(ds)
         x_vals = ds.coords["x"].to_numpy().astype(float)
         y_vals = ds.coords["y"].to_numpy().astype(float)
-        ix_list, iy_list = [], []
+        n_rows, n_cols = len(y_vals), len(x_vals)
 
         for idx, st in enumerate(stations):
             sx, sy = fwd.transform(float(st["lon"]), float(st["lat"]))
             ix = int(np.argmin(np.abs(x_vals - sx)))
             iy = int(np.argmin(np.abs(y_vals - sy)))
-            ix_list.append(ix)
-            iy_list.append(iy)
+            col_indices.append(ix)
+            row_indices.append(iy)
 
             gx, gy = x_vals[ix], y_vals[iy]
             lon0, lat0 = inv.transform(gx, gy)
@@ -182,31 +207,108 @@ def _build_station_selector(ds: xr.Dataset, stations: list[dict], projected_xy: 
             dx_east = (lon1 - lon0) * np.cos(np.deg2rad(lat0))
             dy_north = lat1 - lat0
             rot_angles[idx] = float(np.arctan2(dx_east, dy_north))
+    else:
+        row_dim, col_dim = "latitude", "longitude"
+        lat_vals = ds.coords["latitude"].to_numpy().astype(float)
+        lon_vals = ds.coords["longitude"].to_numpy().astype(float)
+        n_rows, n_cols = len(lat_vals), len(lon_vals)
+        lon_0_360 = bool(np.nanmax(lon_vals) > 185.0)
 
-        indexer = {
-            "x": xr.DataArray(ix_list, dims="station", coords={"station": sids}),
-            "y": xr.DataArray(iy_list, dims="station", coords={"station": sids}),
-        }
-        return indexer, rot_angles
+        for st in stations:
+            slat = float(st["lat"])
+            slon = float(st["lon"])
+            if lon_0_360 and slon < 0.0:
+                slon = slon + 360.0
+            row_indices.append(int(np.argmin(np.abs(lat_vals - slat))))
+            col_indices.append(int(np.argmin(np.abs(lon_vals - slon))))
 
-    lat_vals = ds.coords["latitude"].to_numpy().astype(float)
-    lon_vals = ds.coords["longitude"].to_numpy().astype(float)
-    lon_0_360 = bool(np.nanmax(lon_vals) > 185.0)
+    r = max(0, int(nbhd_radius))
+    r_min = max(0, min(row_indices) - r)
+    r_max = min(n_rows - 1, max(row_indices) + r)
+    c_min = max(0, min(col_indices) - r)
+    c_max = min(n_cols - 1, max(col_indices) + r)
 
-    ilat_list, ilon_list = [], []
-    for st in stations:
-        slat = float(st["lat"])
-        slon = float(st["lon"])
-        if lon_0_360 and slon < 0.0:
-            slon = slon + 360.0
-        ilat_list.append(int(np.argmin(np.abs(lat_vals - slat))))
-        ilon_list.append(int(np.argmin(np.abs(lon_vals - slon))))
+    rel_rows = [ri - r_min for ri in row_indices]
+    rel_cols = [ci - c_min for ci in col_indices]
 
-    indexer = {
-        "latitude": xr.DataArray(ilat_list, dims="station", coords={"station": sids}),
-        "longitude": xr.DataArray(ilon_list, dims="station", coords={"station": sids}),
+    point_indexer = {
+        row_dim: xr.DataArray(row_indices, dims="station", coords={"station": sids}),
+        col_dim: xr.DataArray(col_indices, dims="station", coords={"station": sids}),
     }
-    return indexer, rot_angles
+    box_indexer = {
+        row_dim: slice(r_min, r_max + 1),
+        col_dim: slice(c_min, c_max + 1),
+    }
+
+    return {
+        "sids": sids,
+        "row_dim": row_dim,
+        "col_dim": col_dim,
+        "box_indexer": box_indexer,
+        "point_indexer": point_indexer,
+        "rel_rows": rel_rows,
+        "rel_cols": rel_cols,
+        "nbhd_radius": r,
+        "rot_angles": rot_angles,
+    }
+
+
+def _build_geo_stencil(ds: xr.Dataset, projected_xy: bool) -> dict:
+    """
+    Build a 4-point regional N/S/E/W cross-stencil around Flagstaff (35.25°N, -111.68°W)
+    with exact physical grid-center spacing (`dy_m`, `dx_m`) for geostrophic wind & thermal gradients.
+    """
+    labels = ["N", "S", "E", "W"]
+    targets = [
+        (GEO_CENTER_LAT + GEO_DLAT_DEG, GEO_CENTER_LON),
+        (GEO_CENTER_LAT - GEO_DLAT_DEG, GEO_CENTER_LON),
+        (GEO_CENTER_LAT, GEO_CENTER_LON + GEO_DLON_DEG),
+        (GEO_CENTER_LAT, GEO_CENTER_LON - GEO_DLON_DEG),
+    ]
+
+    actual_lats: list[float] = []
+    actual_lons: list[float] = []
+
+    if projected_xy:
+        fwd, inv = _get_hrrr_transformers(ds)
+        x_vals = ds.coords["x"].to_numpy().astype(float)
+        y_vals = ds.coords["y"].to_numpy().astype(float)
+        ix_list, iy_list = [], []
+        for t_lat, t_lon in targets:
+            sx, sy = fwd.transform(t_lon, t_lat)
+            ix = int(np.argmin(np.abs(x_vals - sx)))
+            iy = int(np.argmin(np.abs(y_vals - sy)))
+            ix_list.append(ix)
+            iy_list.append(iy)
+            glon, glat = inv.transform(x_vals[ix], y_vals[iy])
+            actual_lons.append(float(glon))
+            actual_lats.append(float(glat))
+        indexer = {
+            "x": xr.DataArray(ix_list, dims="stencil", coords={"stencil": labels}),
+            "y": xr.DataArray(iy_list, dims="stencil", coords={"stencil": labels}),
+        }
+    else:
+        lat_vals = ds.coords["latitude"].to_numpy().astype(float)
+        lon_vals = ds.coords["longitude"].to_numpy().astype(float)
+        lon_0_360 = bool(np.nanmax(lon_vals) > 185.0)
+        ilat_list, ilon_list = [], []
+        for t_lat, t_lon in targets:
+            q_lon = t_lon + 360.0 if (lon_0_360 and t_lon < 0.0) else t_lon
+            ilat = int(np.argmin(np.abs(lat_vals - t_lat)))
+            ilon = int(np.argmin(np.abs(lon_vals - q_lon)))
+            ilat_list.append(ilat)
+            ilon_list.append(ilon)
+            actual_lats.append(float(lat_vals[ilat]))
+            glon = float(lon_vals[ilon])
+            actual_lons.append(glon - 360.0 if glon > 180.0 else glon)
+        indexer = {
+            "latitude": xr.DataArray(ilat_list, dims="stencil", coords={"stencil": labels}),
+            "longitude": xr.DataArray(ilon_list, dims="stencil", coords={"stencil": labels}),
+        }
+
+    dy_m = max(50_000.0, abs(actual_lats[0] - actual_lats[1]) * 111_320.0)
+    dx_m = max(50_000.0, abs(actual_lons[2] - actual_lons[3]) * 111_320.0 * math.cos(math.radians(GEO_CENTER_LAT)))
+    return {"indexer": indexer, "dy_m": dy_m, "dx_m": dx_m}
 
 
 def _lead_coord_to_hours(lead_coord: xr.DataArray) -> np.ndarray:
@@ -264,6 +366,38 @@ def _uv_to_speed_dir_mph(
     return spd_mph, wdir_deg
 
 
+def _nanmax_last2(arr_4d: np.ndarray) -> np.ndarray:
+    """Compute nanmax over the last two spatial axes without all-NaN RuntimeWarnings."""
+    flat = arr_4d.reshape(arr_4d.shape[0], arr_4d.shape[1], -1)
+    valid = np.isfinite(flat)
+    any_valid = valid.any(axis=-1)
+    safe = np.where(valid, flat, -np.inf)
+    mx = np.max(safe, axis=-1)
+    return np.where(any_valid, mx, np.nan)
+
+
+def _extract_points_from_box(arr_4d: np.ndarray, rel_rows: list[int], rel_cols: list[int]) -> np.ndarray:
+    """Extract `(init_time, lead_time, station)` exact station cells from `(init_time, lead_time, nr, nc)`."""
+    return arr_4d[:, :, rel_rows, rel_cols]
+
+
+def _extract_nbhd_max_from_box(
+    arr_4d: np.ndarray,
+    rel_rows: list[int],
+    rel_cols: list[int],
+    radius: int,
+) -> np.ndarray:
+    """Compute local `(2r+1)x(2r+1)` neighborhood max for each station inside the loaded bounding box."""
+    ni, nl, nr, nc = arr_4d.shape
+    ns = len(rel_rows)
+    out = np.full((ni, nl, ns), np.nan, dtype=float)
+    for k, (rk, ck) in enumerate(zip(rel_rows, rel_cols)):
+        r0, r1 = max(0, rk - radius), min(nr, rk + radius + 1)
+        c0, c1 = max(0, ck - radius), min(nc, ck + radius + 1)
+        out[:, :, k] = _nanmax_last2(arr_4d[:, :, r0:r1, c0:c1])
+    return out
+
+
 def _resolve_core_vars(
     ds: xr.Dataset,
     model_key: str,
@@ -292,11 +426,25 @@ def _extract_core_batches(
     progress_ctx: dict | None = None,
 ) -> tuple[pd.DataFrame, dict[str, str]]:
     spec = MODEL_SPECS[model_key]
-    spatial_idx, rot_angles = _build_station_selector(ds_core, stations, projected_xy=spec["projected_xy"])
-    sids = [s["id"] for s in stations]
+    geom = _build_station_geometry(
+        ds_core,
+        stations,
+        projected_xy=spec["projected_xy"],
+        nbhd_radius=spec["nbhd_radius"],
+    )
+    geo_stencil = _build_geo_stencil(ds_core, projected_xy=spec["projected_xy"])
+
+    sids = geom["sids"]
+    row_dim = geom["row_dim"]
+    col_dim = geom["col_dim"]
+    rel_rows = geom["rel_rows"]
+    rel_cols = geom["rel_cols"]
+    nbhd_r = geom["nbhd_radius"]
+    rot_angles = geom["rot_angles"]
 
     resolved_vars = _resolve_core_vars(ds_core, model_key, allowed_logical_keys=allowed_logical_keys)
     var_list = sorted(set(resolved_vars.values()))
+    geo_var_list = sorted({resolved_vars[k] for k in ("mslp", "t2m") if k in resolved_vars})
 
     lead_all = _lead_coord_to_hours(ds_core.coords["lead_time"])
     use_contiguous_slice = bool(spec["single_lead_chunk"] and len(lead_indices) > 0)
@@ -313,16 +461,46 @@ def _extract_core_batches(
     frames = []
     for b_start in range(0, len(init_values), batch_size):
         b_inits = init_values[b_start : b_start + batch_size]
+
+        # 1. Single contiguous bounding-box read for station points + local 5x5 / 3x3 neighborhoods
         if use_contiguous_slice:
-            sub = ds_core[var_list].sel(init_time=b_inits).isel(lead_time=slice(slice_lo, slice_hi)).isel(**spatial_idx)
-            loaded = _load_slice_with_retry(sub, label=f"{model_key.upper()}_CORE")
+            sub_box = (
+                ds_core[var_list]
+                .sel(init_time=b_inits)
+                .isel(lead_time=slice(slice_lo, slice_hi), **geom["box_indexer"])
+            )
+            loaded = _load_slice_with_retry(sub_box, label=f"{model_key.upper()}_CORE")
             if rel_lead_idx is not None and len(rel_lead_idx) != (slice_hi - slice_lo):
                 loaded = loaded.isel(lead_time=rel_lead_idx)
         else:
-            sub = ds_core[var_list].sel(init_time=b_inits).isel(lead_time=lead_indices).isel(**spatial_idx)
-            loaded = _load_slice_with_retry(sub, label=f"{model_key.upper()}_CORE")
+            sub_box = ds_core[var_list].sel(init_time=b_inits).isel(lead_time=lead_indices, **geom["box_indexer"])
+            loaded = _load_slice_with_retry(sub_box, label=f"{model_key.upper()}_CORE")
 
-        loaded = loaded.transpose("init_time", "lead_time", "station")
+        loaded = loaded.transpose("init_time", "lead_time", row_dim, col_dim)
+
+        # 2. Regional 4-point cross-stencil read for synoptic geostrophic wind & thermal gradient
+        loaded_geo = None
+        if geo_var_list:
+            if use_contiguous_slice:
+                sub_geo = (
+                    ds_core[geo_var_list]
+                    .sel(init_time=b_inits)
+                    .isel(lead_time=slice(slice_lo, slice_hi))
+                    .isel(**geo_stencil["indexer"])
+                )
+                loaded_geo = _load_slice_with_retry(sub_geo, label=f"{model_key.upper()}_GEO")
+                if rel_lead_idx is not None and len(rel_lead_idx) != (slice_hi - slice_lo):
+                    loaded_geo = loaded_geo.isel(lead_time=rel_lead_idx)
+            else:
+                sub_geo = (
+                    ds_core[geo_var_list]
+                    .sel(init_time=b_inits)
+                    .isel(lead_time=lead_indices)
+                    .isel(**geo_stencil["indexer"])
+                )
+                loaded_geo = _load_slice_with_retry(sub_geo, label=f"{model_key.upper()}_GEO")
+            loaded_geo = loaded_geo.transpose("init_time", "lead_time", "stencil")
+
         ni, nl, ns = len(b_inits), len(lead_hours_sel), len(sids)
 
         init_utc = pd.to_datetime(b_inits, utc=True)
@@ -337,53 +515,95 @@ def _extract_core_batches(
             "lead_hours": lead_grid.astype(float),
         }
 
-        u10 = loaded[resolved_vars["u10"]].to_numpy().astype(float) if "u10" in resolved_vars else np.zeros((ni, nl, ns))
-        v10 = loaded[resolved_vars["v10"]].to_numpy().astype(float) if "v10" in resolved_vars else np.zeros((ni, nl, ns))
+        # 10m winds (box -> exact station points)
+        if "u10" in resolved_vars and "v10" in resolved_vars:
+            u10_box = loaded[resolved_vars["u10"]].to_numpy().astype(float)
+            v10_box = loaded[resolved_vars["v10"]].to_numpy().astype(float)
+            u10 = _extract_points_from_box(u10_box, rel_rows, rel_cols)
+            v10 = _extract_points_from_box(v10_box, rel_rows, rel_cols)
+            spd10_box_mph = np.hypot(u10_box, v10_box) * MPS_TO_MPH
+        else:
+            u10 = np.zeros((ni, nl, ns), dtype=float)
+            v10 = np.zeros((ni, nl, ns), dtype=float)
+            spd10_box_mph = None
+
         spd10, dir10 = _uv_to_speed_dir_mph(u10, v10, rot_angles)
         data["nwp_speed_10m"] = spd10.reshape(-1)
         data["nwp_dir_10m"] = dir10.reshape(-1)
 
+        # Surface gust + local neighborhood max & spread
         if "gust_sfc" in resolved_vars:
-            gust_mph = loaded[resolved_vars["gust_sfc"]].to_numpy().astype(float) * MPS_TO_MPH
-            data["nwp_gust_surface"] = gust_mph.reshape(-1)
+            gust_box_mph = loaded[resolved_vars["gust_sfc"]].to_numpy().astype(float) * MPS_TO_MPH
+            gust_pt = _extract_points_from_box(gust_box_mph, rel_rows, rel_cols)
+            gust_nbhd_max = _extract_nbhd_max_from_box(gust_box_mph, rel_rows, rel_cols, nbhd_r)
+        elif spd10_box_mph is not None:
+            gust_pt = spd10
+            gust_nbhd_max = _extract_nbhd_max_from_box(spd10_box_mph, rel_rows, rel_cols, nbhd_r)
         else:
-            data["nwp_gust_surface"] = spd10.reshape(-1)
+            gust_pt = spd10
+            gust_nbhd_max = spd10
 
+        gust_nbhd_max = np.fmax(gust_nbhd_max, gust_pt)
+        gust_nbhd_spread = np.maximum(0.0, gust_nbhd_max - gust_pt)
+        data["nwp_gust_surface"] = gust_pt.reshape(-1)
+        data["nwp_gust_nbhd_max"] = gust_nbhd_max.reshape(-1)
+        data["nwp_gust_nbhd_spread"] = gust_nbhd_spread.reshape(-1)
+
+        # 100m & 80m winds + 80m local neighborhood max
         spd100 = None
+        spd100_box_mph = None
         if "u100" in resolved_vars and "v100" in resolved_vars:
-            u100 = loaded[resolved_vars["u100"]].to_numpy().astype(float)
-            v100 = loaded[resolved_vars["v100"]].to_numpy().astype(float)
+            u100_box = loaded[resolved_vars["u100"]].to_numpy().astype(float)
+            v100_box = loaded[resolved_vars["v100"]].to_numpy().astype(float)
+            spd100_box_mph = np.hypot(u100_box, v100_box) * MPS_TO_MPH
+            u100 = _extract_points_from_box(u100_box, rel_rows, rel_cols)
+            v100 = _extract_points_from_box(v100_box, rel_rows, rel_cols)
             spd100, _ = _uv_to_speed_dir_mph(u100, v100, rot_angles)
             data["nwp_speed_100m"] = spd100.reshape(-1)
 
         if "u80" in resolved_vars and "v80" in resolved_vars:
-            u80 = loaded[resolved_vars["u80"]].to_numpy().astype(float)
-            v80 = loaded[resolved_vars["v80"]].to_numpy().astype(float)
+            u80_box = loaded[resolved_vars["u80"]].to_numpy().astype(float)
+            v80_box = loaded[resolved_vars["v80"]].to_numpy().astype(float)
+            spd80_box_mph = np.hypot(u80_box, v80_box) * MPS_TO_MPH
+            u80 = _extract_points_from_box(u80_box, rel_rows, rel_cols)
+            v80 = _extract_points_from_box(v80_box, rel_rows, rel_cols)
             spd80, _ = _uv_to_speed_dir_mph(u80, v80, rot_angles)
-            data["nwp_speed_80m"] = spd80.reshape(-1)
-        elif spd100 is not None:
-            data["nwp_speed_80m"] = spd100.reshape(-1)
+            spd80_nbhd_max = _extract_nbhd_max_from_box(spd80_box_mph, rel_rows, rel_cols, nbhd_r)
+        elif spd100 is not None and spd100_box_mph is not None:
+            spd80 = spd100
+            spd80_nbhd_max = _extract_nbhd_max_from_box(spd100_box_mph, rel_rows, rel_cols, nbhd_r)
         else:
-            data["nwp_speed_80m"] = spd10.reshape(-1)
+            spd80 = spd10
+            spd80_nbhd_max = (
+                _extract_nbhd_max_from_box(spd10_box_mph, rel_rows, rel_cols, nbhd_r)
+                if spd10_box_mph is not None
+                else spd10
+            )
+        spd80_nbhd_max = np.fmax(spd80_nbhd_max, spd80)
+        data["nwp_speed_80m"] = spd80.reshape(-1)
+        data["nwp_spd80_nbhd_max"] = spd80_nbhd_max.reshape(-1)
 
+        # Surface thermodynamics, moisture, clouds, radiation, & pressure
         if "t2m" in resolved_vars:
             da_t = loaded[resolved_vars["t2m"]]
-            t2m_f = _to_fahrenheit(da_t.to_numpy().astype(float), da_t.attrs.get("units")).reshape(-1)
+            t2m_pt = _extract_points_from_box(da_t.to_numpy().astype(float), rel_rows, rel_cols)
+            t2m_f = _to_fahrenheit(t2m_pt, da_t.attrs.get("units")).reshape(-1)
         else:
             t2m_f = np.full(ni * nl * ns, np.nan)
         data["nwp_temp_2m"] = t2m_f
 
         if "rh2m" in resolved_vars:
-            rh2m = _to_percent(loaded[resolved_vars["rh2m"]].to_numpy().astype(float)).reshape(-1)
+            rh_pt = _extract_points_from_box(loaded[resolved_vars["rh2m"]].to_numpy().astype(float), rel_rows, rel_cols)
+            rh2m = _to_percent(rh_pt).reshape(-1)
             data["nwp_rh_2m"] = rh2m
         else:
             rh2m = None
 
-        # Train-serve parity for 2m dewpoint: compute via Magnus whenever td2m is absent or >50% NaN
         td2m_f = None
         if "td2m" in resolved_vars and model_key != "gfs":
             da_td = loaded[resolved_vars["td2m"]]
-            cand_td = _to_fahrenheit(da_td.to_numpy().astype(float), da_td.attrs.get("units")).reshape(-1)
+            td_pt = _extract_points_from_box(da_td.to_numpy().astype(float), rel_rows, rel_cols)
+            cand_td = _to_fahrenheit(td_pt, da_td.attrs.get("units")).reshape(-1)
             if float(np.isnan(cand_td).mean()) <= 0.50:
                 td2m_f = cand_td
 
@@ -397,43 +617,78 @@ def _extract_core_batches(
         data["nwp_dewpoint_2m"] = td2m_f
 
         if "mslp" in resolved_vars:
-            mslp_raw = loaded[resolved_vars["mslp"]].to_numpy().astype(float)
-            mslp_hpa = np.where(mslp_raw > 2000.0, mslp_raw / 100.0, mslp_raw)
+            mslp_pt = _extract_points_from_box(loaded[resolved_vars["mslp"]].to_numpy().astype(float), rel_rows, rel_cols)
+            mslp_hpa = np.where(mslp_pt > 2000.0, mslp_pt / 100.0, mslp_pt)
             data["nwp_mslp"] = mslp_hpa.reshape(-1)
         else:
             data["nwp_mslp"] = np.full(ni * nl * ns, 1013.25)
 
         if "swrad" in resolved_vars:
-            sw = np.clip(loaded[resolved_vars["swrad"]].to_numpy().astype(float), 0.0, 1365.0)
-            data["nwp_swrad"] = sw.reshape(-1)
+            sw_pt = _extract_points_from_box(loaded[resolved_vars["swrad"]].to_numpy().astype(float), rel_rows, rel_cols)
+            data["nwp_swrad"] = np.clip(sw_pt, 0.0, 1365.0).reshape(-1)
         else:
             data["nwp_swrad"] = np.zeros(ni * nl * ns)
 
         if "dlwrf" in resolved_vars:
-            dlw = np.clip(loaded[resolved_vars["dlwrf"]].to_numpy().astype(float), 50.0, 650.0)
-            data["nwp_dlwrf"] = dlw.reshape(-1)
+            dlw_pt = _extract_points_from_box(loaded[resolved_vars["dlwrf"]].to_numpy().astype(float), rel_rows, rel_cols)
+            data["nwp_dlwrf"] = np.clip(dlw_pt, 50.0, 650.0).reshape(-1)
 
         if "tcc" in resolved_vars:
-            data["nwp_tcc"] = _to_percent(loaded[resolved_vars["tcc"]].to_numpy().astype(float)).reshape(-1)
+            tcc_pt = _extract_points_from_box(loaded[resolved_vars["tcc"]].to_numpy().astype(float), rel_rows, rel_cols)
+            data["nwp_tcc"] = _to_percent(tcc_pt).reshape(-1)
 
         if "ceiling" in resolved_vars:
-            ceil_raw = loaded[resolved_vars["ceiling"]].to_numpy().astype(float).reshape(-1)
-            # Per dynamical.org docs, GFS codes clear-sky ceiling > 19,000 m (mask as NaN)
-            ceil_clean = np.where((ceil_raw >= 0.0) & (ceil_raw <= 19000.0), ceil_raw, np.nan)
-            data["nwp_cloud_ceiling_m"] = ceil_clean
+            ceil_pt = _extract_points_from_box(
+                loaded[resolved_vars["ceiling"]].to_numpy().astype(float), rel_rows, rel_cols
+            ).reshape(-1)
+            data["nwp_cloud_ceiling_m"] = np.where((ceil_pt >= 0.0) & (ceil_pt <= 19000.0), ceil_pt, np.nan)
 
         if "t80" in resolved_vars:
             da_t80 = loaded[resolved_vars["t80"]]
-            data["nwp_temp_80m"] = _to_fahrenheit(da_t80.to_numpy().astype(float), da_t80.attrs.get("units")).reshape(-1)
+            t80_pt = _extract_points_from_box(da_t80.to_numpy().astype(float), rel_rows, rel_cols)
+            data["nwp_temp_80m"] = _to_fahrenheit(t80_pt, da_t80.attrs.get("units")).reshape(-1)
 
         if "p80" in resolved_vars:
-            p80_raw = loaded[resolved_vars["p80"]].to_numpy().astype(float)
-            p80_hpa = np.where(p80_raw > 2000.0, p80_raw / 100.0, p80_raw)
+            p80_pt = _extract_points_from_box(loaded[resolved_vars["p80"]].to_numpy().astype(float), rel_rows, rel_cols)
+            p80_hpa = np.where(p80_pt > 2000.0, p80_pt / 100.0, p80_pt)
             data["nwp_pres_80m"] = p80_hpa.reshape(-1)
 
         if "pwat" in resolved_vars:
-            pwat = np.clip(loaded[resolved_vars["pwat"]].to_numpy().astype(float), 0.0, 100.0)
-            data["nwp_pwat"] = pwat.reshape(-1)
+            pwat_pt = _extract_points_from_box(loaded[resolved_vars["pwat"]].to_numpy().astype(float), rel_rows, rel_cols)
+            data["nwp_pwat"] = np.clip(pwat_pt, 0.0, 100.0).reshape(-1)
+
+        # Synoptic geostrophic wind & horizontal thermal gradient (broadcast across all stations)
+        if loaded_geo is not None and "mslp" in resolved_vars:
+            p_raw = loaded_geo[resolved_vars["mslp"]].to_numpy().astype(float)  # (ni, nl, 4) -> [N, S, E, W]
+            p_pa = np.where(p_raw > 2000.0, p_raw, p_raw * 100.0)
+            p_n, p_s, p_e, p_w = p_pa[..., 0], p_pa[..., 1], p_pa[..., 2], p_pa[..., 3]
+            ug_mps = -(p_n - p_s) / (GEO_RHO * GEO_F * geo_stencil["dy_m"])
+            vg_mps = +(p_e - p_w) / (GEO_RHO * GEO_F * geo_stencil["dx_m"])
+
+            geo_u_mph = np.clip(ug_mps * MPS_TO_MPH, -180.0, 180.0)
+            geo_v_mph = np.clip(vg_mps * MPS_TO_MPH, -180.0, 180.0)
+            geo_wspd_mph = np.clip(np.hypot(geo_u_mph, geo_v_mph), 0.0, 180.0)
+            geo_wdir_deg = (np.rad2deg(np.arctan2(-ug_mps, -vg_mps)) + 360.0) % 360.0
+
+            data["geo_u_mph"] = np.repeat(geo_u_mph.reshape(-1), ns)
+            data["geo_v_mph"] = np.repeat(geo_v_mph.reshape(-1), ns)
+            data["geo_wspd_mph"] = np.repeat(geo_wspd_mph.reshape(-1), ns)
+            data["geo_wdir_deg"] = np.repeat(geo_wdir_deg.reshape(-1), ns)
+        else:
+            data["geo_u_mph"] = np.full(ni * nl * ns, np.nan)
+            data["geo_v_mph"] = np.full(ni * nl * ns, np.nan)
+            data["geo_wspd_mph"] = np.full(ni * nl * ns, np.nan)
+            data["geo_wdir_deg"] = np.full(ni * nl * ns, np.nan)
+
+        if loaded_geo is not None and "t2m" in resolved_vars:
+            da_gt = loaded_geo[resolved_vars["t2m"]]
+            gt_f = _to_fahrenheit(da_gt.to_numpy().astype(float), da_gt.attrs.get("units"))
+            dt_dy = (gt_f[..., 0] - gt_f[..., 1]) / (geo_stencil["dy_m"] / 100_000.0)
+            dt_dx = (gt_f[..., 2] - gt_f[..., 3]) / (geo_stencil["dx_m"] / 100_000.0)
+            grad_t = np.clip(np.hypot(dt_dx, dt_dy), 0.0, 40.0)
+            data["geo_grad_t2m_f_per_100km"] = np.repeat(grad_t.reshape(-1), ns)
+        else:
+            data["geo_grad_t2m_f_per_100km"] = np.full(ni * nl * ns, np.nan)
 
         frames.append(pd.DataFrame(data))
 
@@ -516,8 +771,10 @@ def _attach_virtual_upper_air(
         pl_lead_idx = np.where((lead_all >= 0.0) & (lead_all <= max_lead) & (np.rint(lead_all).astype(int) % stride == 0))[0]
         pl_leads = lead_all[pl_lead_idx]
 
-        spatial_idx, rot_angles = _build_station_selector(ds_pl, stations, projected_xy=spec["projected_xy"])
-        sids = [s["id"] for s in stations]
+        geom_pl = _build_station_geometry(ds_pl, stations, projected_xy=spec["projected_xy"], nbhd_radius=0)
+        spatial_idx = geom_pl["point_indexer"]
+        rot_angles = geom_pl["rot_angles"]
+        sids = geom_pl["sids"]
         pl_vars = [
             v for v in ("wind_u", "wind_v", "temperature", "geopotential_height", "relative_humidity") if v in ds_pl.data_vars
         ]
@@ -625,18 +882,48 @@ def _attach_virtual_upper_air(
 
 
 def _log_nwp_diagnostics(df: pd.DataFrame, model_key: str, elapsed_s: float, label: str) -> None:
-    nwp_cols = sorted(c for c in df.columns if c.startswith("nwp_") and c != "nwp_model")
+    feat_cols = sorted(
+        c for c in df.columns if (c.startswith("nwp_") or c.startswith("geo_")) and c != "nwp_model"
+    )
     miss_summary = {
         c: f"{100.0 * float(df[c].isna().mean()):.1f}%"
-        for c in nwp_cols
+        for c in feat_cols
         if df[c].isna().any()
     }
     n_inits = int(df["init_time_utc"].nunique()) if not df.empty else 0
     print(
         f"[{model_key.upper()}_{label}] Extracted shape={df.shape} across {n_inits} init cycles in {elapsed_s:.1f}s "
-        f"| vars({len(nwp_cols)})={nwp_cols} | missing={miss_summary or '0%'}",
+        f"| vars({len(feat_cols)})={feat_cols} | missing={miss_summary or '0%'}",
         flush=True,
     )
+
+
+def _probe_live_cycle_ready(
+    ds: xr.Dataset,
+    stations: list[dict],
+    model_key: str,
+    raw_init,
+    probe_lead_idx: int,
+    resolved_vars: dict[str, str],
+) -> bool:
+    """Fast single-lead probe to skip incomplete in-progress cycles before full 49/121h downloads."""
+    probe_var = resolved_vars.get("gust_sfc") or resolved_vars.get("u10")
+    if not probe_var:
+        return True
+    try:
+        spec = MODEL_SPECS[model_key]
+        geom = _build_station_geometry(ds, stations[:1], projected_xy=spec["projected_xy"], nbhd_radius=0)
+        sub = (
+            ds[[probe_var]]
+            .sel(init_time=np.asarray([raw_init]))
+            .isel(lead_time=[probe_lead_idx])
+            .isel(**geom["point_indexer"])
+        )
+        loaded = sub.load()
+        arr = loaded[probe_var].to_numpy().astype(float)
+        return bool(np.isfinite(arr).all())
+    except Exception:
+        return False
 
 
 def fetch_historical_nwp(
@@ -650,11 +937,8 @@ def fetch_historical_nwp(
     upper_air_stride_hours: int = 6,
 ) -> pd.DataFrame:
     """
-    Fetch true (init_time, lead_time) historical forecast runs from NOAA AWS via dynamical-catalog.
-    - Older training cycles (> replay window) use `train_init_step_hours` (default 12h -> 00Z/12Z)
-      and `lead_stride_hours` (default 3h) to cover a full year fast without caching.
-    - Recent replay cycles (<= `recent_full_hourly_days`) keep all 6-hourly synoptic cycles
-      (00Z/06Z/12Z/18Z) at full 1-hour resolution for authentic UI replays.
+    Fetch true (init_time, lead_time) historical forecast runs from NOAA AWS via dynamical-catalog,
+    including local spatial neighborhood maxima and 4-point synoptic geostrophic wind/thermal gradients.
     """
     key = model_key.strip().lower()
     if key not in MODEL_SPECS:
@@ -763,14 +1047,13 @@ def fetch_live_nwp(
     """
     Fetch the latest complete 0..48h (HRRR) or 0..120h (GFS) forecast run from NOAA AWS Zarr.
     Locks live extraction strictly to the canonical logical variables available in the time-optimized
-    core training store so train and live feature distributions are 100% identical.
+    core training store (including neighborhood max/spread and geostrophic stencil) for 100% parity.
     """
     key = model_key.strip().lower()
     spec = MODEL_SPECS[key]
     t0 = time.monotonic()
     min_valid_steps = 24 if key == "hrrr" else 48
 
-    # Open core store metadata first to lock canonical variable schema for train-serve parity
     ds_core = _open_catalog_dataset(spec["core_dataset"])
     canonical_logical = set(_resolve_core_vars(ds_core, key).keys())
 
@@ -789,13 +1072,18 @@ def fetch_live_nwp(
     for src_name, ds in ds_candidates:
         all_inits_raw = ds.coords["init_time"].values
         all_inits_pd = pd.to_datetime(all_inits_raw, utc=True)
-        syn_mask = (all_inits_pd.hour % 6) == 0 if key == "gfs" else np.ones(len(all_inits_pd), dtype=bool)
+        # Only 6-hourly synoptic cycles (00Z/06Z/12Z/18Z) run out to 48h (HRRR) and 120h (GFS)
+        syn_mask = (all_inits_pd.hour % 6) == 0
         cand_raw = all_inits_raw[syn_mask][-6:]
 
         lead_all = _lead_coord_to_hours(ds.coords["lead_time"])
         idx_1h = np.where((lead_all >= 0.0) & (lead_all <= float(spec["max_lead_hours"])))[0]
+        probe_idx = int(np.argmin(np.abs(lead_all - float(spec["live_probe_lead_hours"]))))
+        ds_resolved = _resolve_core_vars(ds, key, allowed_logical_keys=canonical_logical)
 
         for raw_init in reversed(cand_raw):
+            if not _probe_live_cycle_ready(ds, stations, key, raw_init, probe_idx, ds_resolved):
+                continue
             try:
                 sub_df, _ = _extract_core_batches(
                     ds,

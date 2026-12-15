@@ -4,10 +4,13 @@ import pandas as pd
 NETWORK_GROUPS = ("ASOS_AWOS", "RWIS", "MOUNTAIN_MESONET", "OTHER")
 
 BASE_CORE_FEATURES = [
-    # Surface & 80m NWP wind and trajectory kinematics
+    # Surface, 80m, & local neighborhood NWP wind and trajectory kinematics
     "nwp_speed_10m",
     "nwp_gust_10m",
     "nwp_speed_80m",
+    "nwp_gust_nbhd_max",
+    "nwp_gust_nbhd_spread",
+    "nwp_spd80_nbhd_max",
     "nwp_gust_prev_3h",
     "nwp_gust_next_3h",
     "nwp_gust_ramp_rate",
@@ -25,6 +28,17 @@ BASE_CORE_FEATURES = [
     "ne_lee_gust_potential",
     "ne_lee_ridge_interaction",
     "canyon_channel_cos",
+    # Regional synoptic geostrophic wind & horizontal thermal gradient forcing
+    "geo_wspd_mph",
+    "geo_wdir_sin",
+    "geo_wdir_cos",
+    "geo_ne_flow_mph",
+    "geo_cross_barrier_abs",
+    "geo_wspd_win6_max",
+    "geo_wspd_delta_6h",
+    "geo_to_sfc_ratio",
+    "geo_grad_t2m_f_per_100km",
+    # Anchor & specialist gate signal
     "wind_anchor_mph",
     "wind_gate_signal_mph",
     # Surface thermodynamics, moisture, clouds, radiation, & pressure tendencies
@@ -216,8 +230,8 @@ def _compute_frozen_obs_residuals(
         .rename(columns={"nwp_gust_10m": "_f0_nwp_gust"})
     )
     init_err = pd.merge(f0_nwp, prior_lookup, on=["station_id", "init_time_utc"], how="left")
-    init_err["_init_med_res"] = (init_err["_pre3_obs_med"] - init_err["_f0_nwp_gust"]).fillna(0.0).clip(-15.0, 40.0)
-    init_err["_init_p90_res"] = (init_err["_pre3_obs_p90"] - init_err["_f0_nwp_gust"]).fillna(0.0).clip(-10.0, 45.0)
+    init_err["_init_med_res"] = (init_err["_pre3_obs_med"] - init_err["_f0_nwp_gust"]).fillna(0.0).clip(-15.0, 45.0)
+    init_err["_init_p90_res"] = (init_err["_pre3_obs_p90"] - init_err["_f0_nwp_gust"]).fillna(0.0).clip(-10.0, 50.0)
 
     joined = pd.merge(
         out[["station_id", "init_time_utc", "valid_time_utc", "lead_hours", "nwp_gust_10m"]],
@@ -247,8 +261,8 @@ def _compute_frozen_obs_residuals(
             idx_near = int((st_rows["valid_time_utc"] - latest_t).abs().idxmin())
             ref_nwp = float(out.loc[idx_near, "nwp_gust_10m"])
 
-            live_med_res = float(np.clip(float(tail_obs.median()) - ref_nwp, -15.0, 40.0))
-            live_p90_res = float(np.clip(float(np.quantile(tail_obs, 0.90)) - ref_nwp, -10.0, 45.0))
+            live_med_res = float(np.clip(float(tail_obs.median()) - ref_nwp, -15.0, 45.0))
+            live_p90_res = float(np.clip(float(np.quantile(tail_obs, 0.90)) - ref_nwp, -10.0, 50.0))
 
             fut_mask = st_mask & (out["valid_time_utc"] > latest_t).to_numpy()
             if np.any(fut_mask):
@@ -265,7 +279,7 @@ def _compute_frozen_obs_residuals(
 def select_active_feature_cols(feat_df: pd.DataFrame) -> list[str]:
     """
     Return the ordered list of genuinely available, non-constant candidate features present in `feat_df`.
-    Prevents LightGBM from splitting on constant or synthetic fallback columns.
+    Automatically omits constant station-ID columns in per-station models while keeping them in pooled models.
     """
     active: list[str] = []
     for col in ALL_CANDIDATE_FEATURES:
@@ -274,8 +288,7 @@ def select_active_feature_cols(feat_df: pd.DataFrame) -> list[str]:
         s = pd.to_numeric(feat_df[col], errors="coerce")
         if s.isna().all():
             continue
-        # Keep station/anchor/gate metadata even on small slices; drop constant weather columns
-        if col not in {"wind_anchor_mph", "wind_gate_signal_mph", "station_code", "network_group_code", "is_high_ridge"}:
+        if col not in {"wind_anchor_mph", "wind_gate_signal_mph"}:
             if int(s.nunique(dropna=True)) <= 1:
                 continue
         active.append(col)
@@ -290,7 +303,7 @@ def build_features(
 ) -> pd.DataFrame:
     """
     Build clean, stride-invariant `(station_id, init_time_utc, lead_hours)` physics features from
-    real NOAA core Zarr fields (plus optional real upper-air pressure levels if present).
+    real NOAA core Zarr fields, local spatial neighborhoods, and 4-point regional geostrophic forcing.
     """
     meta = {s["id"]: s for s in stations}
     sorted_sids = sorted(meta.keys())
@@ -317,11 +330,15 @@ def build_features(
     out["is_high_ridge"] = (out["elev_m"] >= 2800.0).astype(float)
     out["elev_diff_from_flg_m"] = out["elev_m"] - 2137.0
 
-    # Core surface & 80m variables
+    # Core surface, 80m, & local neighborhood variables
     spd10 = _num_col(out, "nwp_speed_10m", 0.0)
     gust_col = "nwp_gust_surface" if "nwp_gust_surface" in out.columns else "nwp_gust_10m"
     gust10 = np.maximum(_num_col(out, gust_col, spd10), spd10)
     spd80 = _num_col(out, "nwp_speed_80m", spd10 * 1.15)
+    gust_nbhd_max = np.maximum(_num_col(out, "nwp_gust_nbhd_max", gust10), gust10)
+    gust_nbhd_spread = np.maximum(0.0, _num_col(out, "nwp_gust_nbhd_spread", gust_nbhd_max - gust10))
+    spd80_nbhd_max = np.maximum(_num_col(out, "nwp_spd80_nbhd_max", spd80), spd80)
+
     t2m = _num_col(out, "nwp_temp_2m", 45.0)
     rh2m = _num_col(out, "nwp_rh_2m", 45.0).clip(0.0, 100.0)
     td2m = _num_col(out, "nwp_dewpoint_2m", t2m - 12.0)
@@ -333,12 +350,29 @@ def build_features(
     out["nwp_speed_10m"] = spd10
     out["nwp_gust_10m"] = gust10
     out["nwp_speed_80m"] = spd80
+    out["nwp_gust_nbhd_max"] = gust_nbhd_max
+    out["nwp_gust_nbhd_spread"] = gust_nbhd_spread
+    out["nwp_spd80_nbhd_max"] = spd80_nbhd_max
     out["nwp_temp_2m"] = t2m
     out["nwp_rh_2m"] = rh2m
     out["dewpoint_depression_2m"] = np.clip(t2m - td2m, 0.0, 80.0)
     out["nwp_tcc"] = tcc
     out["nwp_swrad"] = swrad
     out["nwp_mslp"] = mslp
+
+    # Regional synoptic geostrophic wind & horizontal thermal gradient
+    geo_wspd = _num_col(out, "geo_wspd_mph", spd80).clip(0.0, 180.0)
+    geo_wdir = _num_col(out, "geo_wdir_deg", pd.Series(dir_deg, index=out.index)).to_numpy(dtype=float)
+    geo_grad_t = _num_col(out, "geo_grad_t2m_f_per_100km", 0.0).clip(0.0, 40.0)
+
+    out["geo_wspd_mph"] = geo_wspd
+    out["geo_wdir_sin"] = np.sin(np.deg2rad(geo_wdir))
+    out["geo_wdir_cos"] = np.cos(np.deg2rad(geo_wdir))
+    geo_ne_cos = np.cos(np.deg2rad(_circ_diff_deg(geo_wdir, 45.0)))
+    out["geo_ne_flow_mph"] = geo_ne_cos * geo_wspd
+    out["geo_cross_barrier_abs"] = np.abs(geo_ne_cos) * geo_wspd
+    out["geo_to_sfc_ratio"] = geo_wspd / (spd10 + 2.0)
+    out["geo_grad_t2m_f_per_100km"] = geo_grad_t
 
     # Cloud ceiling presence & height above station (clear sky filled cleanly at 15,000 m)
     if "nwp_cloud_ceiling_m" in out.columns:
@@ -361,7 +395,6 @@ def build_features(
     if has_t80:
         t80 = _num_col(out, "nwp_temp_80m", t2m)
         out["nwp_temp_80m"] = t80
-        # Positive = superadiabatic/well-mixed surface layer; negative = low-level nocturnal inversion
         out["nwp_lapse_80m_2m"] = t2m - t80
 
     if _has_real_col(out, "nwp_pres_80m"):
@@ -388,17 +421,17 @@ def build_features(
     # Exact -3h, +3h, and -6h trajectory lookups (stride-invariant across 1h and 3h grids)
     has_upper_air = _has_real_col(out, "nwp_wspd_700", min_valid_frac=0.50)
 
-    cols_m3 = ["nwp_gust_10m", "nwp_temp_2m", "nwp_mslp"]
+    cols_m3 = ["nwp_gust_10m", "nwp_temp_2m", "nwp_mslp", "geo_wspd_mph"]
     if has_dlwrf:
         cols_m3.append("nwp_dlwrf")
     if has_upper_air:
         cols_m3.append("nwp_wspd_700")
 
-    cols_p3 = ["nwp_gust_10m"]
+    cols_p3 = ["nwp_gust_10m", "geo_wspd_mph"]
     if has_upper_air:
         cols_p3.append("nwp_wspd_700")
 
-    cols_m6 = ["nwp_mslp"]
+    cols_m6 = ["nwp_mslp", "geo_wspd_mph"]
     if has_upper_air and _has_real_col(out, "nwp_gph_700", min_valid_frac=0.50):
         cols_m6.append("nwp_gph_700")
     if has_upper_air and _has_real_col(out, "nwp_gph_500", min_valid_frac=0.50):
@@ -415,6 +448,11 @@ def build_features(
     out["nwp_gust_delta_3h"] = gust10 - g_m3
     out["nwp_gust_win6_max"] = np.maximum(np.maximum(g_m3, gust10), g_p3)
     out["nwp_gust_win6_spread"] = out["nwp_gust_win6_max"] - np.minimum(np.minimum(g_m3, gust10), g_p3)
+
+    geo_m3 = off_m3["geo_wspd_mph_off-3"].fillna(geo_wspd)
+    geo_p3 = off_p3["geo_wspd_mph_off+3"].fillna(geo_wspd)
+    out["geo_wspd_win6_max"] = np.maximum(np.maximum(geo_m3, geo_wspd), geo_p3)
+    out["geo_wspd_delta_6h"] = geo_wspd - off_m6["geo_wspd_mph_off-6"].fillna(geo_wspd)
 
     out["temp_tendency_3h"] = t2m - off_m3["nwp_temp_2m_off-3"].fillna(t2m)
     out["mslp_tendency_3h"] = mslp - off_m3["nwp_mslp_off-3"].fillna(mslp)
@@ -452,12 +490,14 @@ def build_features(
     out["nocturnal_flag"] = ((val_hr >= 2) & (val_hr <= 13)).astype(float)
     out["cooling_3h_proxy_f"] = np.maximum(0.0, -out["temp_tendency_3h"]) * (0.5 + 0.5 * out["nocturnal_flag"])
 
-    # Default wind anchor (overwritten by leak-free per-station trained anchor in train.py / apply_bundle_predict)
+    # Default wind anchor (overwritten by leak-free trained multi-predictor anchor in train.py)
     out["wind_anchor_mph"] = gust10.copy()
+
+    # Upgraded High-Wind Specialist gate signal combining local ridge peak & regional synoptic forcing
+    gate_sig = np.maximum(np.maximum(gust10, gust_nbhd_max), np.maximum(spd80, 0.75 * geo_wspd))
     if has_spd100:
-        out["wind_gate_signal_mph"] = np.maximum(gust10, np.maximum(spd80, out["nwp_speed_100m"]))
-    else:
-        out["wind_gate_signal_mph"] = np.maximum(gust10, spd80)
+        gate_sig = np.maximum(gate_sig, out["nwp_speed_100m"])
+    out["wind_gate_signal_mph"] = gate_sig
 
     # Optional real upper-air physics (only built when genuine pressure_level data was pulled)
     if has_upper_air:

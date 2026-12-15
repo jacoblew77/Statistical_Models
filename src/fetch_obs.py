@@ -75,10 +75,16 @@ def _parse_synoptic_stations(payload: dict) -> pd.DataFrame:
                 "obs_speed_mph": pd.to_numeric(spds, errors="coerce"),
             }
         )
-        if gust_key is None:
-            df_st["obs_gust_mph"] = df_st["obs_speed_mph"]
-        else:
-            both = df_st["obs_gust_mph"].notna() & df_st["obs_speed_mph"].notna()
+
+        # Fix ASOS/AWOS censoring (e.g., KFLG omits wind_gust during calm/steady winds):
+        # fill missing obs_gust_mph with concurrent obs_speed_mph, and enforce gust >= speed when both exist.
+        fallback_mask = df_st["obs_gust_mph"].isna() & df_st["obs_speed_mph"].notna()
+        df_st["_gust_from_speed"] = fallback_mask.astype(bool)
+        if fallback_mask.any():
+            df_st.loc[fallback_mask, "obs_gust_mph"] = df_st.loc[fallback_mask, "obs_speed_mph"]
+
+        both = df_st["obs_gust_mph"].notna() & df_st["obs_speed_mph"].notna()
+        if both.any():
             df_st.loc[both, "obs_gust_mph"] = np.maximum(
                 df_st.loc[both, "obs_gust_mph"],
                 df_st.loc[both, "obs_speed_mph"],
@@ -88,7 +94,9 @@ def _parse_synoptic_stations(payload: dict) -> pd.DataFrame:
         rows.append(df_st)
 
     if not rows:
-        return pd.DataFrame(columns=["station_id", "obs_time_utc", "hour_utc", "obs_gust_mph", "obs_speed_mph"])
+        return pd.DataFrame(
+            columns=["station_id", "obs_time_utc", "hour_utc", "obs_gust_mph", "obs_speed_mph", "_gust_from_speed"]
+        )
 
     out = (
         pd.concat(rows, ignore_index=True)
@@ -202,9 +210,14 @@ def fetch_historical_obs(
     cleaned, qc_stats = apply_stage1_obs_qc(combined)
     elapsed = time.monotonic() - t0
     counts = cleaned.groupby("station_id")["obs_gust_mph"].count().to_dict()
+    fallback_counts = {
+        str(sid): int(cnt)
+        for sid, cnt in cleaned.groupby("station_id")["_gust_from_speed"].sum().items()
+    }
+    cleaned = cleaned.drop(columns=["_gust_from_speed"], errors="ignore")
     print(
         f"[OBS] Pulled {len(cleaned):,} QC-cleaned sub-hourly rows ({days_clamped}d, {call_count} calls in {elapsed:.1f}s) "
-        f"| counts={counts} | stage1_qc={qc_stats}",
+        f"| counts={counts} | sustained_fallback={fallback_counts} | stage1_qc={qc_stats}",
         flush=True,
     )
     return cleaned
@@ -225,8 +238,15 @@ def fetch_recent_obs(station_ids: list[str], lookback_hours: int = 36) -> pd.Dat
     raw = _parse_synoptic_stations(payload)
     cleaned, qc_stats = apply_stage1_obs_qc(raw)
     counts = cleaned.groupby("station_id")["obs_gust_mph"].count().to_dict() if not cleaned.empty else {}
+    fallback_counts = (
+        {str(sid): int(cnt) for sid, cnt in cleaned.groupby("station_id")["_gust_from_speed"].sum().items()}
+        if not cleaned.empty
+        else {}
+    )
+    cleaned = cleaned.drop(columns=["_gust_from_speed"], errors="ignore")
     print(
-        f"[OBS_LIVE] Pulled {len(cleaned):,} recent obs rows ({lookback_hours}h) | counts={counts} | qc={qc_stats}",
+        f"[OBS_LIVE] Pulled {len(cleaned):,} recent obs rows ({lookback_hours}h) "
+        f"| counts={counts} | sustained_fallback={fallback_counts} | qc={qc_stats}",
         flush=True,
     )
     return cleaned
