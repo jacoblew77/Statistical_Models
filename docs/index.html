@@ -877,55 +877,60 @@
           ctx.font = "600 11px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          const msg = !sndDoc
-            ? "Run pipeline (retrain=false) to export soundings"
-            : "No BUFKIT sounding for this hour";
-          ctx.fillText(msg, W / 2, H / 2);
+          ctx.fillText(!sndDoc ? "Run pipeline (retrain=false) for soundings" : "No BUFKIT sounding for hour", W / 2, H / 2);
           metEl.innerHTML = `<span>3850m: <strong>—</strong></span><span>Cap Δθ: <strong>—</strong></span><span>Vosper Fi: <strong>—</strong></span><span>Scorer: <strong>—</strong></span>`;
           return;
         }
 
         const levels = sndDoc.levels_m;
-        const zMin = 2100;
-        const zMax = 7000;
         const crestM = sndDoc.crest_elev_m || 3851;
         const stElevM = sndDoc.station_elev_m || 3522;
-        const kflgM = sndDoc.kflg_elev_m || 2137;
 
-        const padL = 34;
-        const padR = 46; // Room for vertical wind barb staff
-        const padT = 10;
-        const padB = 22;
-        const pW = W - padL - padR;
-        const pH = H - padT - padB;
+        // Fit vertical range to actual sounding levels so top empty space is eliminated
+        const activeIndices = [];
+        for (let i = 0; i < levels.length; i++) {
+          const hasT = profile.t && Number.isFinite(profile.t[i]);
+          const hasTd = profile.td && Number.isFinite(profile.td[i]);
+          const hasW = profile.kt && Number.isFinite(profile.kt[i]);
+          if (hasT || hasTd || hasW) activeIndices.push(i);
+        }
 
-        // Dynamic temperature bounds rounded to 10°C increments
+        const minActiveZ = activeIndices.length ? levels[activeIndices[0]] : 2150;
+        const maxActiveZ = activeIndices.length ? levels[activeIndices[activeIndices.length - 1]] : 5000;
+        const zMin = Math.min(2100, Math.floor((minActiveZ - 100) / 250) * 250);
+        const zMax = Math.max(4400, Math.min(7000, Math.ceil((maxActiveZ + 200) / 500) * 500));
+
+        const padL = 32;
+        const padR = 42;
+        const padT = 8;
+        const padB = 20;
+        const pW = Math.max(80, W - padL - padR);
+        const pH = Math.max(100, H - padT - padB);
+
         const validT = (profile.t || []).filter(Number.isFinite);
         const validTd = (profile.td || []).filter(Number.isFinite);
-        let tLo = validT.length ? Math.min(...validT) - 10 : -35;
-        let tHi = validT.length ? Math.max(...validT) + 6 : 15;
-        if (validTd.length) tLo = Math.min(tLo, Math.max(Math.min(...validTd) - 4, tLo - 12));
+        let tLo = validT.length ? Math.min(...validT) - 5 : -30;
+        let tHi = validT.length ? Math.max(...validT) + 5 : 10;
+        if (validTd.length) tLo = Math.min(tLo, Math.min(...validTd) - 3);
         tLo = Math.floor(tLo / 10) * 10;
         tHi = Math.ceil(tHi / 10) * 10;
-        if (tHi - tLo < 40) tLo = tHi - 40;
+        if (tHi - tLo < 20) tLo = tHi - 20;
 
         const xOfT = (tc) => padL + ((tc - tLo) / (tHi - tLo)) * pW;
         const yOfZ = (zm) => padT + ((zMax - zm) / (zMax - zMin)) * pH;
 
-        // Plot frame
         ctx.fillStyle = "#070d1a";
         ctx.fillRect(padL, padT, pW, pH);
         ctx.strokeStyle = "#1b2b4a";
         ctx.lineWidth = 1;
         ctx.strokeRect(padL, padT, pW, pH);
 
-        // Clip interior grid, dry adiabats, and curves
         ctx.save();
         ctx.beginPath();
         ctx.rect(padL, padT, pW, pH);
         ctx.clip();
 
-        // Subtle dry adiabats (-9.8°C / km) to make inversions & stable caps immediately visible
+        // Dry adiabats (-9.8 °C/km)
         ctx.strokeStyle = "rgba(148, 163, 184, 0.11)";
         ctx.lineWidth = 0.85;
         for (let t0 = tLo - 10; t0 <= tHi + 55; t0 += 10) {
@@ -936,38 +941,26 @@
           ctx.stroke();
         }
 
-        // Vertical isotherms (every 10°C; highlight 0°C freezing line)
+        // Temperature grid lines
         for (let tc = tLo; tc <= tHi; tc += 10) {
           const x = xOfT(tc);
           ctx.beginPath();
           ctx.strokeStyle = tc === 0 ? "rgba(56, 189, 248, 0.42)" : "rgba(148, 163, 184, 0.08)";
           ctx.lineWidth = tc === 0 ? 1.15 : 0.8;
-          if (tc === 0) ctx.setLineDash([3, 3]);
-          else ctx.setLineDash([]);
+          ctx.setLineDash(tc === 0 ? [3, 3] : []);
           ctx.moveTo(x, padT);
           ctx.lineTo(x, padT + pH);
           ctx.stroke();
         }
         ctx.setLineDash([]);
 
-        // Horizontal altitude gridlines (every 1,000 m)
-        for (let zm = 3000; zm <= 6000; zm += 1000) {
-          const y = yOfZ(zm);
-          ctx.beginPath();
-          ctx.strokeStyle = "rgba(148, 163, 184, 0.09)";
-          ctx.lineWidth = 0.8;
-          ctx.moveTo(padL, y);
-          ctx.lineTo(padL + pW, y);
-          ctx.stroke();
-        }
-
-        // Inversion base marker from BUFKIT wave diagnostics
+        // Inversion base marker
         const invBase = profile.meta && Number.isFinite(profile.meta.inv_base) ? profile.meta.inv_base : null;
-        if (invBase !== null && invBase >= zMin + 150 && invBase <= zMax - 150) {
+        if (invBase !== null && invBase >= zMin + 100 && invBase <= zMax - 100) {
           const yi = yOfZ(invBase);
           ctx.beginPath();
           ctx.setLineDash([2, 3]);
-          ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
+          ctx.strokeStyle = "rgba(251, 191, 36, 0.75)";
           ctx.lineWidth = 1.2;
           ctx.moveTo(padL, yi);
           ctx.lineTo(padL + pW, yi);
@@ -977,49 +970,46 @@
           ctx.font = "600 8.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
           ctx.textAlign = "right";
           ctx.textBaseline = "bottom";
-          ctx.fillText(`INV ${Math.round(invBase * M_TO_FT / 100) / 10}k`, padL + pW - 3, yi - 2);
+          ctx.fillText(`INV ${(invBase * M_TO_FT / 1000).toFixed(1)}k`, padL + pW - 3, yi - 2);
         }
 
-        // Humphreys Peak Crest (12,633 ft / 3,851 m) marker
+        // Humphreys Peak crest line
         const yCrest = yOfZ(crestM);
-        ctx.beginPath();
-        ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
-        ctx.lineWidth = 1.3;
-        ctx.moveTo(padL, yCrest);
-        ctx.lineTo(padL + pW, yCrest);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        // Small peak triangle + label
-        ctx.fillStyle = "#38bdf8";
-        ctx.beginPath();
-        ctx.moveTo(padL + 4, yCrest);
-        ctx.lineTo(padL + 8, yCrest - 5);
-        ctx.lineTo(padL + 12, yCrest);
-        ctx.closePath();
-        ctx.fill();
-        ctx.font = "700 8.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "bottom";
-        ctx.fillText("Humphreys 12.6k", padL + 15, yCrest - 1);
+        if (yCrest >= padT && yCrest <= padT + pH) {
+          ctx.beginPath();
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
+          ctx.lineWidth = 1.3;
+          ctx.moveTo(padL, yCrest);
+          ctx.lineTo(padL + pW, yCrest);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = "#38bdf8";
+          ctx.font = "700 8.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "bottom";
+          ctx.fillText("Humphreys 12.6k", padL + 4, yCrest - 1);
+        }
 
-        // ASBTP Summit Station (11,555 ft / 3,522 m) marker
+        // ASBTP station line
         const ySt = yOfZ(stElevM);
-        ctx.beginPath();
-        ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = "rgba(34, 197, 94, 0.85)";
-        ctx.lineWidth = 1.2;
-        ctx.moveTo(padL, ySt);
-        ctx.lineTo(padL + pW, ySt);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = "#4ade80";
-        ctx.font = "700 8.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "top";
-        ctx.fillText(`${state.stationId} ${(stElevM * M_TO_FT / 1000).toFixed(1)}k`, padL + 4, ySt + 2);
+        if (ySt >= padT && ySt <= padT + pH) {
+          ctx.beginPath();
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = "rgba(34, 197, 94, 0.85)";
+          ctx.lineWidth = 1.2;
+          ctx.moveTo(padL, ySt);
+          ctx.lineTo(padL + pW, ySt);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = "#4ade80";
+          ctx.font = "700 8.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "top";
+          ctx.fillText(`${state.stationId} ${(stElevM * M_TO_FT / 1000).toFixed(1)}k`, padL + 4, ySt + 2);
+        }
 
-        // Dewpoint curve (Td, green)
+        // Td curve
         ctx.beginPath();
         ctx.strokeStyle = "#4ade80";
         ctx.lineWidth = 1.8;
@@ -1034,7 +1024,7 @@
         }
         ctx.stroke();
 
-        // Temperature curve (T, coral red)
+        // T curve
         ctx.beginPath();
         ctx.strokeStyle = "#f87171";
         ctx.lineWidth = 2.2;
@@ -1050,29 +1040,30 @@
         ctx.stroke();
         ctx.restore();
 
-        // Left Y-axis altitude labels (kft MSL)
+        // Y-axis kft ticks dynamically matched to [zMin, zMax]
         ctx.fillStyle = "#94a3b8";
         ctx.font = "600 9px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "right";
         ctx.textBaseline = "middle";
-        const yTicksFt = [8, 10, 12, 14, 16, 18, 20, 22];
-        for (const kft of yTicksFt) {
+        const minKft = Math.ceil((zMin * M_TO_FT) / 1000);
+        const maxKft = Math.floor((zMax * M_TO_FT) / 1000);
+        const kftStep = (maxKft - minKft) > 9 ? 2 : 1;
+        for (let kft = minKft; kft <= maxKft; kft += kftStep) {
           const zm = (kft * 1000) / M_TO_FT;
-          if (zm < zMin + 80 || zm > zMax - 80) continue;
           ctx.fillText(`${kft}k`, padL - 4, yOfZ(zm));
         }
 
-        // Bottom X-axis temperature labels (°C)
+        // X-axis °C labels
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
-        const tStep = (tHi - tLo) > 50 ? 20 : 10;
+        const tStep = (tHi - tLo) > 40 ? 20 : 10;
         for (let tc = tLo; tc <= tHi; tc += tStep) {
           ctx.fillStyle = tc === 0 ? "#7dd3fc" : "#94a3b8";
-          ctx.fillText(`${tc}°`, xOfT(tc), padT + pH + 4);
+          ctx.fillText(`${tc}°`, xOfT(tc), padT + pH + 3);
         }
 
-        // Vertical Wind Barb Staff along right side
-        const staffX = padL + pW + 22;
+        // Vertical wind barb staff spaced cleanly across active levels
+        const staffX = padL + pW + 20;
         ctx.beginPath();
         ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
         ctx.lineWidth = 1;
@@ -1080,10 +1071,9 @@
         ctx.lineTo(staffX, padT + pH - 4);
         ctx.stroke();
 
-        // Select well-spaced levels so vertical barbs never overlap
-        const barbIndices = [0, 3, 6, 9, 11, 14, 17, 19, 22, 25];
-        for (const i of barbIndices) {
-          if (i >= levels.length) continue;
+        const stepIdx = Math.max(1, Math.floor(activeIndices.length / 8));
+        for (let k = 0; k < activeIndices.length; k += stepIdx) {
+          const i = activeIndices[k];
           const dir = profile.d ? profile.d[i] : null;
           const kt = profile.kt ? profile.kt[i] : null;
           if (!Number.isFinite(dir) || !Number.isFinite(kt)) continue;
@@ -1092,7 +1082,6 @@
           drawWindBarb(ctx, staffX, y, dir, kt, { color: bCol, lineWidth: 1.35, scale: 0.85 });
         }
 
-        // Compact wave diagnostics footer
         const m = profile.meta || {};
         const w38 = Number.isFinite(m.w38) ? `${m.w38.toFixed(0)} mph` : "—";
         const dth = Number.isFinite(m.dth) ? `${m.dth.toFixed(1)} K` : "—";
@@ -1105,6 +1094,7 @@
           `<span>Scorer: <strong>${sr}</strong></span>`;
       }
 
+      
       // =========================================================================
       // 3. Forecast-Priority Hover Interaction Mode
       // =========================================================================
