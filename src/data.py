@@ -1281,7 +1281,7 @@ def sync_bufkit_profiles(
     now_utc = pd.Timestamp(datetime.now(timezone.utc)).as_unit("ns")
     ret_cut = now_utc - pd.Timedelta(days=max(4, int(replay_days) + 2))
 
-    cache_name = f"bufkit_profiles_{key}_v1"
+    cache_name = f"bufkit_profiles_{key}_v2"
     cached = load_cache(cache_name, force_refresh=force_refresh)
     uniq_inits = sorted({(pd.Timestamp(t).tz_convert("UTC") if pd.Timestamp(t).tzinfo else pd.Timestamp(t, tz="UTC")).as_unit("ns") for t in target_inits})
     if not uniq_inits:
