@@ -1,5 +1,5 @@
 {
-  "model_updated_utc": "2026-12-15T02:52:34.170460+00:00",
+  "model_updated_utc": "2026-12-15T03:08:00.686161+00:00",
   "default_model_key": "hrrr",
   "model_runs": {
     "hrrr": {
@@ -32,9 +32,9 @@
       "elevation_m": 3522.0,
       "network_group": "MOUNTAIN_MESONET",
       "station_role": "control_station",
-      "latest_obs_gust_mph": 64.1,
-      "peak_forecast_gust_mph": 52.0,
-      "model_updated_utc": "2026-12-15T02:52:34.170460+00:00"
+      "latest_obs_gust_mph": 63.5,
+      "peak_forecast_gust_mph": 63.4,
+      "model_updated_utc": "2026-12-15T03:08:00.686161+00:00"
     },
     {
       "station_id": "ASBLS",
@@ -42,9 +42,9 @@
       "elevation_m": 2858.7,
       "network_group": "MOUNTAIN_MESONET",
       "station_role": "candidate_station",
-      "latest_obs_gust_mph": 23.4,
-      "peak_forecast_gust_mph": 24.8,
-      "model_updated_utc": "2026-12-15T02:52:34.170460+00:00"
+      "latest_obs_gust_mph": 12.2,
+      "peak_forecast_gust_mph": 38.1,
+      "model_updated_utc": "2026-12-15T03:08:00.686161+00:00"
     },
     {
       "station_id": "KFLG",
@@ -53,8 +53,8 @@
       "network_group": "ASOS_AWOS",
       "station_role": "control_station",
       "latest_obs_gust_mph": 0.0,
-      "peak_forecast_gust_mph": 8.7,
-      "model_updated_utc": "2026-12-15T02:52:34.170460+00:00"
+      "peak_forecast_gust_mph": 18.8,
+      "model_updated_utc": "2026-12-15T03:08:00.686161+00:00"
     }
   ]
 }
