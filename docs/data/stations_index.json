@@ -1,5 +1,5 @@
 {
-  "model_updated_utc": "2026-12-15T16:06:20.237521+00:00",
+  "model_updated_utc": "2026-12-15T16:34:58.834381+00:00",
   "default_model_key": "hrrr",
   "primary_target": "roll3h",
   "available_targets": [
@@ -40,7 +40,7 @@
       "source_tier": "virtual",
       "run_init_utc": "2026-12-15T12:00:00+00:00",
       "run_cycle_z": "12Z",
-      "horizon_hours": 118,
+      "horizon_hours": 120,
       "raw_gust_is_real": false,
       "bufkit_matched": true,
       "raw_gust_label": "Raw GFS Gust (BUFKIT)"
@@ -53,7 +53,7 @@
       "elevation_m": 3522.0,
       "network_group": "MOUNTAIN_MESONET",
       "station_role": "summit_ridge",
-      "latest_obs_gust_mph": 22.2,
+      "latest_obs_gust_mph": 20.6,
       "peak_forecast_gust_mph": 51.3
     }
   ]
