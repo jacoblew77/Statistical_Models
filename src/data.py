@@ -1,3 +1,4 @@
+import json
 import math
 import os
 import re
@@ -29,6 +30,13 @@ KFLG_ELEV_M = 2137.0
 HUMPHREYS_CREST_M = 3851.0
 MTN_PROMINENCE_M = HUMPHREYS_CREST_M - KFLG_ELEV_M
 NE_BARRIER_AZ_DEG = 35.0
+
+# Fixed MSL altitude grid (m) for compact BUFKIT vertical profile visualization
+# Includes exact ASBTP summit station (3,522 m) and Humphreys Peak crest (3,851 m)
+SOUNDING_LEVELS_M = [
+    2250, 2500, 2750, 3000, 3250, 3522, 3750, 3851,
+    4000, 4250, 4500, 4750, 5000, 5500, 6000, 6500, 7000,
+]
 
 GEO_CENTER_LAT = 35.25
 GEO_CENTER_LON = -111.68
@@ -316,15 +324,6 @@ def _parse_synoptic(payload: dict) -> pd.DataFrame:
 
 
 def clean_obs_qc(df: pd.DataFrame, stations: list[dict]) -> tuple[pd.DataFrame, dict]:
-    """
-    Two-tier observation QC before rolling peak aggregation:
-      1. Physical bounds [0, 125] mph.
-      2. Isolated telemetry spike (> +42 mph & > 2.6x centered 7-pt median) & single-point zero dropout.
-      3. Prolonged flat-zero / rime-icing outage filter on exposed summit ridges (elev >= 2800 m):
-         At 11,555 ft (ASBTP), consecutive runs of >= 3 sub-hourly reports stuck at <= 0.5 mph
-         (>= 30 min of literal 0.0-0.5 mph) reflect rime-iced or stuck anemometers rather than true
-         dead-calm summit air. Genuine light breezes (> 0.5 mph) are preserved intact.
-    """
     if df.empty:
         return df, {"bounds": 0, "spikes": 0, "single_zero": 0, "ridge_zero_outage": 0}
 
@@ -344,7 +343,6 @@ def clean_obs_qc(df: pd.DataFrame, stations: list[dict]) -> tuple[pd.DataFrame, 
     spike = (g - med7 > 42.0) & (g > 2.6 * np.maximum(med7, 5.0))
     single_zero = (g <= 0.5) & (med7 >= 15.0)
 
-    # Detect multi-reading stuck-zero runs on exposed high-ridge stations (elev >= 2800 m)
     ridge_zero_outage = np.zeros(len(work), dtype=bool)
     for sid, grp in work.groupby("station_id", sort=False):
         is_ridge = elev_map.get(str(sid), 2137.0) >= 2800.0
@@ -807,7 +805,7 @@ def _extract_zarr_batches(
 
 
 # =============================================================================
-# D. KFLG BUFKIT Vertical Soundings & Incremental Model Sync
+# D. KFLG BUFKIT Vertical Soundings, Profile Grid Extractor, & Model Sync
 # =============================================================================
 
 def _http_session() -> requests.Session:
@@ -817,6 +815,78 @@ def _http_session() -> requests.Session:
         s.headers.update({"User-Agent": "az-wind-mos/6.0 (Snowbowl mountain-wave lab)"})
         _THREAD_LOCAL.session = s
     return s
+
+
+def _extract_profile_grid(
+    p_in: np.ndarray,
+    tc_in: np.ndarray,
+    td_in: np.ndarray | None,
+    wd_in: np.ndarray,
+    sk_in: np.ndarray,
+    z_in: np.ndarray,
+    metrics: dict,
+) -> str | None:
+    """Interpolate vertical BUFKIT sounding onto fixed MSL levels (`SOUNDING_LEVELS_M`) as compact JSON."""
+    ok = (
+        np.isfinite(p_in) & np.isfinite(tc_in) & np.isfinite(wd_in) & np.isfinite(sk_in) & np.isfinite(z_in)
+        & (p_in > 50.0) & (p_in < 1100.0) & (tc_in > -100.0) & (tc_in < 65.0)
+        & (sk_in >= 0.0) & (sk_in < 350.0) & (z_in > 0.0) & (z_in < 30000.0)
+    )
+    if int(np.sum(ok)) < 8:
+        return None
+    p, tc, wd, sk, z = p_in[ok], tc_in[ok], wd_in[ok] % 360.0, sk_in[ok], z_in[ok]
+    td = td_in[ok] if td_in is not None else np.full(len(z), np.nan, dtype=float)
+
+    order = np.argsort(z)
+    p, tc, td, wd, sk, z = p[order], tc[order], td[order], wd[order], sk[order], z[order]
+    keep = np.concatenate(([True], np.diff(z) > 5.0))
+    p, tc, td, wd, sk, z = p[keep], tc[keep], td[keep], wd[keep], sk[keep], z[keep]
+    if len(z) < 8 or z[-1] < 5600.0:
+        return None
+
+    z_grid = np.asarray(SOUNDING_LEVELS_M, dtype=float)
+    valid_z = (z_grid >= (z[0] - 50.0)) & (z_grid <= (z[-1] + 50.0))
+
+    rad = np.deg2rad(wd)
+    u_kt = -sk * np.sin(rad)
+    v_kt = -sk * np.cos(rad)
+
+    p_i = np.interp(z_grid, z, p)
+    t_i = np.interp(z_grid, z, tc)
+    u_i = np.interp(z_grid, z, u_kt)
+    v_i = np.interp(z_grid, z, v_kt)
+    kt_i = np.hypot(u_i, v_i)
+    d_i = (np.rad2deg(np.arctan2(-u_i, -v_i)) + 360.0) % 360.0
+
+    td_ok = np.isfinite(td) & (td > -110.0) & (td < 65.0)
+    td_i = np.interp(z_grid, z[td_ok], td[td_ok]) if int(np.sum(td_ok)) >= 6 else np.full(len(z_grid), np.nan)
+
+    def _pack(arr: np.ndarray, ndigits: int = 1, as_int: bool = False) -> list:
+        out_l = []
+        for v, ok_lvl in zip(arr, valid_z):
+            if not ok_lvl or not np.isfinite(v):
+                out_l.append(None)
+            else:
+                out_l.append(int(round(float(v))) if as_int else round(float(v), ndigits))
+        return out_l
+
+    payload = {
+        "p": _pack(p_i, as_int=True),
+        "t": _pack(t_i, ndigits=1),
+        "td": _pack(td_i, ndigits=1),
+        "kt": _pack(kt_i, as_int=True),
+        "d": [int(round(float(v))) % 360 if (ok_lvl and np.isfinite(v)) else None for v, ok_lvl in zip(d_i, valid_z)],
+        "meta": {
+            "inv_base": metrics.get("snd_inv_base_msl_m"),
+            "inv_rel": metrics.get("snd_inv_rel_crest_m"),
+            "dth": metrics.get("snd_slab_dtheta_500m_k"),
+            "fi": metrics.get("snd_vosper_fi"),
+            "sr": metrics.get("snd_scorer_ratio"),
+            "w38": metrics.get("snd_wspd_3850m"),
+            "bk_g": metrics.get("snd_bufkit_gust_mph"),
+        },
+    }
+    return json.dumps(payload, separators=(",", ":"))
 
 
 def _sounding_metrics(p_in: np.ndarray, tc_in: np.ndarray, wd_in: np.ndarray, sk_in: np.ndarray, z_in: np.ndarray) -> dict | None:
@@ -992,7 +1062,13 @@ def _sounding_metrics(p_in: np.ndarray, tc_in: np.ndarray, wd_in: np.ndarray, sk
     }
 
 
-def _parse_bufkit(text: str, exp_init: pd.Timestamp | None, max_lead_h: float, strict: bool) -> list[dict]:
+def _parse_bufkit(
+    text: str,
+    exp_init: pd.Timestamp | None,
+    max_lead_h: float,
+    strict: bool,
+    profiles_only: bool = False,
+) -> list[dict]:
     if not text or "SNPARM" not in text:
         return []
     m_sn = _SNPARM_RE.search(text)
@@ -1003,6 +1079,7 @@ def _parse_bufkit(text: str, exp_init: pd.Timestamp | None, max_lead_h: float, s
         return []
     nc = len(parms)
     ip, it, idr, isk, ih = (parms.index(k) for k in ("PRES", "TMPC", "DRCT", "SKNT", "HGHT"))
+    idw = parms.index("DWPC") if "DWPC" in parms else None
 
     blocks: list[tuple[pd.Timestamp, list[float]]] = []
     in_tbl, wrap, cur_t, cur_v = False, False, None, []
@@ -1075,7 +1152,19 @@ def _parse_bufkit(text: str, exp_init: pd.Timestamp | None, max_lead_h: float, s
         mat = np.asarray(vals[: nr * nc], dtype=float).reshape(nr, nc)
         mat[mat <= -999.0] = np.nan
         m = _sounding_metrics(mat[:, ip], mat[:, it], mat[:, idr], mat[:, isk], mat[:, ih])
-        if m:
+        if not m:
+            continue
+        if profiles_only:
+            td_col = mat[:, idw] if idw is not None else None
+            pjson = _extract_profile_grid(mat[:, ip], mat[:, it], td_col, mat[:, idr], mat[:, isk], mat[:, ih], m)
+            if pjson:
+                rows.append({
+                    "init_time_utc": f_init,
+                    "valid_time_utc": vt,
+                    "lead_hours": float(round(lh)),
+                    "profile_json": pjson,
+                })
+        else:
             rows.append({"init_time_utc": f_init, "valid_time_utc": vt, "lead_hours": float(round(lh)), **m})
     return rows
 
@@ -1101,7 +1190,13 @@ def _dl_text(url: str) -> str | None:
     return None
 
 
-def _fetch_bufkit_cycle(model_key: str, init_utc: pd.Timestamp, max_lead_h: float, is_live: bool) -> list[dict]:
+def _fetch_bufkit_cycle(
+    model_key: str,
+    init_utc: pd.Timestamp,
+    max_lead_h: float,
+    is_live: bool,
+    profiles_only: bool = False,
+) -> list[dict]:
     def _arch_urls(ts: pd.Timestamp) -> list[str]:
         b = f"https://mtarchive.geol.iastate.edu/{ts:%Y/%m/%d}/bufkit/{ts:%H}"
         return [f"{b}/hrrr/hrrr_kflg.buf", f"{b}/hrrr/hrrr_flg.buf"] if model_key == "hrrr" else [
@@ -1110,7 +1205,7 @@ def _fetch_bufkit_cycle(model_key: str, init_utc: pd.Timestamp, max_lead_h: floa
 
     if not is_live:
         for u in _arch_urls(init_utc):
-            rows = _parse_bufkit(_dl_text(u) or "", init_utc, max_lead_h, strict=True)
+            rows = _parse_bufkit(_dl_text(u) or "", init_utc, max_lead_h, strict=True, profiles_only=profiles_only)
             if rows:
                 return rows
         return []
@@ -1123,22 +1218,31 @@ def _fetch_bufkit_cycle(model_key: str, init_utc: pd.Timestamp, max_lead_h: floa
             else ["https://meteor.geol.iastate.edu/~ckarsten/bufkit/data/gfs/gfs3_kflg.buf", f"ftp://ftp.meteo.psu.edu/pub/bufkit/GFS/{pts:%H}/gfs3_kflg.buf"]
         )
         for u in urls:
-            rows = _parse_bufkit(_dl_text(u) or "", init_utc, max_lead_h + 6.0, strict=False)
+            rows = _parse_bufkit(_dl_text(u) or "", init_utc, max_lead_h + 6.0, strict=False, profiles_only=profiles_only)
             if rows:
                 return rows
     return []
 
 
-def fetch_bufkit_inits(model_key: str, inits: list[pd.Timestamp], max_lead_h: float, workers: int = 6, is_live: bool = False) -> pd.DataFrame:
+def fetch_bufkit_inits(
+    model_key: str,
+    inits: list[pd.Timestamp],
+    max_lead_h: float,
+    workers: int = 6,
+    is_live: bool = False,
+    profiles_only: bool = False,
+) -> pd.DataFrame:
     uniq = sorted({(pd.Timestamp(t).tz_convert("UTC") if pd.Timestamp(t).tzinfo else pd.Timestamp(t, tz="UTC")).as_unit("ns") for t in inits})
+    empty_cols = ["init_time_utc", "valid_time_utc", "lead_hours", "profile_json"] if profiles_only else (["init_time_utc", "valid_time_utc", "lead_hours"] + BUFKIT_FEATURE_COLS)
     if not uniq:
-        return pd.DataFrame(columns=["init_time_utc", "valid_time_utc", "lead_hours"] + BUFKIT_FEATURE_COLS)
+        return pd.DataFrame(columns=empty_cols)
     t0, tot, done, matched, all_rows = time.monotonic(), len(uniq), 0, 0, []
     every = max(1, tot // 6)
-    tag = f"{model_key.upper()}_BUFKIT_{'LIVE' if is_live else 'HIST'}"
+    kind = "PROFILES" if profiles_only else "BUFKIT"
+    tag = f"{model_key.upper()}_{kind}_{'LIVE' if is_live else 'HIST'}"
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futs = [pool.submit(_fetch_bufkit_cycle, model_key, ts, max_lead_h, is_live) for ts in uniq]
+        futs = [pool.submit(_fetch_bufkit_cycle, model_key, ts, max_lead_h, is_live, profiles_only) for ts in uniq]
         for f in as_completed(futs):
             done += 1
             rows = f.result() or []
@@ -1149,12 +1253,54 @@ def fetch_bufkit_inits(model_key: str, inits: list[pd.Timestamp], max_lead_h: fl
                 log_progress(tag, done, tot, t0, detail=f"{done}/{tot} cycles | matched={matched}")
 
     if not all_rows:
-        return pd.DataFrame(columns=["init_time_utc", "valid_time_utc", "lead_hours"] + BUFKIT_FEATURE_COLS)
+        return pd.DataFrame(columns=empty_cols)
     out = pd.DataFrame(all_rows).drop_duplicates(["init_time_utc", "lead_hours"], keep="last").sort_values(["init_time_utc", "lead_hours"]).reset_index(drop=True)
     out["init_time_utc"] = _to_utc_ns(out["init_time_utc"])
     out["valid_time_utc"] = _to_utc_ns(out["valid_time_utc"])
     print(f"[{tag}] Matched {matched}/{tot} cycles -> {len(out):,} sounding-hours in {time.monotonic() - t0:.1f}s.", flush=True)
     return out
+
+
+def fetch_live_bufkit_profiles(model_key: str, init_utc: pd.Timestamp) -> pd.DataFrame:
+    """Fetch vertical BUFKIT sounding profiles for the active live HRRR/GFS forecast cycle."""
+    key = model_key.lower()
+    spec = MODEL_SPECS[key]
+    return fetch_bufkit_inits(key, [init_utc], float(spec["max_lead_hours"]), workers=1, is_live=True, profiles_only=True)
+
+
+def sync_bufkit_profiles(
+    model_key: str,
+    target_inits: list[pd.Timestamp],
+    replay_days: int = 14,
+    force_refresh: bool = False,
+) -> pd.DataFrame:
+    """Incrementally cache vertical BUFKIT profiles for the 14-day historical replay window."""
+    key = model_key.lower()
+    spec = MODEL_SPECS[key]
+    now_utc = pd.Timestamp(datetime.now(timezone.utc)).as_unit("ns")
+    ret_cut = now_utc - pd.Timedelta(days=max(4, int(replay_days) + 2))
+
+    cache_name = f"bufkit_profiles_{key}_v1"
+    cached = load_cache(cache_name, force_refresh=force_refresh)
+    uniq_inits = sorted({(pd.Timestamp(t).tz_convert("UTC") if pd.Timestamp(t).tzinfo else pd.Timestamp(t, tz="UTC")).as_unit("ns") for t in target_inits})
+    if not uniq_inits:
+        return cached
+
+    have = set(_to_utc_ns(cached["init_time_utc"]).dropna().unique()) if (not cached.empty and "init_time_utc" in cached.columns) else set()
+    missing = [t for t in uniq_inits if t not in have]
+
+    new_df = fetch_bufkit_inits(key, missing, float(spec["max_lead_hours"]), workers=6, is_live=False, profiles_only=True) if missing else pd.DataFrame()
+    merged = merge_and_trim(
+        cached,
+        [new_df] if not new_df.empty else [],
+        key_cols=["init_time_utc", "lead_hours"],
+        time_col="init_time_utc",
+        cutoff_utc=ret_cut,
+        sort_cols=["init_time_utc", "lead_hours"],
+    )
+    if not new_df.empty or force_refresh:
+        save_cache(cache_name, merged)
+    return merged
 
 
 def join_bufkit(nwp_df: pd.DataFrame, bk_df: pd.DataFrame | None, model_key: str, is_live: bool = False) -> pd.DataFrame:
