@@ -1,29 +1,11 @@
 [
   {
     "id": "ASBTP",
-    "name": "Snowbowl Top Patrol",
-    "lat": 35.32581,
-    "lon": -111.68559,
+    "name": "Arizona Snowbowl — Top Patrol (11,555 ft)",
+    "lat": 35.3316,
+    "lon": -111.6961,
     "elevation_m": 3522.0,
     "network_group": "MOUNTAIN_MESONET",
-    "station_role": "control_station"
-  },
-  {
-    "id": "ASBLS",
-    "name": "Little Spruce",
-    "lat": 35.33224,
-    "lon": -111.70983,
-    "elevation_m": 2858.7,
-    "network_group": "MOUNTAIN_MESONET",
-    "station_role": "candidate_station"
-  },
-  {
-    "id": "KFLG",
-    "name": "Flagstaff Pulliam Airport",
-    "lat": 35.1403,
-    "lon": -111.6692,
-    "elevation_m": 2137.0,
-    "network_group": "ASOS_AWOS",
-    "station_role": "control_station"
+    "station_role": "summit_ridge"
   }
 ]

@@ -3,22 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Northern Arizona Wind Gust MOS</title>
+  <title>Northern Arizona Wind Gust MOS Lab</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <style>
     :root {
       --bg: #070d19;
       --panel: #0e1627;
-      --panel-2: #131d33;
-      --border: #1e2d4a;
+      --panel-2: #131e35;
+      --border: #1e2e4d;
       --text: #e6eefc;
       --muted: #8ea1c2;
       --accent: #38bdf8;
-      --green: #22c55e;
-      --orange: #f59e0b;
-      --pill-bg: #162440;
-      --btn-bg: #172542;
-      --btn-hover: #21345c;
+      --btn-bg: #162440;
+      --btn-hover: #21365e;
     }
 
     * { box-sizing: border-box; }
@@ -31,50 +28,125 @@
       line-height: 1.45;
     }
 
-    .container {
-      max-width: 1460px;
+    .app-shell {
+      max-width: 1210px;
       margin: 0 auto;
-      padding: 18px 20px 40px;
+      padding: 18px 18px 42px;
+      display: grid;
+      grid-template-columns: 280px minmax(0, 880px);
+      gap: 18px;
+      align-items: start;
+      justify-content: center;
     }
 
-    .topbar {
+    /* Left Sidebar */
+    .sidebar {
+      position: sticky;
+      top: 16px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      margin-bottom: 18px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--border);
+      flex-direction: column;
+      gap: 16px;
     }
 
     .brand h1 {
       margin: 0;
-      font-size: 1.25rem;
+      font-size: 1.06rem;
       font-weight: 700;
       letter-spacing: -0.01em;
     }
 
     .brand .sub {
-      font-size: 0.82rem;
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .side-section {
+      border-top: 1px solid var(--border);
+      padding-top: 13px;
+    }
+
+    .side-label {
+      font-size: 0.71rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .station-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .station-card-btn {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 11px;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .station-card-btn:hover {
+      border-color: var(--accent);
+    }
+
+    .station-card-btn.active {
+      background: rgba(29, 78, 216, 0.28);
+      border-color: #3b82f6;
+    }
+
+    .st-row-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 0.86rem;
+    }
+
+    .st-elev {
+      font-size: 0.73rem;
+      color: #93c5fd;
+      font-weight: 600;
+    }
+
+    .st-name {
+      font-size: 0.75rem;
       color: var(--muted);
       margin-top: 2px;
     }
 
-    .controls-row {
+    .st-stats {
+      font-size: 0.73rem;
+      color: #cbd5e1;
+      margin-top: 5px;
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
+      justify-content: space-between;
     }
 
-    .seg-group {
-      display: inline-flex;
-      background: var(--panel);
+    .seg-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      background: var(--panel-2);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 9px;
       padding: 3px;
       gap: 3px;
+    }
+
+    .seg-row.cols-3 {
+      grid-template-columns: repeat(3, 1fr);
     }
 
     .seg-btn {
@@ -82,9 +154,9 @@
       border: none;
       background: transparent;
       color: var(--muted);
-      padding: 7px 13px;
-      border-radius: 7px;
-      font-size: 0.84rem;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 0.79rem;
       font-weight: 600;
       cursor: pointer;
       transition: background 0.15s, color 0.15s;
@@ -92,7 +164,6 @@
 
     .seg-btn:hover {
       color: var(--text);
-      background: rgba(56, 189, 248, 0.1);
     }
 
     .seg-btn.active {
@@ -100,12 +171,59 @@
       color: #ffffff;
     }
 
+    .side-select {
+      width: 100%;
+      background: #091020;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-size: 0.81rem;
+      font-weight: 600;
+    }
+
+    .overlay-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .overlay-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      color: #dbe7fb;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .overlay-item input {
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .swatch {
+      width: 12px;
+      height: 3px;
+      border-radius: 2px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    /* Main Column */
+    .main-col {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      min-width: 0;
+    }
+
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 18px 20px;
-      margin-bottom: 20px;
+      padding: 16px 18px;
     }
 
     .card-header {
@@ -113,124 +231,111 @@
       flex-wrap: wrap;
       align-items: flex-start;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       margin-bottom: 10px;
     }
 
-    .station-title {
+    .card-title {
       margin: 0;
-      font-size: 1.12rem;
+      font-size: 1.05rem;
       font-weight: 700;
     }
 
-    .station-meta {
-      margin-top: 3px;
-      font-size: 0.82rem;
+    .card-meta {
+      margin-top: 2px;
+      font-size: 0.79rem;
       color: var(--muted);
     }
 
     .badge-row {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
+      gap: 6px;
     }
 
     .pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      background: var(--pill-bg);
+      background: #162440;
       border: 1px solid #2b4570;
       color: #bae6fd;
-      padding: 5px 12px;
+      padding: 4px 10px;
       border-radius: 999px;
-      font-size: 0.8rem;
+      font-size: 0.76rem;
       font-weight: 600;
       white-space: nowrap;
     }
 
     .pill.muted {
-      color: var(--muted);
-      border-color: var(--border);
       background: var(--panel-2);
+      border-color: var(--border);
+      color: var(--muted);
     }
 
     .legend-bar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 16px;
-      margin: 6px 0 12px;
-      font-size: 0.82rem;
+      gap: 13px;
+      margin: 4px 0 10px;
+      font-size: 0.77rem;
       color: var(--muted);
     }
 
     .legend-item {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
     }
 
     .dot {
-      width: 10px;
-      height: 10px;
+      width: 9px;
+      height: 9px;
       border-radius: 50%;
-      display: inline-block;
-    }
-
-    .dot.obs { background: var(--orange); }
-    .dot.mos { background: var(--green); }
-    .dot.raw { background: var(--accent); }
-
-    .dash-swatch {
-      width: 16px;
-      height: 0;
-      border-top: 2px dashed #93c5fd;
       display: inline-block;
     }
 
     .chart-wrap {
       position: relative;
-      height: 410px;
+      height: 375px;
       width: 100%;
       background: #091020;
       border: 1px solid #16223a;
       border-radius: 10px;
-      padding: 12px 12px 6px;
+      padding: 10px 10px 4px;
     }
 
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
-      margin-top: 14px;
+      gap: 10px;
+      margin-top: 12px;
     }
 
     .kpi {
       background: var(--panel-2);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px 14px;
+      border-radius: 9px;
+      padding: 10px 12px;
     }
 
     .kpi-label {
-      font-size: 0.72rem;
+      font-size: 0.69rem;
       letter-spacing: 0.05em;
       text-transform: uppercase;
       color: var(--muted);
-      margin-bottom: 5px;
+      margin-bottom: 4px;
       font-weight: 600;
     }
 
     .kpi-val {
-      font-size: 1.12rem;
+      font-size: 1.02rem;
       font-weight: 700;
       color: var(--text);
     }
 
     .kpi-sub {
-      font-size: 0.76rem;
+      font-size: 0.73rem;
       color: var(--muted);
       margin-top: 2px;
     }
@@ -239,12 +344,12 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       background: var(--panel-2);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 10px 12px;
-      margin-bottom: 12px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
     }
 
     .action-btn {
@@ -252,12 +357,11 @@
       border: 1px solid #2b4570;
       background: var(--btn-bg);
       color: var(--text);
-      padding: 6px 11px;
-      border-radius: 8px;
-      font-size: 0.82rem;
+      padding: 5px 10px;
+      border-radius: 7px;
+      font-size: 0.79rem;
       font-weight: 600;
       cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
       white-space: nowrap;
     }
 
@@ -272,189 +376,981 @@
     }
 
     .action-btn.peak-btn {
-      background: rgba(245, 158, 11, 0.14);
+      background: rgba(245, 158, 11, 0.15);
       border-color: rgba(245, 158, 11, 0.55);
       color: #fcd34d;
     }
 
-    .action-btn.peak-btn:hover:not(:disabled) {
-      background: rgba(245, 158, 11, 0.25);
-      border-color: #fbbf24;
-    }
-
     .replay-slider {
-      flex: 1 1 220px;
+      flex: 1 1 160px;
       accent-color: var(--accent);
       cursor: pointer;
     }
 
     .replay-select {
-      background: #0b1324;
+      background: #091020;
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 10px;
-      font-size: 0.82rem;
-      min-width: 230px;
+      border-radius: 7px;
+      padding: 5px 8px;
+      font-size: 0.79rem;
+      min-width: 205px;
     }
 
     .status-note {
-      font-size: 0.82rem;
+      font-size: 0.77rem;
       color: var(--muted);
-      margin-top: 8px;
+      margin-top: 7px;
     }
 
     .error-banner {
       display: none;
-      background: rgba(220, 38, 38, 0.15);
+      background: rgba(220, 38, 38, 0.16);
       border: 1px solid rgba(248, 113, 113, 0.45);
       color: #fecaca;
       padding: 10px 14px;
       border-radius: 10px;
-      margin-bottom: 14px;
-      font-size: 0.86rem;
+      font-size: 0.84rem;
     }
 
-    @media (max-width: 900px) {
-      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .chart-wrap { height: 340px; }
-    }
-
-    @media (max-width: 560px) {
-      .kpi-grid { grid-template-columns: 1fr; }
+    @media (max-width: 980px) {
+      .app-shell {
+        grid-template-columns: 1fr;
+      }
+      .sidebar {
+        position: static;
+      }
+      .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header class="topbar">
+  <div class="app-shell">
+    <!-- Left Sidebar Controls -->
+    <aside class="sidebar">
       <div class="brand">
-        <h1>Northern Arizona Wind Gust MOS</h1>
-        <div class="sub" id="updated-subtitle">Loading latest NOAA AWS Zarr + BUFKIT forecast status...</div>
+        <h1>AZ Summit Wind MOS Lab</h1>
+        <div class="sub" id="updated-subtitle">Loading NOAA Zarr + BUFKIT...</div>
       </div>
-      <div class="controls-row">
-        <div class="seg-group" id="station-buttons" aria-label="Select Station"></div>
-        <div class="seg-group" id="model-buttons" aria-label="Select NWP Model">
+
+      <div class="side-section">
+        <div class="side-label">Stations</div>
+        <div class="station-list" id="station-list"></div>
+      </div>
+
+      <div class="side-section">
+        <div class="side-label">NWP Guidance</div>
+        <div class="seg-row" id="model-buttons">
           <button class="seg-btn active" data-model="hrrr">HRRR (48h)</button>
           <button class="seg-btn" data-model="gfs">GFS (5-Day)</button>
         </div>
       </div>
-    </header>
 
-    <div id="error-banner" class="error-banner"></div>
+      <div class="side-section">
+        <div class="side-label">Primary Target + PI80 Band</div>
+        <select class="side-select" id="primary-target-select" aria-label="Primary Target Window"></select>
+      </div>
 
-    <!-- Live Operational Forecast Card -->
-    <section class="card">
-      <div class="card-header">
-        <div>
-          <h2 class="station-title" id="live-title">Loading station...</h2>
-          <div class="station-meta" id="live-meta">—</div>
-        </div>
-        <div class="badge-row">
-          <span class="pill" id="live-run-pill">—</span>
-          <span class="pill muted" id="live-bufkit-pill" style="display:none;">BUFKIT Sounding Active</span>
+      <div class="side-section">
+        <div class="side-label">Overlay Window Methods</div>
+        <div class="overlay-list" id="overlay-checkboxes"></div>
+        <label class="overlay-item" style="margin-top:8px;">
+          <input type="checkbox" id="toggle-target-obs" checked />
+          <span>Show Observed Peak (×) in Replay</span>
+        </label>
+      </div>
+
+      <div class="side-section">
+        <div class="side-label">Y-Axis Scale (mph)</div>
+        <div class="seg-row cols-3" id="yscale-buttons">
+          <button class="seg-btn active" data-ymax="100">0–100</button>
+          <button class="seg-btn" data-ymax="120">0–120</button>
+          <button class="seg-btn" data-ymax="0">Auto</button>
         </div>
       </div>
 
-      <div class="legend-bar">
-        <span class="legend-item"><span class="dot obs"></span>Obs Gust Points (sub-hourly)</span>
-        <span class="legend-item"><span class="dot mos"></span>MOS Gust Forecast + PI80</span>
-        <span class="legend-item"><span class="dot raw"></span><span id="live-raw-legend">Raw NWP Surface Gust</span></span>
-      </div>
-
-      <div class="chart-wrap">
-        <canvas id="live-chart"></canvas>
-      </div>
-
-      <div class="kpi-grid">
-        <div class="kpi">
-          <div class="kpi-label">Latest Obs Gust</div>
-          <div class="kpi-val" id="kpi-latest-obs">—</div>
-          <div class="kpi-sub" id="kpi-latest-obs-time">—</div>
-        </div>
-        <div class="kpi">
-          <div class="kpi-label" id="kpi-peak-label">Peak MOS Gust</div>
-          <div class="kpi-val" id="kpi-peak-mos">—</div>
-          <div class="kpi-sub" id="kpi-peak-mos-sub">—</div>
-        </div>
-        <div class="kpi">
-          <div class="kpi-label" id="kpi-run-label">Active NWP Run</div>
-          <div class="kpi-val" id="kpi-active-run">—</div>
-          <div class="kpi-sub" id="kpi-active-run-sub">—</div>
-        </div>
-        <div class="kpi">
-          <div class="kpi-label">Recent Obs Points (36h)</div>
-          <div class="kpi-val" id="kpi-obs-count">—</div>
-          <div class="kpi-sub" id="kpi-raw-source-sub">—</div>
+      <div class="side-section">
+        <div class="side-label">Forecast X-Window</div>
+        <div class="seg-row cols-3" id="xwin-buttons">
+          <button class="seg-btn" data-xwin="48">48h</button>
+          <button class="seg-btn active" data-xwin="96">96h</button>
+          <button class="seg-btn" data-xwin="120">Full</button>
         </div>
       </div>
-    </section>
+    </aside>
 
-    <!-- Authentic Historical Forecast Init Replay Card -->
-    <section class="card">
-      <div class="card-header">
-        <div>
-          <h2 class="station-title">Historical Forecast Init Replay</h2>
-          <div class="station-meta">
-            Authentic archived NOAA init runs verified against sub-hourly anemometer gusts (12h pre-init context shown)
+    <!-- Main Narrower Graph Column -->
+    <main class="main-col">
+      <div id="error-banner" class="error-banner"></div>
+
+      <!-- Live Forecast Card -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title" id="live-title">Loading station...</h2>
+            <div class="card-meta" id="live-meta">—</div>
+          </div>
+          <div class="badge-row">
+            <span class="pill" id="live-run-pill">—</span>
+            <span class="pill muted" id="live-bufkit-pill" style="display:none;">BUFKIT Active</span>
           </div>
         </div>
-        <div class="badge-row">
-          <span class="pill" id="replay-span-pill">Loading archive...</span>
-          <span class="pill muted" id="replay-peak-note" style="display:none;">—</span>
-          <span class="pill muted" id="replay-yscale-pill" style="display:none;">Y-Axis Locked</span>
-        </div>
-      </div>
 
-      <div class="replay-toolbar">
-        <button class="action-btn" id="replay-prev" title="Previous archived init">◀ Prev</button>
-        <input class="replay-slider" id="replay-slider" type="range" min="0" max="0" value="0" />
-        <button class="action-btn" id="replay-next" title="Next archived init">Next ▶</button>
-        <select class="replay-select" id="replay-select" aria-label="Archived Init Cycle"></select>
-        <button class="action-btn peak-btn" id="replay-peak-btn" title="Jump ~18–24h before the peak observed gust in the replay window">
-          ⚡ Peak Obs Run
-        </button>
-        <button class="action-btn" id="replay-latest-btn" title="Jump to newest archived init">Latest</button>
-      </div>
+        <div class="legend-bar" id="live-legend"></div>
 
-      <div class="legend-bar">
-        <span class="legend-item"><span class="dot obs"></span>Obs Gust Points (sub-hourly)</span>
-        <span class="legend-item"><span class="dot mos"></span>MOS Gust Forecast + PI80</span>
-        <span class="legend-item"><span class="dot raw"></span><span id="replay-raw-legend">Raw NWP Surface Gust</span></span>
-        <span class="legend-item"><span class="dash-swatch"></span>Archived Init Time</span>
-      </div>
+        <div class="chart-wrap">
+          <canvas id="live-chart"></canvas>
+        </div>
 
-      <div class="chart-wrap">
-        <canvas id="replay-chart"></canvas>
-      </div>
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-label">Latest Obs Gust</div>
+            <div class="kpi-val" id="kpi-latest-obs">—</div>
+            <div class="kpi-sub" id="kpi-latest-obs-time">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label" id="kpi-peak-label">Peak Primary MOS</div>
+            <div class="kpi-val" id="kpi-peak-mos">—</div>
+            <div class="kpi-sub" id="kpi-peak-mos-sub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Active NWP Cycle</div>
+            <div class="kpi-val" id="kpi-active-run">—</div>
+            <div class="kpi-sub" id="kpi-active-run-sub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Raw Guidance Peak</div>
+            <div class="kpi-val" id="kpi-raw-peak">—</div>
+            <div class="kpi-sub" id="kpi-raw-source-sub">—</div>
+          </div>
+        </div>
+      </section>
 
-      <div class="kpi-grid">
-        <div class="kpi">
-          <div class="kpi-label">Archived Init Cycle</div>
-          <div class="kpi-val" id="rkpi-init">—</div>
-          <div class="kpi-sub" id="rkpi-horizon">—</div>
+      <!-- Historical Init Replay Card -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Historical Forecast Init Replay</h2>
+            <div class="card-meta">
+              Authentic archived NOAA runs overlaid against sub-hourly anemometer gusts (12h pre-init context)
+            </div>
+          </div>
+          <div class="badge-row">
+            <span class="pill" id="replay-span-pill">Loading archive...</span>
+            <span class="pill muted" id="replay-peak-note" style="display:none;">—</span>
+          </div>
         </div>
-        <div class="kpi">
-          <div class="kpi-label">Replay MOS MAE (vs Raw)</div>
-          <div class="kpi-val" id="rkpi-mae">—</div>
-          <div class="kpi-sub" id="rkpi-bias">—</div>
-        </div>
-        <div class="kpi">
-          <div class="kpi-label">Replay PI80 Coverage</div>
-          <div class="kpi-val" id="rkpi-pi80">—</div>
-          <div class="kpi-sub" id="rkpi-verif-n">—</div>
-        </div>
-        <div class="kpi">
-          <div class="kpi-label">Peak Obs vs MOS Peak</div>
-          <div class="kpi-val" id="rkpi-peaks">—</div>
-          <div class="kpi-sub" id="rkpi-raw-peak">—</div>
-        </div>
-      </div>
 
-      <div class="status-note" id="replay-status-note"></div>
-    </section>
+        <div class="replay-toolbar">
+          <button class="action-btn" id="replay-prev">◀ Prev</button>
+          <input class="replay-slider" id="replay-slider" type="range" min="0" max="0" value="0" />
+          <button class="action-btn" id="replay-next">Next ▶</button>
+          <select class="replay-select" id="replay-select" aria-label="Archived Init Cycle"></select>
+          <button class="action-btn peak-btn" id="replay-peak-btn">⚡ Peak Obs Run</button>
+          <button class="action-btn" id="replay-latest-btn">Latest</button>
+        </div>
+
+        <div class="legend-bar" id="replay-legend"></div>
+
+        <div class="chart-wrap">
+          <canvas id="replay-chart"></canvas>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-label">Archived Init</div>
+            <div class="kpi-val" id="rkpi-init">—</div>
+            <div class="kpi-sub" id="rkpi-horizon">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Primary MAE (vs Raw)</div>
+            <div class="kpi-val" id="rkpi-mae">—</div>
+            <div class="kpi-sub" id="rkpi-bias">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Primary PI80 Coverage</div>
+            <div class="kpi-val" id="rkpi-pi80">—</div>
+            <div class="kpi-sub" id="rkpi-verif-n">—</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Peak Obs vs Primary</div>
+            <div class="kpi-val" id="rkpi-peaks">—</div>
+            <div class="kpi-sub" id="rkpi-raw-peak">—</div>
+          </div>
+        </div>
+
+        <div class="status-note" id="replay-status-note"></div>
+      </section>
+    </main>
   </div>
 
-  <script src="app.js"></script>
+  <script>
+    (() => {
+      "use strict";
+
+      const TZ = "America/Phoenix";
+      const HOUR_MS = 3600 * 1000;
+
+      const TARGET_STYLE = {
+        roll3h:    { color: "#22c55e", fill: "rgba(34, 197, 94, 0.16)",  short: "3h Peak" },
+        roll1h:    { color: "#a855f7", fill: "rgba(168, 85, 247, 0.15)", short: "1h Peak" },
+        subhourly: { color: "#eab308", fill: "rgba(234, 179, 8, 0.14)",  short: "Sub-Hourly" },
+        roll6h:    { color: "#fb7185", fill: "rgba(251, 113, 133, 0.14)", short: "6h Peak" },
+      };
+
+      const state = {
+        index: null,
+        stationId: "ASBTP",
+        modelKey: "hrrr",
+        primaryTarget: "roll3h",
+        availableTargets: [],
+        enabledTargets: new Set(["subhourly", "roll1h", "roll3h", "roll6h"]),
+        showTargetObs: true,
+        lockedYMax: 100, // Locked 0-100 mph by default
+        xWindowHours: 96, // Squishes 120h GFS x-axis cleanly to 96h by default (48h / 96h / 120h)
+        liveCache: {},
+        replayCache: {},
+        replayInits: [],
+        replayIdx: 0,
+        liveChart: null,
+        replayChart: null,
+      };
+
+      const verticalLinePlugin = {
+        id: "verticalLinePlugin",
+        afterDatasetsDraw(chart, _args, opts) {
+          if (!opts || !Number.isFinite(opts.xValue)) return;
+          const xScale = chart.scales.x;
+          const yScale = chart.scales.y;
+          if (!xScale || !yScale) return;
+          const xPx = xScale.getPixelForValue(opts.xValue);
+          if (xPx < xScale.left || xPx > xScale.right) return;
+
+          const ctx = chart.ctx;
+          ctx.save();
+          ctx.beginPath();
+          ctx.setLineDash([5, 5]);
+          ctx.lineWidth = 1.4;
+          ctx.strokeStyle = opts.color || "rgba(147, 197, 253, 0.85)";
+          ctx.moveTo(xPx, yScale.top);
+          ctx.lineTo(xPx, yScale.bottom);
+          ctx.stroke();
+
+          if (opts.label) {
+            ctx.setLineDash([]);
+            ctx.font = "600 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+            ctx.fillStyle = opts.labelColor || "#dbeafe";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "bottom";
+            ctx.fillText(opts.label, xPx, Math.max(11, yScale.top - 3));
+          }
+          ctx.restore();
+        },
+      };
+      Chart.register(verticalLinePlugin);
+
+      function fmtMstShort(ms) {
+        const parts = new Intl.DateTimeFormat("en-US", {
+          timeZone: TZ, weekday: "short", month: "numeric", day: "numeric", hour: "numeric", hour12: true,
+        }).formatToParts(new Date(ms));
+        const m = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+        return `${m.weekday} ${m.month}/${m.day} ${m.hour}${(m.dayPeriod || "").toLowerCase()}`;
+      }
+
+      function fmtMstFull(ms) {
+        return `${new Intl.DateTimeFormat("en-US", {
+          timeZone: TZ, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true,
+        }).format(new Date(ms))} MST`;
+      }
+
+      function fmtMstDate(ms) {
+        return new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short", day: "numeric" }).format(new Date(ms));
+      }
+
+      function fmtCycleZ(ms) {
+        return `${String(new Date(ms).getUTCHours()).padStart(2, "0")}Z`;
+      }
+
+      function showError(msg) {
+        const el = document.getElementById("error-banner");
+        el.textContent = msg || "";
+        el.style.display = msg ? "block" : "none";
+      }
+
+      async function fetchJson(url) {
+        const resp = await fetch(`${url}?t=${Date.now()}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
+        return resp.json();
+      }
+
+      async function getLive(sid) {
+        if (!state.liveCache[sid]) state.liveCache[sid] = await fetchJson(`data/${sid}.json`);
+        return state.liveCache[sid];
+      }
+
+      async function getReplay(sid) {
+        if (!state.replayCache[sid]) state.replayCache[sid] = await fetchJson(`data/${sid}_replay.json`);
+        return state.replayCache[sid];
+      }
+
+      function buildLegendHtml(rawLabel, includeTargetObs) {
+        const items = [`<span class="legend-item"><span class="dot" style="background:#f59e0b;"></span>Sub-Hourly Obs</span>`];
+        if (includeTargetObs && state.showTargetObs && state.primaryTarget !== "subhourly") {
+          items.push(`<span class="legend-item"><strong style="color:#f8fafc;font-size:0.85rem;">×</strong>Obs ${(TARGET_STYLE[state.primaryTarget] || {}).short || "Peak"}</span>`);
+        }
+        for (const t of state.availableTargets) {
+          if (!state.enabledTargets.has(t.key)) continue;
+          const st = TARGET_STYLE[t.key] || { color: "#22c55e", short: t.key };
+          const isPri = t.key === state.primaryTarget;
+          items.push(
+            `<span class="legend-item"><span class="swatch" style="background:${st.color};height:${isPri ? 4 : 2}px;"></span>` +
+            `${st.short}${isPri ? " + PI80" : ""}</span>`
+          );
+        }
+        items.push(`<span class="legend-item"><span class="swatch" style="background:#38bdf8;border-top:2px dashed #38bdf8;background:transparent;"></span>${rawLabel}</span>`);
+        return items.join("");
+      }
+
+      function chartOptions({ minX, maxX, autoMaxY, vLineOpts }) {
+        const locked = state.lockedYMax > 0;
+        const yMax = locked ? state.lockedYMax : autoMaxY;
+        return {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          layout: { padding: { top: 16, right: 10, bottom: 2, left: 2 } },
+          interaction: { mode: "nearest", axis: "x", intersect: false },
+          plugins: {
+            legend: { display: false },
+            verticalLinePlugin: vLineOpts,
+            tooltip: {
+              backgroundColor: "rgba(9, 16, 32, 0.96)",
+              borderColor: "#2b4570",
+              borderWidth: 1,
+              padding: 9,
+              callbacks: {
+                title(items) { return items.length ? fmtMstFull(items[0].parsed.x) : ""; },
+                label(ctx) {
+                  const ds = ctx.dataset;
+                  if (ds._hideTooltip) return null;
+                  const y = ctx.parsed.y;
+                  if (!Number.isFinite(y)) return null;
+                  if (ds._isPrimary && ctx.raw && Number.isFinite(ctx.raw.q10)) {
+                    return `${ds.label}: ${y.toFixed(1)} mph (PI80: ${ctx.raw.q10.toFixed(1)}–${ctx.raw.q90.toFixed(1)})`;
+                  }
+                  return `${ds.label}: ${y.toFixed(1)} mph`;
+                },
+              },
+            },
+          },
+          scales: {
+            x: {
+              type: "linear",
+              min: minX,
+              max: maxX,
+              grid: { color: "rgba(148, 163, 184, 0.08)" },
+              ticks: {
+                color: "#94a3b8",
+                maxTicksLimit: 7,
+                maxRotation: 22,
+                minRotation: 14,
+                font: { size: 10.5 },
+                callback: (v) => fmtMstShort(v),
+              },
+            },
+            y: {
+              min: 0,
+              max: yMax,
+              grid: { color: "rgba(148, 163, 184, 0.1)" },
+              ticks: {
+                color: "#94a3b8",
+                stepSize: 10,
+                font: { size: 10.5 },
+              },
+              title: {
+                display: true,
+                text: "Wind Gust (mph)",
+                color: "#94a3b8",
+                font: { size: 10.5, weight: "600" },
+              },
+            },
+          },
+        };
+      }
+
+      function renderLive(liveData) {
+        const mk = state.modelKey;
+        const mBlock = (liveData.models && liveData.models[mk]) || {};
+        const runMeta = (liveData.model_runs && liveData.model_runs[mk]) || {};
+        const rawLabel = mBlock.raw_gust_label || runMeta.raw_gust_label || `Raw ${mk.toUpperCase()} Gust`;
+
+        document.getElementById("live-title").textContent = `${liveData.station_id} — ${liveData.name}`;
+        document.getElementById("live-meta").textContent =
+          `Elev: ${liveData.elevation_m} m | Role: ${liveData.station_role} | Primary: ${(TARGET_STYLE[state.primaryTarget] || {}).short || state.primaryTarget}`;
+        document.getElementById("live-legend").innerHTML = buildLegendHtml(rawLabel, false);
+
+        const initMs = runMeta.run_init_utc ? Date.parse(runMeta.run_init_utc) : null;
+        const runStr = initMs ? `${mk.toUpperCase()} ${runMeta.run_cycle_z || fmtCycleZ(initMs)} • ${fmtMstShort(initMs)}` : `${mk.toUpperCase()}`;
+        document.getElementById("live-run-pill").textContent = runStr;
+
+        const bkPill = document.getElementById("live-bufkit-pill");
+        bkPill.style.display = "inline-flex";
+        bkPill.textContent = runMeta.bufkit_matched ? "BUFKIT Sounding Active" : "Core Zarr Active";
+
+        const validMs = (mBlock.valid_utc || []).map((u) => Date.parse(u));
+        const leads = mBlock.lead_hours || [];
+        const maxLeadAllowed = mk === "hrrr" ? 48 : state.xWindowHours;
+
+        const keepIdx = [];
+        for (let i = 0; i < validMs.length; i++) {
+          if (Number.isFinite(validMs[i]) && (leads[i] ?? 0) <= maxLeadAllowed) keepIdx.push(i);
+        }
+
+        const obsPts = (liveData.subhourly_obs || [])
+          .map((p) => ({ x: Date.parse(p.timestamp_utc), y: p.obs_gust_mph }))
+          .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+
+        const rawSeries = keepIdx.map((i) => ({ x: validMs[i], y: (mBlock.raw || [])[i] }));
+        const datasets = [];
+        let autoMax = 40;
+
+        // Primary PI80 band first
+        const priObj = (mBlock.targets && mBlock.targets[state.primaryTarget]) || null;
+        const priStyle = TARGET_STYLE[state.primaryTarget] || TARGET_STYLE.roll3h;
+        if (priObj) {
+          const q90S = keepIdx.map((i) => ({ x: validMs[i], y: priObj.q90[i] }));
+          const q10S = keepIdx.map((i) => ({ x: validMs[i], y: priObj.q10[i] }));
+          q90S.forEach((p) => { if (p.y > autoMax) autoMax = p.y; });
+          datasets.push(
+            { label: "PI80 Upper", data: q90S, borderColor: "transparent", backgroundColor: priStyle.fill, pointRadius: 0, fill: "+1", tension: 0.15, order: 8, _hideTooltip: true },
+            { label: "PI80 Lower", data: q10S, borderColor: "transparent", backgroundColor: "transparent", pointRadius: 0, fill: false, tension: 0.15, order: 8, _hideTooltip: true }
+          );
+        }
+
+        // Raw NWP dashed curve
+        datasets.push({
+          label: rawLabel,
+          data: rawSeries,
+          borderColor: "#38bdf8",
+          borderWidth: 1.5,
+          borderDash: [5, 4],
+          pointRadius: 0,
+          fill: false,
+          tension: 0.12,
+          order: 6,
+        });
+
+        // All enabled target window MOS curves
+        for (const t of state.availableTargets) {
+          if (!state.enabledTargets.has(t.key)) continue;
+          const tobj = mBlock.targets && mBlock.targets[t.key];
+          if (!tobj) continue;
+          const st = TARGET_STYLE[t.key] || { color: "#22c55e", short: t.key };
+          const isPri = t.key === state.primaryTarget;
+          const pts = keepIdx.map((i) => ({ x: validMs[i], y: tobj.mos[i], q10: tobj.q10[i], q90: tobj.q90[i] }));
+          pts.forEach((p) => { if (p.y > autoMax) autoMax = p.y; });
+          datasets.push({
+            label: `MOS ${st.short}`,
+            data: pts,
+            borderColor: st.color,
+            borderWidth: isPri ? 2.6 : 1.5,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            fill: false,
+            tension: 0.12,
+            order: isPri ? 2 : 4,
+            _isPrimary: isPri,
+          });
+        }
+
+        obsPts.forEach((p) => { if (p.y > autoMax) autoMax = p.y; });
+        datasets.push({
+          label: "Sub-Hourly Obs",
+          type: "scatter",
+          data: obsPts,
+          backgroundColor: "#f59e0b",
+          borderColor: "#f59e0b",
+          pointRadius: 2.5,
+          order: 1,
+        });
+
+        const nowMs = obsPts.length ? obsPts[obsPts.length - 1].x : Date.now();
+        const minX = obsPts.length ? Math.max(obsPts[0].x, nowMs - 18 * HOUR_MS) : (validMs[0] || Date.now());
+        const maxX = keepIdx.length ? validMs[keepIdx[keepIdx.length - 1]] + HOUR_MS : nowMs + 48 * HOUR_MS;
+
+        if (state.liveChart) state.liveChart.destroy();
+        state.liveChart = new Chart(document.getElementById("live-chart").getContext("2d"), {
+          type: "line",
+          data: { datasets },
+          options: chartOptions({
+            minX,
+            maxX,
+            autoMaxY: Math.ceil((autoMax + 5) / 10) * 10,
+            vLineOpts: { xValue: nowMs, label: "NOW", color: "rgba(226, 232, 240, 0.55)" },
+          }),
+        });
+
+        const lastObs = obsPts.length ? obsPts[obsPts.length - 1] : null;
+        document.getElementById("kpi-latest-obs").textContent = lastObs ? `${lastObs.y.toFixed(1)} mph` : "—";
+        document.getElementById("kpi-latest-obs-time").textContent = lastObs ? fmtMstShort(lastObs.x) : "—";
+
+        let peakPri = null;
+        if (priObj) {
+          for (const i of keepIdx) {
+            if (!peakPri || priObj.mos[i] > peakPri.mos) {
+              peakPri = { mos: priObj.mos[i], q90: priObj.q90[i], x: validMs[i] };
+            }
+          }
+        }
+        const rawPk = rawSeries.length ? Math.max(...rawSeries.map((p) => p.y || 0)) : null;
+        document.getElementById("kpi-peak-label").textContent = `Peak ${priStyle.short} MOS`;
+        document.getElementById("kpi-peak-mos").textContent = peakPri ? `${peakPri.mos.toFixed(1)} mph` : "—";
+        document.getElementById("kpi-peak-mos-sub").textContent = peakPri ? `PI80 to ${peakPri.q90.toFixed(1)} • ${fmtMstShort(peakPri.x)}` : "—";
+        document.getElementById("kpi-active-run").textContent = runMeta.run_cycle_z ? `${mk.toUpperCase()} ${runMeta.run_cycle_z}` : mk.toUpperCase();
+        document.getElementById("kpi-active-run-sub").textContent = `Showing 0–${Math.min(runMeta.horizon_hours || maxLeadAllowed, maxLeadAllowed)}h`;
+        document.getElementById("kpi-raw-peak").textContent = rawPk !== null ? `${rawPk.toFixed(1)} mph` : "—";
+        document.getElementById("kpi-raw-source-sub").textContent = rawLabel;
+      }
+
+      function findPeakObs(obsPairs) {
+        if (!obsPairs || !obsPairs.length) return null;
+        let best = obsPairs[0];
+        for (let i = 1; i < obsPairs.length; i++) {
+          if (obsPairs[i][1] > best[1]) best = obsPairs[i];
+        }
+        return { ms: best[0], gust: best[1] };
+      }
+
+      function setupReplayControls(replayData, preserveInitMs = null) {
+        const mBlock = (replayData.models && replayData.models[state.modelKey]) || {};
+        const initsMs = Object.keys(mBlock.inits || {}).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+        state.replayInits = initsMs;
+
+        const sel = document.getElementById("replay-select");
+        const slider = document.getElementById("replay-slider");
+        sel.innerHTML = "";
+
+        if (!initsMs.length) {
+          document.getElementById("replay-span-pill").textContent = "0 runs";
+          renderReplay(replayData);
+          return;
+        }
+
+        document.getElementById("replay-span-pill").textContent =
+          `${initsMs.length} runs • ${fmtMstDate(initsMs[0])} – ${fmtMstDate(initsMs[initsMs.length - 1])}`;
+
+        const pk = findPeakObs(replayData.obs || []);
+        const pkPill = document.getElementById("replay-peak-note");
+        if (pk) {
+          pkPill.textContent = `14d Peak: ${pk.gust.toFixed(1)} mph (${fmtMstShort(pk.ms)})`;
+          pkPill.style.display = "inline-flex";
+        }
+
+        initsMs.forEach((ms, idx) => {
+          const opt = document.createElement("option");
+          opt.value = String(idx);
+          opt.textContent = `${fmtMstFull(ms)} (${fmtCycleZ(ms)})`;
+          sel.appendChild(opt);
+        });
+        slider.min = "0";
+        slider.max = String(initsMs.length - 1);
+
+        if (preserveInitMs !== null) {
+          let bestI = initsMs.length - 1;
+          let bestD = Infinity;
+          initsMs.forEach((ms, idx) => {
+            const d = Math.abs(ms - preserveInitMs);
+            if (d < bestD) { bestD = d; bestI = idx; }
+          });
+          state.replayIdx = bestI;
+        } else {
+          const target = initsMs[initsMs.length - 1] - 24 * HOUR_MS;
+          state.replayIdx = Math.max(0, initsMs.findIndex((ms) => ms >= target));
+        }
+        syncReplayUI(replayData);
+      }
+
+      function syncReplayUI(replayData) {
+        const n = state.replayInits.length;
+        state.replayIdx = n ? Math.max(0, Math.min(state.replayIdx, n - 1)) : 0;
+        document.getElementById("replay-slider").value = String(state.replayIdx);
+        document.getElementById("replay-select").value = String(state.replayIdx);
+        document.getElementById("replay-prev").disabled = state.replayIdx <= 0;
+        document.getElementById("replay-next").disabled = state.replayIdx >= n - 1;
+        renderReplay(replayData);
+      }
+
+      function renderReplay(replayData) {
+        const mk = state.modelKey;
+        const mBlock = (replayData.models && replayData.models[mk]) || {};
+        const rawLabel = mBlock.raw_gust_label || `Raw ${mk.toUpperCase()} Gust`;
+        document.getElementById("replay-legend").innerHTML = buildLegendHtml(rawLabel, true);
+
+        if (state.replayChart) {
+          state.replayChart.destroy();
+          state.replayChart = null;
+        }
+        if (!state.replayInits.length) return;
+
+        const initMs = state.replayInits[state.replayIdx];
+        const runObj = (mBlock.inits && mBlock.inits[String(initMs)]) || {};
+        const leadsAll = runObj.leads || [];
+        const rawAll = runObj.raw || [];
+        const maxLeadAllowed = mk === "hrrr" ? 48 : state.xWindowHours;
+
+        const keepIdx = [];
+        for (let i = 0; i < leadsAll.length; i++) {
+          if (leadsAll[i] <= maxLeadAllowed) keepIdx.push(i);
+        }
+
+        const winStart = initMs - 12 * HOUR_MS;
+        const shownMaxLead = keepIdx.length ? leadsAll[keepIdx[keepIdx.length - 1]] : maxLeadAllowed;
+        const winEnd = initMs + shownMaxLead * HOUR_MS;
+
+        const subObs = (replayData.obs || [])
+          .filter((p) => p[0] >= winStart && p[0] <= winEnd)
+          .map((p) => ({ x: p[0], y: p[1] }));
+
+        const targetObsRaw = (replayData.obs_targets && replayData.obs_targets[state.primaryTarget]) || null;
+        const targetObsPts = targetObsRaw
+          ? targetObsRaw.filter((p) => p[0] >= winStart && p[0] <= winEnd).map((p) => ({ x: p[0], y: p[1] }))
+          : [];
+
+        const datasets = [];
+        let autoMax = 45;
+
+        const priArr = (runObj.targets && runObj.targets[state.primaryTarget]) || null;
+        const priStyle = TARGET_STYLE[state.primaryTarget] || TARGET_STYLE.roll3h;
+        const priByHour = new Map();
+
+        if (priArr) {
+          const q90S = keepIdx.map((i) => ({ x: initMs + leadsAll[i] * HOUR_MS, y: priArr[i][2] }));
+          const q10S = keepIdx.map((i) => ({ x: initMs + leadsAll[i] * HOUR_MS, y: priArr[i][1] }));
+          q90S.forEach((p) => { if (p.y > autoMax) autoMax = p.y; });
+          datasets.push(
+            { label: "PI80 Upper", data: q90S, borderColor: "transparent", backgroundColor: priStyle.fill, pointRadius: 0, fill: "+1", tension: 0.15, order: 8, _hideTooltip: true },
+            { label: "PI80 Lower", data: q10S, borderColor: "transparent", backgroundColor: "transparent", pointRadius: 0, fill: false, tension: 0.15, order: 8, _hideTooltip: true }
+          );
+          for (const i of keepIdx) {
+            if (leadsAll[i] >= 1) {
+              const x = initMs + leadsAll[i] * HOUR_MS;
+              priByHour.set(Math.floor(x / HOUR_MS), { mos: priArr[i][0], q10: priArr[i][1], q90: priArr[i][2], raw: rawAll[i] });
+            }
+          }
+        }
+
+        const rawSeries = keepIdx.map((i) => ({ x: initMs + leadsAll[i] * HOUR_MS, y: rawAll[i] }));
+        datasets.push({
+          label: rawLabel,
+          data: rawSeries,
+          borderColor: "#38bdf8",
+          borderWidth: 1.5,
+          borderDash: [5, 4],
+          pointRadius: 0,
+          fill: false,
+          tension: 0.12,
+          order: 6,
+        });
+
+        for (const t of state.availableTargets) {
+          if (!state.enabledTargets.has(t.key)) continue;
+          const tArr = runObj.targets && runObj.targets[t.key];
+          if (!tArr) continue;
+          const st = TARGET_STYLE[t.key] || { color: "#22c55e", short: t.key };
+          const isPri = t.key === state.primaryTarget;
+          const pts = keepIdx.map((i) => ({
+            x: initMs + leadsAll[i] * HOUR_MS,
+            y: tArr[i][0],
+            q10: tArr[i][1],
+            q90: tArr[i][2],
+          }));
+          pts.forEach((p) => { if (p.y > autoMax) autoMax = p.y; });
+          datasets.push({
+            label: `MOS ${st.short}`,
+            data: pts,
+            borderColor: st.color,
+            borderWidth: isPri ? 2.6 : 1.5,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            fill: false,
+            tension: 0.12,
+            order: isPri ? 2 : 4,
+            _isPrimary: isPri,
+          });
+        }
+
+        if (state.showTargetObs && state.primaryTarget !== "subhourly" && targetObsPts.length) {
+          datasets.push({
+            label: `Obs ${priStyle.short}`,
+            type: "scatter",
+            data: targetObsPts,
+            pointStyle: "crossRot",
+            borderColor: "#f8fafc",
+            backgroundColor: "#f8fafc",
+            borderWidth: 1.6,
+            pointRadius: 4.2,
+            order: 1,
+          });
+        }
+
+        subObs.forEach((p) => { if (p.y > autoMax) autoMax = p.y; });
+        datasets.push({
+          label: "Sub-Hourly Obs",
+          type: "scatter",
+          data: subObs,
+          backgroundColor: "#f59e0b",
+          borderColor: "#f59e0b",
+          pointRadius: 2.4,
+          order: 1,
+        });
+
+        state.replayChart = new Chart(document.getElementById("replay-chart").getContext("2d"), {
+          type: "line",
+          data: { datasets },
+          options: chartOptions({
+            minX: winStart,
+            maxX: winEnd,
+            autoMaxY: Math.ceil((autoMax + 5) / 10) * 10,
+            vLineOpts: { xValue: initMs, label: `INIT ${fmtCycleZ(initMs)}` },
+          }),
+        });
+
+        // Verify KPIs against the active target's true observation series
+        const verifPts = (state.primaryTarget !== "subhourly" && targetObsPts.length) ? targetObsPts : subObs;
+        let sumMos = 0, sumRaw = 0, sumBias = 0, inside = 0, nV = 0, pkObs = null;
+        for (const p of verifPts) {
+          if (p.x < initMs + HOUR_MS) continue;
+          const fc = priByHour.get(Math.floor(p.x / HOUR_MS));
+          if (!fc) continue;
+          nV += 1;
+          sumMos += Math.abs(fc.mos - p.y);
+          sumRaw += Math.abs(fc.raw - p.y);
+          sumBias += fc.mos - p.y;
+          if (p.y >= fc.q10 && p.y <= fc.q90) inside += 1;
+          if (pkObs === null || p.y > pkObs) pkObs = p.y;
+        }
+
+        const pkMos = priArr && keepIdx.length ? Math.max(...keepIdx.map((i) => priArr[i][0])) : null;
+        const pkRaw = rawSeries.length ? Math.max(...rawSeries.map((p) => p.y || 0)) : null;
+
+        document.getElementById("rkpi-init").textContent = `${fmtMstShort(initMs)} (${fmtCycleZ(initMs)})`;
+        document.getElementById("rkpi-horizon").textContent = `${mk.toUpperCase()} • 0–${shownMaxLead}h shown`;
+
+        if (nV > 0) {
+          const bias = sumBias / nV;
+          document.getElementById("rkpi-mae").textContent = `${(sumMos / nV).toFixed(1)} vs ${(sumRaw / nV).toFixed(1)} mph`;
+          document.getElementById("rkpi-bias").textContent = `${priStyle.short} Bias: ${bias >= 0 ? "+" : ""}${bias.toFixed(1)} mph`;
+          document.getElementById("rkpi-pi80").textContent = `${((100 * inside) / nV).toFixed(1)}%`;
+          document.getElementById("rkpi-verif-n").textContent = `${inside}/${nV} ${priStyle.short} obs in PI80`;
+        } else {
+          document.getElementById("rkpi-mae").textContent = "Pending";
+          document.getElementById("rkpi-bias").textContent = "Future window";
+          document.getElementById("rkpi-pi80").textContent = "—";
+          document.getElementById("rkpi-verif-n").textContent = "0 verifying points";
+        }
+
+        document.getElementById("rkpi-peaks").textContent =
+          `${pkObs !== null ? pkObs.toFixed(1) : "—"} vs ${pkMos !== null ? pkMos.toFixed(1) : "—"} mph`;
+        document.getElementById("rkpi-raw-peak").textContent =
+          pkRaw !== null ? `${rawLabel} peak: ${pkRaw.toFixed(1)} mph` : "—";
+        document.getElementById("replay-status-note").textContent =
+          `Run ${state.replayIdx + 1}/${state.replayInits.length} • Primary: ${priStyle.short} • Y-Scale: ${state.lockedYMax > 0 ? `Locked 0–${state.lockedYMax} mph` : "Auto"}`;
+      }
+
+      function renderSidebarTargets(availTargets, primaryKey) {
+        state.availableTargets = availTargets.length ? availTargets : [{ key: "roll3h", label: "3-Hour Rolling Peak" }];
+        if (state.availableTargets.some((t) => t.key === primaryKey)) {
+          state.primaryTarget = primaryKey;
+        } else {
+          state.primaryTarget = state.availableTargets[0].key;
+        }
+
+        const priSel = document.getElementById("primary-target-select");
+        priSel.innerHTML = "";
+        const ovHost = document.getElementById("overlay-checkboxes");
+        ovHost.innerHTML = "";
+
+        for (const t of state.availableTargets) {
+          const opt = document.createElement("option");
+          opt.value = t.key;
+          opt.textContent = t.label;
+          opt.selected = t.key === state.primaryTarget;
+          priSel.appendChild(opt);
+
+          const st = TARGET_STYLE[t.key] || { color: "#22c55e", short: t.label };
+          const lbl = document.createElement("label");
+          lbl.className = "overlay-item";
+          lbl.innerHTML = `
+            <input type="checkbox" data-tkey="${t.key}" ${state.enabledTargets.has(t.key) ? "checked" : ""} />
+            <span class="swatch" style="background:${st.color};height:3px;"></span>
+            <span>${t.label}</span>
+          `;
+          lbl.querySelector("input").addEventListener("change", (e) => {
+            if (e.target.checked) state.enabledTargets.add(t.key);
+            else if (t.key !== state.primaryTarget) state.enabledTargets.delete(t.key);
+            else e.target.checked = true; // Keep primary curve visible
+            rerenderChartsOnly();
+          });
+          ovHost.appendChild(lbl);
+        }
+      }
+
+      function renderSidebarStations(stations) {
+        const host = document.getElementById("station-list");
+        host.innerHTML = "";
+        for (const st of stations) {
+          const btn = document.createElement("button");
+          btn.className = `station-card-btn${st.station_id === state.stationId ? " active" : ""}`;
+          const ft = Math.round((st.elevation_m || 0) * 3.28084).toLocaleString();
+          const obsStr = st.latest_obs_gust_mph != null ? `Now: ${st.latest_obs_gust_mph.toFixed(0)} mph` : "Now: —";
+          const pkStr = st.peak_forecast_gust_mph != null ? `Pk: ${st.peak_forecast_gust_mph.toFixed(0)} mph` : "Pk: —";
+          btn.innerHTML = `
+            <div class="st-row-top"><span>${st.station_id}</span><span class="st-elev">${ft} ft</span></div>
+            <div class="st-name">${st.name}</div>
+            <div class="st-stats"><span>${obsStr}</span><span>${pkStr}</span></div>
+          `;
+          btn.addEventListener("click", () => {
+            if (state.stationId === st.station_id) return;
+            state.stationId = st.station_id;
+            renderSidebarStations(stations);
+            refreshStation();
+          });
+          host.appendChild(btn);
+        }
+      }
+
+      function rerenderChartsOnly() {
+        const live = state.liveCache[state.stationId];
+        const rep = state.replayCache[state.stationId];
+        if (live) renderLive(live);
+        if (rep) renderReplay(rep);
+      }
+
+      async function refreshStation(preserveInitMs = null) {
+        showError(null);
+        try {
+          const [live, rep] = await Promise.all([getLive(state.stationId), getReplay(state.stationId)]);
+          renderLive(live);
+          setupReplayControls(rep, preserveInitMs);
+        } catch (err) {
+          showError(`Failed to load ${state.stationId} data: ${err.message}`);
+        }
+      }
+
+      function bindUI() {
+        document.querySelectorAll("#model-buttons .seg-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const mk = btn.dataset.model;
+            if (!mk || mk === state.modelKey) return;
+            const curInitMs = state.replayInits[state.replayIdx] ?? null;
+            state.modelKey = mk;
+            document.querySelectorAll("#model-buttons .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.model === mk));
+            refreshStation(curInitMs);
+          });
+        });
+
+        document.getElementById("primary-target-select").addEventListener("change", (e) => {
+          state.primaryTarget = e.target.value;
+          state.enabledTargets.add(state.primaryTarget);
+          document.querySelectorAll("#overlay-checkboxes input").forEach((cb) => {
+            if (cb.dataset.tkey === state.primaryTarget) cb.checked = true;
+          });
+          rerenderChartsOnly();
+        });
+
+        document.getElementById("toggle-target-obs").addEventListener("change", (e) => {
+          state.showTargetObs = e.target.checked;
+          rerenderChartsOnly();
+        });
+
+        document.querySelectorAll("#yscale-buttons .seg-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.lockedYMax = Number(btn.dataset.ymax);
+            document.querySelectorAll("#yscale-buttons .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+            rerenderChartsOnly();
+          });
+        });
+
+        document.querySelectorAll("#xwin-buttons .seg-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.xWindowHours = Number(btn.dataset.xwin);
+            document.querySelectorAll("#xwin-buttons .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+            rerenderChartsOnly();
+          });
+        });
+
+        document.getElementById("replay-slider").addEventListener("input", (e) => {
+          state.replayIdx = Number(e.target.value);
+          syncReplayUI(state.replayCache[state.stationId]);
+        });
+
+        document.getElementById("replay-select").addEventListener("change", (e) => {
+          state.replayIdx = Number(e.target.value);
+          syncReplayUI(state.replayCache[state.stationId]);
+        });
+
+        document.getElementById("replay-prev").addEventListener("click", () => {
+          state.replayIdx -= 1;
+          syncReplayUI(state.replayCache[state.stationId]);
+        });
+
+        document.getElementById("replay-next").addEventListener("click", () => {
+          state.replayIdx += 1;
+          syncReplayUI(state.replayCache[state.stationId]);
+        });
+
+        document.getElementById("replay-peak-btn").addEventListener("click", () => {
+          const rep = state.replayCache[state.stationId];
+          if (!rep || !state.replayInits.length) return;
+          const pk = findPeakObs(rep.obs || []);
+          if (!pk) return;
+          const target = pk.ms - 21 * HOUR_MS;
+          let bestI = 0, bestD = Infinity;
+          state.replayInits.forEach((ms, i) => {
+            const leadH = (pk.ms - ms) / HOUR_MS;
+            if (leadH >= 6 && leadH <= 42 && Math.abs(ms - target) < bestD) {
+              bestD = Math.abs(ms - target);
+              bestI = i;
+            }
+          });
+          state.replayIdx = bestI;
+          syncReplayUI(rep);
+        });
+
+        document.getElementById("replay-latest-btn").addEventListener("click", () => {
+          state.replayIdx = Math.max(0, state.replayInits.length - 1);
+          syncReplayUI(state.replayCache[state.stationId]);
+        });
+      }
+
+      async function init() {
+        bindUI();
+        try {
+          const idx = await fetchJson("data/stations_index.json");
+          state.index = idx;
+          const stations = idx.stations || [];
+          if (stations.length) state.stationId = stations[0].station_id;
+          if (idx.default_model_key) {
+            state.modelKey = idx.default_model_key;
+            document.querySelectorAll("#model-buttons .seg-btn").forEach((b) =>
+              b.classList.toggle("active", b.dataset.model === state.modelKey)
+            );
+          }
+          renderSidebarTargets(idx.available_targets || [], idx.primary_target || "roll3h");
+          renderSidebarStations(stations);
+
+          const upd = idx.model_updated_utc ? fmtMstShort(Date.parse(idx.model_updated_utc)) : "—";
+          document.getElementById("updated-subtitle").textContent = `Updated ${upd} MST`;
+          await refreshStation();
+        } catch (err) {
+          showError(`Could not load stations_index.json: ${err.message}`);
+        }
+      }
+
+      document.addEventListener("DOMContentLoaded", init);
+    })();
+  </script>
 </body>
 </html>

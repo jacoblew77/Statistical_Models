@@ -6,36 +6,32 @@ on:
   workflow_dispatch:
     inputs:
       retrain:
-        description: "Train models from scratch on NOAA AWS Zarr + BUFKIT"
+        description: "Train multi-window MOS models from scratch"
         required: false
         default: true
         type: boolean
       days:
-        description: "Historical training depth in days (365d winter-inclusive default)"
+        description: "Historical training depth in days (730 = 2 full winters)"
         required: false
-        default: "365"
+        default: "730"
         type: string
-      train_init_step:
-        description: "Init cycle spacing (hours) for older training runs (12 = 00Z/12Z)"
+      targets:
+        description: "Comma-separated target windows to train & overlay"
         required: false
-        default: "12"
+        default: "subhourly,roll1h,roll3h,roll6h"
+        type: string
+      primary_target:
+        description: "Default active target curve & PI80 band on dashboard"
+        required: false
+        default: "roll3h"
         type: choice
         options:
-          - "12"
-          - "6"
-          - "24"
-      replay_days:
-        description: "Full-hourly 6h-cycle historical replay window in days"
-        required: false
-        default: "14"
-        type: string
-      lead_stride:
-        description: "Lead-hour stride for older training cycles (1 or 3)"
-        required: false
-        default: "3"
-        type: string
+          - roll3h
+          - roll1h
+          - subhourly
+          - roll6h
       models:
-        description: "Models to run (both, hrrr, gfs)"
+        description: "NWP models to run (both, hrrr, gfs)"
         required: false
         default: "both"
         type: choice
@@ -43,18 +39,13 @@ on:
           - both
           - hrrr
           - gfs
-      no_upper_air:
-        description: "Skip slow virtual Zarr pressure-level pull (BUFKIT soundings always active)"
+      replay_days:
+        description: "Full-hourly 6h-cycle historical replay window in days"
         required: false
-        default: true
-        type: boolean
+        default: "14"
+        type: string
       force_refresh_cache:
-        description: "Ignore restored Parquet cache and rebuild historical datasets from scratch"
-        required: false
-        default: false
-        type: boolean
-      dev_skip_live:
-        description: "Fast dev mode: skip live forecast & replay export (~2-3 min warm cache runs)"
+        description: "Ignore restored Parquet cache and rebuild from scratch"
         required: false
         default: false
         type: boolean
@@ -67,7 +58,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CACHE_SCHEMA_VERSION: v5_wave_centerline
+  CACHE_SCHEMA_VERSION: v6_clean_lab
 
 jobs:
   run-mos:
@@ -96,35 +87,28 @@ jobs:
           key: mos-data-${{ env.CACHE_SCHEMA_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             mos-data-${{ env.CACHE_SCHEMA_VERSION }}-
+            mos-data-v5_wave_centerline-
             mos-data-v4_bufkit_gfs_fix-
 
-      - name: Run NOAA Zarr + BUFKIT Wind MOS Pipeline
+      - name: Run Clean-Slate Multi-Window Wind MOS Pipeline
         env:
           SYNOPTIC_TOKEN: ${{ secrets.SYNOPTIC_TOKEN }}
           LGBM_N_JOBS: "4"
         run: |
           ARGS=(
             "--models" "${{ inputs.models || 'both' }}"
-            "--days" "${{ inputs.days || '365' }}"
-            "--train-init-step" "${{ inputs.train_init_step || '12' }}"
+            "--days" "${{ inputs.days || '730' }}"
+            "--targets" "${{ inputs.targets || 'subhourly,roll1h,roll3h,roll6h' }}"
+            "--primary-target" "${{ inputs.primary_target || 'roll3h' }}"
             "--replay-days" "${{ inputs.replay_days || '14' }}"
-            "--lead-stride" "${{ inputs.lead_stride || '3' }}"
           )
           if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.retrain }}" == "true" ]]; then
             ARGS+=("--retrain")
           fi
-          if [[ "${{ inputs.no_upper_air }}" == "false" ]]; then
-            ARGS+=("--upper-air")
-          else
-            ARGS+=("--no-upper-air")
-          fi
           if [[ "${{ inputs.force_refresh_cache }}" == "true" ]]; then
             ARGS+=("--force-refresh-cache")
           fi
-          if [[ "${{ inputs.dev_skip_live }}" == "true" ]]; then
-            ARGS+=("--dev-skip-live")
-          fi
-          python src/pipeline.py "${ARGS[@]}"
+          python src/run.py "${ARGS[@]}"
 
       - name: Save updated incremental Parquet data cache
         if: ${{ success() }}
@@ -150,7 +134,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "Update NOAA Zarr + BUFKIT MOS forecasts & metrics [skip ci]"
+            git commit -m "Update clean-slate multi-window MOS forecasts & metrics [skip ci]"
             git pull --rebase origin main
             git push origin main
           fi
