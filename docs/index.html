@@ -297,7 +297,7 @@
 
     .chart-wrap {
       position: relative;
-      height: 410px;
+      height: 415px;
       width: 100%;
       background: #091020;
       border: 1px solid #16223a;
@@ -595,6 +595,13 @@
       const MPH_TO_KT = 1 / 1.15077945;
       const COMPASS_16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 
+      // External context registry keyed by canvas ID so Chart.js v4 Config never strips or proxies it
+      const FC_CTX_BY_CANVAS = Object.create(null);
+
+      function getFcContext(chart) {
+        return (chart && chart.canvas && FC_CTX_BY_CANVAS[chart.canvas.id]) || null;
+      }
+
       const TARGET_STYLE = {
         roll3h:    { color: "#22c55e", fill: "rgba(34, 197, 94, 0.16)",  short: "3h Peak" },
         roll1h:    { color: "#a855f7", fill: "rgba(168, 85, 247, 0.15)", short: "1h Peak" },
@@ -660,12 +667,26 @@
         return `${String(new Date(ms).getUTCHours()).padStart(2, "0")}Z`;
       }
 
+      function drawRoundedBox(ctx, x, y, w, h, r) {
+        ctx.beginPath();
+        if (typeof ctx.roundRect === "function") {
+          ctx.roundRect(x, y, w, h, r);
+        } else {
+          ctx.moveTo(x + r, y);
+          ctx.arcTo(x + w, y, x + w, y + h, r);
+          ctx.arcTo(x + w, y + h, x, y + h, r);
+          ctx.arcTo(x, y + h, x, y, r);
+          ctx.arcTo(x, y, x + w, y, r);
+          ctx.closePath();
+        }
+      }
+
       // =========================================================================
       // 1. Forecast-Priority Hover Interaction Mode
       //    Snaps anywhere in the forecast range to the nearest forecast valid hour
-      //    so dense 10-minute observations never hijack or cloud the readout.
+      //    so dense 10-minute observations never cloud or hijack forecast values.
       // =========================================================================
-      Chart.Interaction.modes.forecastPriority = function (chart, event) {
+      Chart.Interaction.modes.forecastPriority = function (chart, event, options, useFinalPosition) {
         const xScale = chart.scales.x;
         const yScale = chart.scales.y;
         if (!xScale || !yScale || !Number.isFinite(event.x) || !Number.isFinite(event.y)) {
@@ -673,58 +694,64 @@
           return [];
         }
 
-        if (event.x < xScale.left - 4 || event.x > xScale.right + 4 || event.y < 0 || event.y > yScale.bottom + 14) {
+        if (event.x < xScale.left - 6 || event.x > xScale.right + 6 || event.y < 0 || event.y > yScale.bottom + 18) {
           chart._hoverSnap = null;
           return [];
         }
 
-        const cursorMs = xScale.getValueForPixel(event.x);
-        const fcContext = chart.config._fcContext || null;
-
-        if (fcContext && fcContext.timesMs && fcContext.timesMs.length) {
-          const times = fcContext.timesMs;
-          const firstMs = times[0];
-          const lastMs = times[times.length - 1];
-
-          // Inside forecast span (with 35-min buffer on edges): snap cleanly to nearest forecast hour
-          if (cursorMs >= firstMs - 35 * 60 * 1000 && cursorMs <= lastMs + 35 * 60 * 1000) {
-            let bestIdx = 0;
-            let bestDist = Infinity;
-            for (let i = 0; i < times.length; i++) {
-              const d = Math.abs(times[i] - cursorMs);
-              if (d < bestDist) {
-                bestDist = d;
-                bestIdx = i;
-              }
-            }
-            const snapMs = times[bestIdx];
-            chart._hoverSnap = {
-              ms: snapMs,
-              idx: bestIdx,
-              wdir: fcContext.wdirByMs.get(snapMs) ?? null,
-              speedMph: fcContext.priSpeedByMs.get(snapMs) ?? null,
-              leadH: fcContext.leadByMs.get(snapMs) ?? null,
-            };
-
-            const items = [];
-            chart.data.datasets.forEach((ds, dsIdx) => {
-              if (!ds._isForecastLine || !chart.isDatasetVisible(dsIdx)) return;
-              const meta = chart.getDatasetMeta(dsIdx);
-              for (let j = 0; j < ds.data.length; j++) {
-                if (Math.abs(ds.data[j].x - snapMs) <= 60 * 1000) {
-                  if (meta.data[j]) items.push({ datasetIndex: dsIdx, index: j, element: meta.data[j] });
-                  break;
-                }
-              }
-            });
-            return items;
-          }
+        const fcContext = getFcContext(chart);
+        if (!fcContext || !fcContext.timesMs || !fcContext.timesMs.length) {
+          chart._hoverSnap = null;
+          return Chart.Interaction.modes.nearest(chart, event, { axis: "x", intersect: false }, useFinalPosition);
         }
 
-        // Pre-forecast history zone (left of INIT / NOW): fall back cleanly to nearest observation dot
+        const cursorMs = xScale.getValueForPixel(event.x);
+        const times = fcContext.timesMs;
+        const firstMs = times[0];
+        const lastMs = times[times.length - 1];
+
+        // Inside forecast span (with 35-min edge buffer): snap strictly to forecast curves
+        if (cursorMs >= firstMs - 35 * 60 * 1000 && cursorMs <= lastMs + 35 * 60 * 1000) {
+          let bestIdx = 0;
+          let bestDist = Infinity;
+          for (let i = 0; i < times.length; i++) {
+            const d = Math.abs(times[i] - cursorMs);
+            if (d < bestDist) {
+              bestDist = d;
+              bestIdx = i;
+            }
+          }
+          const snapMs = times[bestIdx];
+          chart._hoverSnap = {
+            ms: snapMs,
+            idx: bestIdx,
+            wdir: fcContext.wdirByMs.get(snapMs) ?? null,
+            speedMph: fcContext.priSpeedByMs.get(snapMs) ?? null,
+            leadH: fcContext.leadByMs.get(snapMs) ?? null,
+          };
+
+          const items = [];
+          chart.data.datasets.forEach((ds, dsIdx) => {
+            if (!ds._isForecastLine || !chart.isDatasetVisible(dsIdx)) return;
+            const meta = chart.getDatasetMeta(dsIdx);
+            if (ds.data[bestIdx] && Math.abs(ds.data[bestIdx].x - snapMs) <= 60 * 1000 && meta.data[bestIdx]) {
+              items.push({ datasetIndex: dsIdx, index: bestIdx, element: meta.data[bestIdx] });
+              return;
+            }
+            for (let j = 0; j < ds.data.length; j++) {
+              if (Math.abs(ds.data[j].x - snapMs) <= 60 * 1000) {
+                if (meta.data[j]) items.push({ datasetIndex: dsIdx, index: j, element: meta.data[j] });
+                break;
+              }
+            }
+          });
+          return items;
+        }
+
+        // Pre-forecast history zone (left of INIT / F+00): show nearest observation dot
         chart._hoverSnap = null;
         let bestObs = null;
-        let bestPxDist = 28;
+        let bestPxDist = 30;
         chart.data.datasets.forEach((ds, dsIdx) => {
           if (!ds._isObsScatter || !chart.isDatasetVisible(dsIdx)) return;
           const meta = chart.getDatasetMeta(dsIdx);
@@ -772,24 +799,21 @@
           return;
         }
 
-        // Base station dot
         ctx.beginPath();
         ctx.arc(x, y, 2.0 * scale, 0, Math.PI * 2);
         ctx.fill();
 
-        // Unit vector pointing INTO the wind (toward dirDeg on canvas where +Y is down)
         const rad = (dirDeg * Math.PI) / 180;
         const ux = Math.sin(rad);
         const uy = -Math.cos(rad);
-        // Clockwise perpendicular (Northern Hemisphere feather side)
         const px = -uy;
         const py = ux;
         const fx = px * 0.94 + ux * 0.34;
         const fy = py * 0.94 + uy * 0.34;
 
-        const shaftLen = (rem >= 100 ? 19.5 : 16.5) * scale;
-        const barbLen = 8.0 * scale;
-        const step = 3.4 * scale;
+        const shaftLen = (rem >= 100 ? 19.0 : 16.0) * scale;
+        const barbLen = 7.8 * scale;
+        const step = 3.3 * scale;
 
         ctx.beginPath();
         ctx.moveTo(x, y);
@@ -803,8 +827,8 @@
           const p0y = y + uy * pos;
           const p1x = x + ux * (pos - 2.1 * scale) + px * barbLen;
           const p1y = y + uy * (pos - 2.1 * scale) + py * barbLen;
-          const p2x = x + ux * (pos - 4.6 * scale);
-          const p2y = y + uy * (pos - 4.6 * scale);
+          const p2x = x + ux * (pos - 4.5 * scale);
+          const p2y = y + uy * (pos - 4.5 * scale);
           ctx.beginPath();
           ctx.moveTo(p0x, p0y);
           ctx.lineTo(p1x, p1y);
@@ -812,7 +836,7 @@
           ctx.closePath();
           ctx.fill();
           rem -= 50;
-          pos -= 5.1 * scale;
+          pos -= 5.0 * scale;
         }
 
         while (rem >= 10) {
@@ -841,11 +865,20 @@
       const chartOverlayPlugin = {
         id: "chartOverlayPlugin",
         afterEvent(chart, args) {
-          if (args.event && args.event.type === "mouseout") {
-            if (chart._hoverSnap) {
+          const ev = args.event;
+          if (!ev) return;
+          if (ev.type === "mouseout") {
+            if (chart._hoverSnap || chart._lastDrawnSnapMs != null) {
               chart._hoverSnap = null;
+              chart._lastDrawnSnapMs = null;
               args.changed = true;
             }
+            return;
+          }
+          const curMs = chart._hoverSnap ? chart._hoverSnap.ms : null;
+          if (curMs !== chart._lastDrawnSnapMs) {
+            chart._lastDrawnSnapMs = curMs;
+            args.changed = true;
           }
         },
         afterDatasetsDraw(chart, _args, opts) {
@@ -884,23 +917,43 @@
             }
           }
 
-          // B. Top-of-Chart Meteorological Wind Barb Strip
-          const fcContext = chart.config._fcContext;
-          if (!fcContext || !fcContext.hasWdir) return;
-
-          const trackY = yScale.top - 23;
-          const spanHours = Math.max(12, (xScale.max - xScale.min) / HOUR_MS);
-          const stepHours = spanHours <= 64 ? 3 : 6;
+          const fcContext = getFcContext(chart);
           const hoverSnap = chart._hoverSnap;
           const hoverPx = hoverSnap && Number.isFinite(hoverSnap.ms) ? xScale.getPixelForValue(hoverSnap.ms) : null;
 
-          // Subtle top wind-barb lane label
+          // Subtle vertical cursor guide on active forecast hour even before wdir is exported
+          if (hoverSnap && hoverPx !== null && hoverPx >= xScale.left && hoverPx <= xScale.right) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.strokeStyle = "rgba(56, 189, 248, 0.36)";
+            ctx.lineWidth = 1.2;
+            ctx.moveTo(hoverPx, yScale.top);
+            ctx.lineTo(hoverPx, yScale.bottom);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // B. Top-of-Chart Meteorological Wind Barb Strip
+          if (!fcContext || !fcContext.hasWdir) return;
+
+          const trackY = Math.max(22, yScale.top - 25);
+          const spanHours = Math.max(12, (xScale.max - xScale.min) / HOUR_MS);
+          const stepHours = spanHours <= 64 ? 3 : 6;
+
           ctx.save();
-          ctx.font = "600 9.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-          ctx.fillStyle = "rgba(142, 161, 194, 0.65)";
+          // Subtle divider separating top wind-barb lane from plot grid
+          ctx.beginPath();
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
+          ctx.lineWidth = 1;
+          ctx.moveTo(xScale.left, yScale.top - 3);
+          ctx.lineTo(xScale.right, yScale.top - 3);
+          ctx.stroke();
+
+          ctx.font = "700 9.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+          ctx.fillStyle = "rgba(147, 197, 253, 0.78)";
           ctx.textAlign = "right";
           ctx.textBaseline = "middle";
-          ctx.fillText("DIR", xScale.left - 7, trackY);
+          ctx.fillText("DIR", xScale.left - 6, trackY);
           ctx.restore();
 
           let lastDrawnPx = -999;
@@ -909,65 +962,54 @@
             const lead = fcContext.leadByMs.get(ms) ?? i;
             if (lead % stepHours !== 0) continue;
             const px = xScale.getPixelForValue(ms);
-            if (px < xScale.left + 8 || px > xScale.right - 8) continue;
+            if (px < xScale.left + 10 || px > xScale.right - 10) continue;
             if (px - lastDrawnPx < 25) continue;
-            // Clear room around the active hover barb HUD pill so barbs never collide
-            if (hoverPx !== null && Math.abs(px - hoverPx) < 62) continue;
+            if (hoverPx !== null && Math.abs(px - hoverPx) < 64) continue;
 
             const wdir = fcContext.wdirByMs.get(ms);
             const spd = fcContext.priSpeedByMs.get(ms);
             if (!Number.isFinite(wdir)) continue;
 
-            const barbColor = spd >= 58 ? "#fcd34d" : (spd >= 40 ? "#7dd3fc" : "#8ea1c2");
-            drawWindBarb(ctx, px, trackY, wdir, spd, { color: barbColor, lineWidth: 1.3, scale: 0.92 });
+            const barbColor = spd >= 58 ? "#fcd34d" : (spd >= 40 ? "#7dd3fc" : "#94a3b8");
+            drawWindBarb(ctx, px, trackY, wdir, spd, { color: barbColor, lineWidth: 1.35, scale: 0.92 });
             lastDrawnPx = px;
           }
 
-          // C. Active Hover Crosshair + Highlighted Readout Wind Barb Pill at Top of Chart
-          if (hoverSnap && hoverPx !== null && hoverPx >= xScale.left && hoverPx <= xScale.right) {
+          // C. Highlighted Live Readout Wind Barb Pill Following Cursor at Top of Chart
+          if (hoverSnap && hoverPx !== null && hoverPx >= xScale.left && hoverPx <= xScale.right && Number.isFinite(hoverSnap.wdir)) {
             ctx.save();
-            ctx.beginPath();
-            ctx.strokeStyle = "rgba(56, 189, 248, 0.38)";
-            ctx.lineWidth = 1.2;
-            ctx.moveTo(hoverPx, yScale.top);
-            ctx.lineTo(hoverPx, yScale.bottom);
+            const pillW = 118;
+            const pillH = 38;
+            const pillX = Math.min(Math.max(hoverPx - pillW / 2, xScale.left + 2), xScale.right - pillW - 2);
+            const pillY = Math.max(2, trackY - pillH / 2);
+
+            ctx.fillStyle = "rgba(13, 24, 46, 0.96)";
+            ctx.strokeStyle = "#38bdf8";
+            ctx.lineWidth = 1.25;
+            drawRoundedBox(ctx, pillX, pillY, pillW, pillH, 7);
+            ctx.fill();
             ctx.stroke();
 
-            if (Number.isFinite(hoverSnap.wdir)) {
-              const pillW = 114;
-              const pillH = 38;
-              const pillX = Math.min(Math.max(hoverPx - pillW / 2, xScale.left + 2), xScale.right - pillW - 2);
-              const pillY = Math.max(2, trackY - pillH / 2);
+            drawWindBarb(ctx, pillX + 22, pillY + pillH / 2, hoverSnap.wdir, hoverSnap.speedMph, {
+              color: "#38bdf8",
+              lineWidth: 1.65,
+              scale: 0.88,
+            });
 
-              ctx.fillStyle = "rgba(13, 24, 46, 0.96)";
-              ctx.strokeStyle = "#38bdf8";
-              ctx.lineWidth = 1.2;
-              ctx.beginPath();
-              ctx.roundRect(pillX, pillY, pillW, pillH, 7);
-              ctx.fill();
-              ctx.stroke();
+            const normDeg = Math.round(((hoverSnap.wdir % 360) + 360) % 360);
+            const line1 = `${degToCardinal(normDeg)} ${String(normDeg).padStart(3, "0")}°`;
+            const spdMph = Number.isFinite(hoverSnap.speedMph) ? hoverSnap.speedMph : 0;
+            const line2 = `${spdMph.toFixed(0)} mph (${Math.round(spdMph * MPH_TO_KT)} kt)`;
 
-              drawWindBarb(ctx, pillX + 22, pillY + pillH / 2, hoverSnap.wdir, hoverSnap.speedMph, {
-                color: "#38bdf8",
-                lineWidth: 1.65,
-                scale: 0.88,
-              });
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = "#f8fafc";
+            ctx.font = "700 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+            ctx.fillText(line1, pillX + 44, pillY + 13);
 
-              const normDeg = Math.round(((hoverSnap.wdir % 360) + 360) % 360);
-              const line1 = `${degToCardinal(normDeg)} ${String(normDeg).padStart(3, "0")}°`;
-              const spdMph = Number.isFinite(hoverSnap.speedMph) ? hoverSnap.speedMph : 0;
-              const line2 = `${spdMph.toFixed(0)} mph (${Math.round(spdMph * MPH_TO_KT)} kt)`;
-
-              ctx.textAlign = "left";
-              ctx.textBaseline = "middle";
-              ctx.fillStyle = "#f8fafc";
-              ctx.font = "700 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-              ctx.fillText(line1, pillX + 43, pillY + 13);
-
-              ctx.fillStyle = "#93c5fd";
-              ctx.font = "600 9.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-              ctx.fillText(line2, pillX + 43, pillY + 26.5);
-            }
+            ctx.fillStyle = "#93c5fd";
+            ctx.font = "600 9.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+            ctx.fillText(line2, pillX + 44, pillY + 26.5);
             ctx.restore();
           }
         },
@@ -1009,7 +1051,9 @@
         }
         items.push(`<span class="legend-item"><span class="swatch" style="border-top:2px dashed #38bdf8;background:transparent;"></span>${rawLabel}</span>`);
         if (hasWdir) {
-          items.push(`<span class="legend-item"><strong style="color:#7dd3fc;font-size:0.82rem;">⚐</strong>Top Wind Barbs (kt)</span>`);
+          items.push(`<span class="legend-item"><strong style="color:#7dd3fc;font-size:0.84rem;">⚐</strong>Top Wind Barbs (kt)</span>`);
+        } else {
+          items.push(`<span class="legend-item" style="color:#fcd34d;">⚐ Wind Barbs (run pipeline w/ retrain=false to export)</span>`);
         }
         items.push(`<span class="legend-item"><span class="dot" style="background:#f59e0b;"></span>Sub-Hourly Obs</span>`);
         if (includeTargetObs && state.showTargetObs && state.primaryTarget !== "subhourly") {
@@ -1035,13 +1079,13 @@
       function chartOptions({ minX, maxX, autoMaxY, vLineOpts, fcContext }) {
         const locked = state.lockedYMax > 0;
         const yMax = locked ? state.lockedYMax : autoMaxY;
-        const topPad = fcContext && fcContext.hasWdir ? 50 : 20;
+        const topPad = fcContext && fcContext.hasWdir ? 52 : 20;
 
         return {
           responsive: true,
           maintainAspectRatio: false,
           animation: false,
-          layout: { padding: { top: topPad, right: 10, bottom: 2, left: 4 } },
+          layout: { padding: { top: topPad, right: 10, bottom: 2, left: 6 } },
           interaction: { mode: "forecastPriority", intersect: false },
           plugins: {
             legend: { display: false },
@@ -1083,7 +1127,6 @@
                   return ` ${ds.label}: ${y.toFixed(1)} mph`;
                 },
                 afterBody(items) {
-                  // Append nearby verification obs cleanly at the bottom when hovering forecast hours
                   if (!items.length || !fcContext || !items[0].dataset._isForecastLine) return [];
                   const ms = items[0].parsed.x;
                   const lines = [];
@@ -1223,7 +1266,6 @@
           );
         }
 
-        // Enabled MOS target window curves (Primary = rank 1, Secondary = rank 10..15)
         let secRank = 10;
         for (const t of state.availableTargets) {
           if (!state.enabledTargets.has(t.key)) continue;
@@ -1283,7 +1325,8 @@
         const maxX = keepIdx.length ? validMs[keepIdx[keepIdx.length - 1]] + HOUR_MS : nowMs + 48 * HOUR_MS;
 
         if (state.liveChart) state.liveChart.destroy();
-        const cfg = {
+        FC_CTX_BY_CANVAS["live-chart"] = fcContext;
+        state.liveChart = new Chart(document.getElementById("live-chart").getContext("2d"), {
           type: "line",
           data: { datasets },
           options: chartOptions({
@@ -1293,9 +1336,7 @@
             vLineOpts: { xValue: nowMs, label: "NOW", color: "rgba(226, 232, 240, 0.55)" },
             fcContext,
           }),
-        };
-        cfg._fcContext = fcContext;
-        state.liveChart = new Chart(document.getElementById("live-chart").getContext("2d"), cfg);
+        });
 
         const lastObs = obsPts.length ? obsPts[obsPts.length - 1] : null;
         document.getElementById("kpi-latest-obs").textContent = lastObs ? `${lastObs.y.toFixed(1)} mph` : "—";
@@ -1398,6 +1439,7 @@
           state.replayChart = null;
         }
         if (!state.replayInits.length) {
+          FC_CTX_BY_CANVAS["replay-chart"] = null;
           document.getElementById("replay-legend").innerHTML = buildLegendHtml(rawLabel, true, false);
           return;
         }
@@ -1537,7 +1579,8 @@
           _tooltipRank: 40,
         });
 
-        const cfg = {
+        FC_CTX_BY_CANVAS["replay-chart"] = fcContext;
+        state.replayChart = new Chart(document.getElementById("replay-chart").getContext("2d"), {
           type: "line",
           data: { datasets },
           options: chartOptions({
@@ -1547,9 +1590,7 @@
             vLineOpts: { xValue: initMs, label: `INIT ${fmtCycleZ(initMs)}` },
             fcContext,
           }),
-        };
-        cfg._fcContext = fcContext;
-        state.replayChart = new Chart(document.getElementById("replay-chart").getContext("2d"), cfg);
+        });
 
         // Verify KPIs against the active target's true observation series
         const verifPts = (state.primaryTarget !== "subhourly" && targetObsPts.length) ? targetObsPts : subObs;
