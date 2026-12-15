@@ -2,90 +2,206 @@ import json
 import math
 import os
 import re
+import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
 
+import dynamical_catalog
 import numpy as np
 import pandas as pd
 import requests
 import xarray as xr
+import zarr
+from pyproj import CRS, Transformer
 
-# =============================================================================
-# Constants & Configuration
-# =============================================================================
 CACHE_DIR = Path("cache")
-CACHE_SCHEMA_VERSION = "v6_clean_lab"
+SYNOPTIC_URL = "https://api.synopticdata.com/v2/stations/timeseries"
 
-# Require extended 48h HRRR BUFKIT runs (reject 18h intermediate runs)
+MPS_TO_MPH = 2.23693629
+KNOTS_TO_MPH = 1.15077945
+KNOTS_TO_MPS = 0.51444444
+G_ACCEL = 9.80665
+
+# Require genuine 48h synoptic HRRR BUFKIT soundings (reject 18h intermediate runs)
 HRRR_MIN_EXTENDED_LEAD_H = 36.0
-BUFKIT_FEAT_CACHE_VER = "v6_hrrr48"
-BUFKIT_PROF_CACHE_VER = "v3_hrrr48"
 
-SYNOPTIC_TS_URL = "https://api.synopticdata.com/v2/stations/timeseries"
-
-# San Francisco Peaks / Flagstaff reference elevations (MSL, meters)
+# San Francisco Peaks & regional geostrophic stencil geometry
 KFLG_ELEV_M = 2137.0
-ASBTP_ELEV_M = 3522.0
 HUMPHREYS_CREST_M = 3851.0
-PEAK_PROMINENCE_M = HUMPHREYS_CREST_M - KFLG_ELEV_M  # 1,714 m
+MTN_PROMINENCE_M = HUMPHREYS_CREST_M - KFLG_ELEV_M
+NE_BARRIER_AZ_DEG = 35.0
 
-# 26-level high-resolution sounding grid for dashboard visualization (MSL, meters)
+# Fixed MSL altitude grid (m) for compact BUFKIT vertical profile visualization
+# Includes exact ASBTP summit station (3,522 m) and Humphreys Peak crest (3,851 m)
 SOUNDING_LEVELS_M = [
     2150, 2300, 2450, 2600, 2750, 2900, 3050, 3200, 3350,
     3522, 3650, 3851, 3950, 4100, 4250, 4400, 4550, 4700,
     4850, 5000, 5150, 5300, 5500, 6000, 6500, 7000,
 ]
 
-# 4-point regional geostrophic stencil centered on Flagstaff / San Francisco Peaks
 GEO_CENTER_LAT = 35.25
 GEO_CENTER_LON = -111.68
-GEO_DLAT = 1.25
-GEO_DLON = 1.50
+GEO_DLAT_DEG = 1.25
+GEO_DLON_DEG = 1.50
+GEO_F = 2.0 * 7.2921159e-5 * math.sin(math.radians(GEO_CENTER_LAT))
+GEO_RHO = 1.00
 
-KT_TO_MPH = 1.15077945
-MPS_TO_MPH = 2.23693629
-MPH_TO_MPS = 1.0 / MPS_TO_MPH
-G_ACCEL = 9.80665
+try:
+    zarr.config.set({"async.concurrency": 16})
+except Exception:
+    pass
 
-MODEL_SPECS: dict[str, dict[str, Any]] = {
+MODEL_SPECS = {
     "hrrr": {
-        "zarr_url": "https://data.dynamical.org/noaa/hrrr/forecast-48-hour/latest.zarr",
+        "core_dataset": "noaa-hrrr-forecast-48-hour",
+        "virtual_dataset": "noaa-hrrr-forecast-48-hour-virtual",
         "max_lead_hours": 48,
-        "init_step_hours": 6,
-        "nbhd_half": 2,  # 5x5 local neighborhood
-        "raw_gust_label": "Raw HRRR Surface Gust",
+        "live_probe_lead_hours": 24,
+        "min_hourly_replay_steps": 36,
+        "projected_xy": True,
+        "nbhd_radius": 2,
+        "single_lead_chunk": True,
+        "init_batch_core": 40,
     },
     "gfs": {
-        "zarr_url": "https://data.dynamical.org/noaa/gfs/forecast/latest.zarr",
-        "max_lead_hours": 96,
-        "init_step_hours": 6,
-        "nbhd_half": 1,  # 3x3 local neighborhood
-        "raw_gust_label": "Raw GFS Gust (BUFKIT)",
+        "core_dataset": "noaa-gfs-forecast",
+        "virtual_dataset": "noaa-gfs-forecast-virtual",
+        "max_lead_hours": 120,
+        "live_probe_lead_hours": 48,
+        "min_hourly_replay_steps": 90,
+        "projected_xy": False,
+        "nbhd_radius": 1,
+        "single_lead_chunk": False,
+        "init_batch_core": 48,
     },
 }
 
+CORE_VAR_CANDIDATES = {
+    "gust_sfc": ["wind_gust_surface"],
+    "u10": ["wind_u_10m"],
+    "v10": ["wind_v_10m"],
+    "u80": ["wind_u_80m"],
+    "v80": ["wind_v_80m"],
+    "u100": ["wind_u_100m"],
+    "v100": ["wind_v_100m"],
+    "t2m": ["temperature_2m"],
+    "td2m": ["dew_point_temperature_2m"],
+    "rh2m": ["relative_humidity_2m"],
+    "mslp": ["pressure_reduced_to_mean_sea_level", "pressure_surface"],
+    "swrad": ["downward_short_wave_radiation_flux_surface"],
+    "dlwrf": ["downward_long_wave_radiation_flux_surface"],
+    "tcc": ["total_cloud_cover_atmosphere"],
+    "ceiling": ["geopotential_height_cloud_ceiling"],
+    "t80": ["temperature_80m"],
+    "p80": ["pressure_80m"],
+    "pwat": ["precipitable_water_atmosphere"],
+}
+
+MODEL_ALLOWED_KEYS = {
+    "hrrr": {"gust_sfc", "u10", "v10", "u80", "v80", "t2m", "td2m", "rh2m", "mslp", "swrad", "dlwrf", "tcc", "ceiling"},
+    "gfs": {
+        "gust_sfc", "u10", "v10", "u80", "v80", "u100", "v100", "t2m", "rh2m",
+        "mslp", "swrad", "dlwrf", "tcc", "ceiling", "t80", "p80", "pwat",
+    },
+}
+
+BUFKIT_FEATURE_COLS = [
+    "snd_bufkit_gust_mph",
+    "snd_inv_base_msl_m",
+    "snd_inv_top_msl_m",
+    "snd_inv_rel_crest_m",
+    "snd_inv_strength_dtheta_k",
+    "snd_inv_max_dtdz_k_km",
+    "snd_inv_max_n2",
+    "snd_inv_at_crest_score",
+    "snd_slab_base_msl_m",
+    "snd_slab_rel_crest_m",
+    "snd_slab_dtheta_500m_k",
+    "snd_slab_at_crest_score",
+    "snd_n_below_crest",
+    "snd_n_at_crest",
+    "snd_n_above_crest",
+    "snd_stab_crest_to_below",
+    "snd_stab_crest_to_above",
+    "snd_wspd_3500m",
+    "snd_wspd_3850m",
+    "snd_wspd_4200m",
+    "snd_wspd_5500m",
+    "snd_max_wspd_3200_4400m",
+    "snd_wdir_3850m_sin",
+    "snd_wdir_3850m_cos",
+    "snd_crest_nne_mph",
+    "snd_crest_se_mph",
+    "snd_crest_sw_mph",
+    "snd_crest_nw_mph",
+    "snd_u_ne_3500m",
+    "snd_u_ne_3850m",
+    "snd_u_ne_4200m",
+    "snd_ne_flow_max_3200_4500m",
+    "snd_vosper_fi",
+    "snd_nd_mtn_height",
+    "snd_scorer_ratio",
+    "snd_crit_layer_rel_crest_m",
+    "snd_reverse_shear_flag",
+    "snd_ne_shear_5500_3850",
+    "snd_veer_5500_3500_deg",
+    "snd_cir",
+    "snd_ne_wave_break_idx",
+    "snd_ne_trapped_wave_idx",
+    "snd_any_wave_amp_idx",
+]
+
+_THREAD_LOCAL = threading.local()
+_TIME_RE = re.compile(r"TIME\s*=\s*(\d{6})/(\d{4})")
+_SNPARM_RE = re.compile(r"SNPARM\s*=\s*([A-Z0-9;_]+)")
+_ALPHA_OR_SLASH_RE = re.compile(r"[A-Za-z/]")
+
 
 # =============================================================================
-# Parquet Cache Helpers
+# A. Progress, UTC Timestamp Normalization, & Parquet Cache Helpers
 # =============================================================================
+
+def _to_utc_ns(values) -> pd.Series | pd.DatetimeIndex:
+    """Normalize any datetime Series/array/list to `datetime64[ns, UTC]` for pandas 3.x merge parity."""
+    dt = pd.to_datetime(values, utc=True, errors="coerce")
+    if isinstance(dt, pd.Series):
+        return dt.dt.as_unit("ns")
+    if isinstance(dt, pd.DatetimeIndex):
+        return dt.as_unit("ns")
+    return pd.Series(dt).dt.as_unit("ns")
+
+
+def log_progress(tag: str, done: int, total: int, t0: float, detail: str = "") -> None:
+    tot = max(1, int(total))
+    cur = max(0, min(int(done), tot))
+    frac = cur / tot
+    filled = int(round(20 * frac))
+    bar = "█" * filled + "░" * (20 - filled)
+    el = max(0.001, time.monotonic() - t0)
+    eta = (el / cur) * (tot - cur) if cur > 0 else 0.0
+    el_s = f"{int(el)}s" if el < 120 else f"{int(el // 60)}m {int(el % 60):02d}s"
+    eta_s = f"{int(eta)}s" if eta < 120 else f"{int(eta // 60)}m {int(eta % 60):02d}s"
+    extra = f"{detail} | " if detail else ""
+    print(f"[{tag}] [{bar}] {100.0 * frac:3.0f}% ({extra}elapsed {el_s} | ETA {eta_s})", flush=True)
+
+
 def load_cache(name: str, force_refresh: bool = False) -> pd.DataFrame:
-    if force_refresh:
-        return pd.DataFrame()
     path = CACHE_DIR / f"{name}.parquet"
-    if not path.exists():
+    if force_refresh or not path.exists():
         return pd.DataFrame()
     try:
         df = pd.read_parquet(path)
-        for col in ("obs_time_utc", "hour_utc", "init_time_utc", "valid_time_utc"):
-            if col in df.columns:
-                df[col] = pd.to_datetime(df[col], utc=True, errors="coerce")
+        for col in df.columns:
+            if col.endswith("_utc"):
+                df[col] = _to_utc_ns(df[col])
+        mb = path.stat().st_size / (1024 * 1024)
+        print(f"[CACHE] Restored '{name}': {len(df):,} rows ({mb:.2f} MB)", flush=True)
         return df
     except Exception as exc:
-        print(f"[CACHE] Failed reading {path.name}: {exc}", flush=True)
+        print(f"[CACHE] Could not read '{name}' ({exc}); rebuilding.", flush=True)
         return pd.DataFrame()
 
 
@@ -94,1278 +210,1346 @@ def save_cache(name: str, df: pd.DataFrame) -> None:
         return
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     path = CACHE_DIR / f"{name}.parquet"
-    df.to_parquet(path, index=False)
+    df.to_parquet(path, index=False, compression="snappy")
+    mb = path.stat().st_size / (1024 * 1024)
+    print(f"[CACHE] Saved '{name}': {len(df):,} rows ({mb:.2f} MB)", flush=True)
 
 
 def merge_and_trim(
-    base_df: pd.DataFrame,
-    new_dfs: list[pd.DataFrame],
+    cached_df: pd.DataFrame,
+    new_frames: list[pd.DataFrame],
     key_cols: list[str],
     time_col: str,
-    cutoff_utc: pd.Timestamp | None = None,
-    sort_cols: list[str] | None = None,
+    cutoff_utc: pd.Timestamp,
+    sort_cols: list[str],
 ) -> pd.DataFrame:
-    parts = [d for d in ([base_df] + list(new_dfs)) if d is not None and not d.empty]
+    parts = [f for f in ([cached_df] + list(new_frames)) if f is not None and not f.empty]
     if not parts:
         return pd.DataFrame()
     out = pd.concat(parts, ignore_index=True)
-    for col in ("obs_time_utc", "hour_utc", "init_time_utc", "valid_time_utc"):
-        if col in out.columns:
-            out[col] = pd.to_datetime(out[col], utc=True, errors="coerce")
-    out = out.dropna(subset=[c for c in key_cols if c in out.columns])
-    out = out.drop_duplicates(subset=key_cols, keep="last")
-    if cutoff_utc is not None and time_col in out.columns:
-        out = out[out[time_col] >= pd.Timestamp(cutoff_utc)]
-    if sort_cols:
-        valid_sort = [c for c in sort_cols if c in out.columns]
-        if valid_sort:
-            out = out.sort_values(valid_sort)
+    for col in out.columns:
+        if col.endswith("_utc"):
+            out[col] = _to_utc_ns(out[col])
+    cut = pd.Timestamp(cutoff_utc).tz_convert("UTC") if pd.Timestamp(cutoff_utc).tzinfo else pd.Timestamp(cutoff_utc, tz="UTC")
+    out = out[out[time_col] >= cut].drop_duplicates(subset=key_cols, keep="last").sort_values(sort_cols)
     return out.reset_index(drop=True)
 
 
+def _missing_ranges(
+    cached_df: pd.DataFrame,
+    time_col: str,
+    start_utc: pd.Timestamp,
+    end_utc: pd.Timestamp,
+    overlap_h: int = 6,
+    tol_h: int = 2,
+) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    if cached_df is None or cached_df.empty or time_col not in cached_df.columns:
+        return [(start_utc, end_utc)]
+    ts = _to_utc_ns(cached_df[time_col]).dropna()
+    if ts.empty:
+        return [(start_utc, end_utc)]
+    c_min, c_max = pd.Timestamp(ts.min()), pd.Timestamp(ts.max())
+    ov = pd.Timedelta(hours=overlap_h)
+    ranges: list[tuple[pd.Timestamp, pd.Timestamp]] = []
+    if c_min > start_utc + pd.Timedelta(hours=18):
+        ranges.append((start_utc, min(end_utc, c_min + ov)))
+    if c_max < end_utc - pd.Timedelta(hours=tol_h):
+        ranges.append((max(start_utc, c_max - ov), end_utc))
+    return ranges
+
+
 # =============================================================================
-# Synoptic Sub-Hourly Observations + Rime-Icing Outage Filter
+# B. Synoptic Observations & Summit-Ridge Zero-Outage / Rime-Icing QC
 # =============================================================================
-def _extract_synoptic_series(obs_block: dict, prefix: str) -> list:
-    if not isinstance(obs_block, dict):
-        return []
-    keys = [k for k in obs_block.keys() if prefix in str(k).lower() and isinstance(obs_block.get(k), list)]
-    keys.sort(key=lambda k: (0 if str(k).lower().startswith(prefix) else 1, str(k)))
-    for k in keys:
-        arr = obs_block.get(k) or []
-        if any(v is not None for v in arr):
-            return arr
-    return []
 
-
-def _filter_rime_icing_outages(df: pd.DataFrame, high_ridge_sids: set[str]) -> pd.DataFrame:
-    """
-    Remove prolonged flat-zero anemometer freeze-ups (>= 4 consecutive hours of 0.0 mph gust
-    and 0.0 mph sustained wind while air temp <= 35 F) on exposed high-ridge stations.
-    """
-    if df.empty or not high_ridge_sids:
-        return df
-    out = df.sort_values(["station_id", "obs_time_utc"]).reset_index(drop=True)
-    drop_mask = np.zeros(len(out), dtype=bool)
-
-    for sid in high_ridge_sids:
-        idx = out.index[out["station_id"] == sid].to_numpy()
-        if len(idx) < 12:
-            continue
-        sub = out.iloc[idx]
-        gust = pd.to_numeric(sub["obs_gust_mph"], errors="coerce").to_numpy(dtype=float)
-        spd = pd.to_numeric(sub.get("obs_speed_mph", np.nan), errors="coerce").to_numpy(dtype=float)
-        temp_f = pd.to_numeric(sub.get("obs_temp_f", np.nan), errors="coerce").to_numpy(dtype=float)
-        ts_ns = sub["obs_time_utc"].astype("int64").to_numpy()
-
-        zero_wind = (gust <= 0.1) & (np.isnan(spd) | (spd <= 0.1))
-        cold = np.isnan(temp_f) | (temp_f <= 36.0)
-        cand = zero_wind & cold
-
-        i = 0
-        n = len(idx)
-        while i < n:
-            if not cand[i]:
-                i += 1
+def _synoptic_get(params: dict, max_retries: int = 4) -> dict:
+    delay = 2.0
+    for attempt in range(max_retries):
+        try:
+            resp = requests.get(SYNOPTIC_URL, params=params, timeout=60)
+            if resp.status_code in {429, 500, 502, 503, 504} and attempt + 1 < max_retries:
+                time.sleep(delay)
+                delay *= 2.0
                 continue
-            j = i
-            while j < n and cand[j]:
-                j += 1
-            dur_hours = (ts_ns[j - 1] - ts_ns[i]) / (3600.0 * 1e9)
-            if dur_hours >= 4.0 and (j - i) >= 8:
-                drop_mask[idx[i:j]] = True
-            i = j
+            resp.raise_for_status()
+            payload = resp.json()
+            code = int((payload.get("SUMMARY") or {}).get("RESPONSE_CODE", 1))
+            if code not in {1, 2}:
+                raise RuntimeError(f"Synoptic API error {code}: {(payload.get('SUMMARY') or {}).get('RESPONSE_MESSAGE')}")
+            return payload
+        except requests.RequestException as exc:
+            if attempt + 1 == max_retries:
+                raise RuntimeError(f"Synoptic request failed: {exc}") from exc
+            time.sleep(delay)
+            delay *= 2.0
+    return {}
 
-    removed = int(drop_mask.sum())
-    if removed > 0:
-        print(f"[OBS] Filtered {removed:,} prolonged flat-zero rime-icing rows on {sorted(high_ridge_sids)}.", flush=True)
-        out = out.loc[~drop_mask].reset_index(drop=True)
+
+def _parse_synoptic(payload: dict) -> pd.DataFrame:
+    rows = []
+    for st in payload.get("STATION") or []:
+        sid = str(st.get("STID", "")).strip()
+        obs = st.get("OBSERVATIONS") or {}
+        dt_list = obs.get("date_time") or []
+        if not sid or not dt_list:
+            continue
+        g_key = next((k for k in obs if k.startswith("wind_gust_set_")), None)
+        s_key = next((k for k in obs if k.startswith("wind_speed_set_")), None)
+        if not g_key and not s_key:
+            continue
+        n = len(dt_list)
+        df_s = pd.DataFrame(
+            {
+                "station_id": sid,
+                "obs_time_utc": _to_utc_ns(pd.Series(dt_list)),
+                "obs_gust_mph": pd.to_numeric(obs.get(g_key, [None] * n) if g_key else [None] * n, errors="coerce"),
+                "obs_speed_mph": pd.to_numeric(obs.get(s_key, [None] * n) if s_key else [None] * n, errors="coerce"),
+            }
+        )
+        fb = df_s["obs_gust_mph"].isna() & df_s["obs_speed_mph"].notna()
+        if fb.any():
+            df_s.loc[fb, "obs_gust_mph"] = df_s.loc[fb, "obs_speed_mph"]
+        both = df_s["obs_gust_mph"].notna() & df_s["obs_speed_mph"].notna()
+        if both.any():
+            df_s.loc[both, "obs_gust_mph"] = np.maximum(df_s.loc[both, "obs_gust_mph"], df_s.loc[both, "obs_speed_mph"])
+        rows.append(df_s.dropna(subset=["obs_time_utc", "obs_gust_mph"]))
+
+    if not rows:
+        return pd.DataFrame(columns=["station_id", "obs_time_utc", "hour_utc", "obs_gust_mph", "obs_speed_mph"])
+    out = (
+        pd.concat(rows, ignore_index=True)
+        .drop_duplicates(subset=["station_id", "obs_time_utc"], keep="last")
+        .sort_values(["station_id", "obs_time_utc"])
+        .reset_index(drop=True)
+    )
+    out["obs_time_utc"] = _to_utc_ns(out["obs_time_utc"])
+    out["hour_utc"] = out["obs_time_utc"].dt.floor("h").dt.as_unit("ns")
     return out
 
 
-def _fetch_synoptic_chunk(
-    stids: list[str],
-    start_utc: datetime,
-    end_utc: datetime,
-    token: str,
-    timeout: int = 60,
-) -> pd.DataFrame:
-    params = {
-        "token": token,
-        "stid": ",".join(stids),
-        "start": start_utc.strftime("%Y%m%d%H%M"),
-        "end": end_utc.strftime("%Y%m%d%H%M"),
-        "vars": "wind_gust,wind_speed,wind_direction,air_temp",
-        "units": "english",
-        "obtimezone": "UTC",
-        "output": "json",
+def clean_obs_qc(df: pd.DataFrame, stations: list[dict]) -> tuple[pd.DataFrame, dict]:
+    if df.empty:
+        return df, {"bounds": 0, "spikes": 0, "single_zero": 0, "ridge_zero_outage": 0}
+
+    elev_map = {s["id"]: float(s.get("elevation_m", 2137.0)) for s in stations}
+    work = df.sort_values(["station_id", "obs_time_utc"]).copy()
+    g0 = work["obs_gust_mph"].to_numpy(dtype=float)
+    bad_bounds = (g0 < 0.0) | (g0 > 125.0)
+    work = work.loc[~bad_bounds].reset_index(drop=True)
+
+    med7 = (
+        work.groupby("station_id")["obs_gust_mph"]
+        .transform(lambda s: s.rolling(7, center=True, min_periods=3).median())
+        .fillna(work["obs_gust_mph"])
+        .to_numpy(dtype=float)
+    )
+    g = work["obs_gust_mph"].to_numpy(dtype=float)
+    spike = (g - med7 > 42.0) & (g > 2.6 * np.maximum(med7, 5.0))
+    single_zero = (g <= 0.5) & (med7 >= 15.0)
+
+    ridge_zero_outage = np.zeros(len(work), dtype=bool)
+    for sid, grp in work.groupby("station_id", sort=False):
+        is_ridge = elev_map.get(str(sid), 2137.0) >= 2800.0
+        min_run = 3 if is_ridge else 12
+        thresh = 0.5 if is_ridge else 0.05
+        gv = grp["obs_gust_mph"].to_numpy(dtype=float)
+        is_z = gv <= thresh
+        if not np.any(is_z):
+            continue
+        run_ids = np.cumsum(~is_z)
+        z_indices = np.where(is_z)[0]
+        if len(z_indices) == 0:
+            continue
+        _, inv, counts = np.unique(run_ids[z_indices], return_inverse=True, return_counts=True)
+        bad_local = np.zeros(len(gv), dtype=bool)
+        bad_local[z_indices] = counts[inv] >= min_run
+        ridge_zero_outage[grp.index.to_numpy()] = bad_local
+
+    drop_mask = spike | single_zero | ridge_zero_outage
+    cleaned = work.loc[~drop_mask].reset_index(drop=True)
+    stats = {
+        "bounds": int(np.sum(bad_bounds)),
+        "spikes": int(np.sum(spike)),
+        "single_zero": int(np.sum(single_zero)),
+        "ridge_zero_outage": int(np.sum(ridge_zero_outage & (~single_zero))),
     }
-    for attempt in range(3):
-        try:
-            resp = requests.get(SYNOPTIC_TS_URL, params=params, timeout=timeout)
-            resp.raise_for_status()
-            payload = resp.json()
-            break
-        except Exception as exc:
-            if attempt == 2:
-                print(f"[OBS] Chunk {start_utc:%Y-%m-%d}..{end_utc:%Y-%m-%d} failed: {exc}", flush=True)
-                return pd.DataFrame()
-            time.sleep(1.5 * (attempt + 1))
+    return cleaned, stats
 
-    rows: list[dict[str, Any]] = []
-    for st_obj in payload.get("STATION") or []:
-        sid = str(st_obj.get("STID") or "").strip().upper()
-        obs_block = st_obj.get("OBSERVATIONS") or {}
-        times = obs_block.get("date_time") or []
-        gusts = _extract_synoptic_series(obs_block, "wind_gust")
-        speeds = _extract_synoptic_series(obs_block, "wind_speed")
-        dirs = _extract_synoptic_series(obs_block, "wind_direction")
-        temps = _extract_synoptic_series(obs_block, "air_temp")
 
-        for i, t_str in enumerate(times):
-            g_raw = gusts[i] if i < len(gusts) else None
-            s_raw = speeds[i] if i < len(speeds) else None
-            # Fall back to sustained speed only if gust is absent
-            val = g_raw if g_raw is not None else s_raw
-            if val is None:
-                continue
-            try:
-                g_val = float(val)
-            except (TypeError, ValueError):
-                continue
-            if not np.isfinite(g_val) or g_val < 0.0 or g_val > 165.0:
-                continue
+def sync_historical_obs(stations: list[dict], days_back: int = 730, force_refresh: bool = False) -> pd.DataFrame:
+    token = os.environ.get("SYNOPTIC_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("Missing SYNOPTIC_TOKEN environment variable.")
 
-            ts = pd.to_datetime(t_str, utc=True, errors="coerce")
-            if pd.isna(ts):
-                continue
+    stids = [s["id"] for s in stations]
+    now_utc = pd.Timestamp(datetime.now(timezone.utc))
+    start_utc = now_utc - pd.Timedelta(days=max(2, int(days_back)))
+    retention_cut = now_utc - pd.Timedelta(days=max(int(days_back) + 5, 735))
 
-            def _opt_float(arr: list, idx: int) -> float:
-                if idx >= len(arr) or arr[idx] is None:
-                    return np.nan
-                try:
-                    v = float(arr[idx])
-                    return v if np.isfinite(v) else np.nan
-                except (TypeError, ValueError):
-                    return np.nan
+    raw_cache = load_cache("obs_hist", force_refresh=force_refresh)
+    usable_cache = pd.DataFrame()
+    if not raw_cache.empty and set(stids).issubset(set(raw_cache["station_id"].astype(str).unique())):
+        usable_cache = raw_cache[raw_cache["station_id"].isin(stids)].copy()
 
-            rows.append(
+    missing = _missing_ranges(usable_cache, "obs_time_utc", start_utc, now_utc, overlap_h=6, tol_h=2)
+    new_frames: list[pd.DataFrame] = []
+
+    for r_start, r_end in missing:
+        span_d = max(0.01, (r_end - r_start).total_seconds() / 86400.0)
+        total_chunks = max(1, math.ceil(span_d / 14))
+        log_every = max(1, total_chunks // 6)
+        print(
+            f"[OBS] Delta fetch: {r_start.strftime('%Y-%m-%d %H:%MZ')} -> {r_end.strftime('%Y-%m-%d %H:%MZ')} ({span_d:.1f}d)",
+            flush=True,
+        )
+        cur = r_start.to_pydatetime()
+        end_py = r_end.to_pydatetime()
+        c_idx = 0
+        t0 = time.monotonic()
+        parts = []
+        while cur < end_py:
+            nxt = min(cur + timedelta(days=14), end_py)
+            payload = _synoptic_get(
                 {
-                    "station_id": sid,
-                    "obs_time_utc": ts,
-                    "hour_utc": ts.floor("h"),
-                    "obs_gust_mph": g_val,
-                    "obs_speed_mph": _opt_float(speeds, i),
-                    "obs_dir_deg": _opt_float(dirs, i),
-                    "obs_temp_f": _opt_float(temps, i),
-                    "obs_has_gust_flag": 1.0 if g_raw is not None else 0.0,
+                    "token": token,
+                    "stid": ",".join(stids),
+                    "start": cur.strftime("%Y%m%d%H%M"),
+                    "end": nxt.strftime("%Y%m%d%H%M"),
+                    "vars": "wind_gust,wind_speed",
+                    "units": "english",
+                    "obtimezone": "UTC",
                 }
             )
-    return pd.DataFrame(rows)
-
-
-def sync_obs(
-    stations: list[dict],
-    days: int = 730,
-    chunk_days: int = 14,
-    force_refresh: bool = False,
-) -> pd.DataFrame:
-    """Incrementally sync sub-hourly Synoptic observations and persist to cache/obs_hist.parquet."""
-    stids = [s["id"] for s in stations]
-    high_ridge = {s["id"] for s in stations if float(s.get("elevation_m") or 0.0) >= 3000.0}
-    token = (os.environ.get("SYNOPTIC_TOKEN") or "").strip()
-
-    cache_df = load_cache("obs_hist", force_refresh=force_refresh)
-    now_utc = datetime.now(timezone.utc)
-    req_start = now_utc - timedelta(days=int(days))
-    retention_cutoff = pd.Timestamp(now_utc - timedelta(days=max(int(days) + 7, 740)))
-
-    if not token:
-        print("[OBS] SYNOPTIC_TOKEN not set; returning cached observations only.", flush=True)
-        return _filter_rime_icing_outages(cache_df, high_ridge)
-
-    windows: list[tuple[datetime, datetime]] = []
-    if cache_df.empty or "obs_time_utc" not in cache_df.columns or not set(stids).issubset(set(cache_df["station_id"].unique())):
-        windows.append((req_start, now_utc))
-    else:
-        c_min = pd.Timestamp(cache_df["obs_time_utc"].min()).to_pydatetime()
-        c_max = pd.Timestamp(cache_df["obs_time_utc"].max()).to_pydatetime()
-        if req_start < c_min - timedelta(hours=12):
-            windows.append((req_start, c_min + timedelta(hours=2)))
-        if now_utc > c_max + timedelta(minutes=30):
-            windows.append((c_max - timedelta(hours=2), now_utc))
-
-    fetched_parts: list[pd.DataFrame] = []
-    for w_start, w_end in windows:
-        cur = w_start
-        while cur < w_end:
-            nxt = min(cur + timedelta(days=chunk_days), w_end)
-            part = _fetch_synoptic_chunk(stids, cur, nxt, token)
-            if not part.empty:
-                fetched_parts.append(part)
+            c_idx += 1
+            p = _parse_synoptic(payload)
+            if not p.empty:
+                parts.append(p)
+            if c_idx == 1 or c_idx % log_every == 0 or nxt >= end_py:
+                log_progress("OBS_HIST", c_idx, total_chunks, t0, detail=f"{c_idx}/{total_chunks} chunks")
             cur = nxt
+            if cur < end_py:
+                time.sleep(0.4)
+        if parts:
+            new_frames.append(pd.concat(parts, ignore_index=True))
 
-    if fetched_parts:
-        merged = merge_and_trim(
-            cache_df,
-            fetched_parts,
-            key_cols=["station_id", "obs_time_utc"],
-            time_col="obs_time_utc",
-            cutoff_utc=retention_cutoff,
-            sort_cols=["station_id", "obs_time_utc"],
-        )
-        save_cache("obs_hist", merged)
-        print(f"[OBS] Synced {sum(len(p) for p in fetched_parts):,} new rows -> total {len(merged):,} cached.", flush=True)
-    else:
-        merged = cache_df
-        print(f"[OBS] Cache hit: {len(merged):,} sub-hourly observation rows.", flush=True)
+    merged_all = merge_and_trim(
+        raw_cache,
+        new_frames,
+        key_cols=["station_id", "obs_time_utc"],
+        time_col="obs_time_utc",
+        cutoff_utc=retention_cut,
+        sort_cols=["station_id", "obs_time_utc"],
+    )
+    if new_frames or force_refresh:
+        save_cache("obs_hist", merged_all)
 
-    merged = merged[merged["station_id"].isin(stids)].copy()
-    return _filter_rime_icing_outages(merged, high_ridge)
+    window_obs = merged_all[(merged_all["station_id"].isin(stids)) & (merged_all["obs_time_utc"] >= start_utc)].copy()
+    cleaned, qc_stats = clean_obs_qc(window_obs, stations)
+    counts = cleaned.groupby("station_id")["obs_gust_mph"].count().to_dict()
+    print(f"[OBS] Ready: {len(cleaned):,} clean rows | counts={counts} | qc_dropped={qc_stats}", flush=True)
+    return cleaned
 
 
 def fetch_recent_obs(stations: list[dict], lookback_hours: int = 36) -> pd.DataFrame:
+    token = os.environ.get("SYNOPTIC_TOKEN", "").strip()
     stids = [s["id"] for s in stations]
-    high_ridge = {s["id"] for s in stations if float(s.get("elevation_m") or 0.0) >= 3000.0}
-    token = (os.environ.get("SYNOPTIC_TOKEN") or "").strip()
-    now_utc = datetime.now(timezone.utc)
-    start_utc = now_utc - timedelta(hours=max(1, int(lookback_hours)))
-    if not token:
-        cached = load_cache("obs_hist", force_refresh=False)
-        if cached.empty:
-            return pd.DataFrame()
-        return _filter_rime_icing_outages(
-            cached[(cached["station_id"].isin(stids)) & (cached["obs_time_utc"] >= pd.Timestamp(start_utc))].copy(),
-            high_ridge,
-        )
-    df = _fetch_synoptic_chunk(stids, start_utc, now_utc, token)
-    return _filter_rime_icing_outages(df, high_ridge)
+    payload = _synoptic_get(
+        {
+            "token": token,
+            "stid": ",".join(stids),
+            "recent": int(max(1, lookback_hours) * 60),
+            "vars": "wind_gust,wind_speed",
+            "units": "english",
+            "obtimezone": "UTC",
+        }
+    )
+    cleaned, qc_stats = clean_obs_qc(_parse_synoptic(payload), stations)
+    print(f"[OBS_LIVE] Pulled {len(cleaned):,} recent rows ({lookback_hours}h) | qc_dropped={qc_stats}", flush=True)
+    return cleaned
 
 
 # =============================================================================
-# NOAA AWS / Dynamical.org Zarr NWP Fetching (HRRR + GFS)
+# C. NOAA AWS Zarr (dynamical-catalog) Core + 4-Point Geostrophic Stencil
 # =============================================================================
-def _open_zarr_store(url: str) -> xr.Dataset:
-    for kwargs in (
-        {"consolidated": True},
-        {"consolidated": False},
-        {},
-    ):
+
+def _open_zarr(dataset_id: str) -> xr.Dataset:
+    delay = 2.0
+    for attempt in range(4):
         try:
-            return xr.open_zarr(url, **kwargs)
+            try:
+                return dynamical_catalog.open(dataset_id, chunks=None)
+            except TypeError:
+                return dynamical_catalog.open(dataset_id)
         except Exception:
-            continue
-    return xr.open_zarr(url)
+            if attempt == 3:
+                raise
+            time.sleep(delay)
+            delay *= 2.0
+    raise RuntimeError(f"Failed to open {dataset_id}")
 
 
-def _resolve_var(ds: xr.Dataset, candidates: list[str]) -> str | None:
-    for name in candidates:
-        if name in ds.data_vars:
-            return name
-    return None
+def _load_zarr_slice(ds_slice: xr.Dataset, label: str) -> xr.Dataset:
+    delay = 2.0
+    for attempt in range(4):
+        try:
+            return ds_slice.load()
+        except Exception as exc:
+            if attempt == 3:
+                raise RuntimeError(f"[{label}] Zarr load failed: {exc}") from exc
+            time.sleep(delay)
+            delay *= 2.0
+    return ds_slice
 
 
-def _build_grid_lookup(ds: xr.Dataset, points: list[tuple[str, float, float]]) -> tuple[str, dict[str, tuple[int, int]]]:
-    """
-    Locate nearest grid indices (iy, ix) for each (label, lat, lon) point.
-    Supports both 1D lat/lon grids (GFS) and 2D projected grids (HRRR).
-    """
-    lat_da = ds.coords.get("latitude") if "latitude" in ds.coords else ds.get("latitude")
-    lon_da = ds.coords.get("longitude") if "longitude" in ds.coords else ds.get("longitude")
-    lats = np.asarray(lat_da.values, dtype=float)
-    lons = np.asarray(lon_da.values, dtype=float)
-    lon_360 = bool(np.nanmax(lons) > 180.5)
-
-    idx_map: dict[str, tuple[int, int]] = {}
-    if lats.ndim == 1 and lons.ndim == 1:
-        for label, plat, plon in points:
-            tlon = (plon % 360.0) if lon_360 else plon
-            iy = int(np.argmin(np.abs(lats - plat)))
-            ix = int(np.argmin(np.abs(lons - tlon)))
-            idx_map[label] = (iy, ix)
-        return "1d", idx_map
-
-    # 2D lat/lon (e.g., HRRR Lambert Conformal)
-    for label, plat, plon in points:
-        tlon = (plon % 360.0) if lon_360 else plon
-        d2 = (lats - plat) ** 2 + ((lons - tlon) * math.cos(math.radians(plat))) ** 2
-        iy, ix = np.unravel_index(int(np.argmin(d2)), d2.shape)
-        idx_map[label] = (int(iy), int(ix))
-    return "2d", idx_map
-
-
-def _extract_zarr_batch(
-    ds: xr.Dataset,
-    model_key: str,
-    stations: list[dict],
-    init_times: list[pd.Timestamp],
-    lead_hours_list: list[int],
-) -> pd.DataFrame:
-    if not init_times or not lead_hours_list:
-        return pd.DataFrame()
-
-    spec = MODEL_SPECS[model_key]
-    nbhd_h = int(spec["nbhd_half"])
-
-    # Points: all stations + 4-point regional geostrophic stencil
-    stencil_pts = [
-        ("_GEO_N", GEO_CENTER_LAT + GEO_DLAT, GEO_CENTER_LON),
-        ("_GEO_S", GEO_CENTER_LAT - GEO_DLAT, GEO_CENTER_LON),
-        ("_GEO_E", GEO_CENTER_LAT, GEO_CENTER_LON + GEO_DLON),
-        ("_GEO_W", GEO_CENTER_LAT, GEO_CENTER_LON - GEO_DLON),
-    ]
-    all_pts = [(s["id"], float(s["lat"]), float(s["lon"])) for s in stations] + stencil_pts
-    grid_type, idx_map = _build_grid_lookup(ds, all_pts)
-
-    y_dim = "latitude" if grid_type == "1d" else "y"
-    x_dim = "longitude" if grid_type == "1d" else "x"
-    ny = int(ds.sizes[y_dim])
-    nx = int(ds.sizes[x_dim])
-
-    all_ys = [v[0] for v in idx_map.values()]
-    all_xs = [v[1] for v in idx_map.values()]
-    y0 = max(0, min(all_ys) - nbhd_h)
-    y1 = min(ny - 1, max(all_ys) + nbhd_h)
-    x0 = max(0, min(all_xs) - nbhd_h)
-    x1 = min(nx - 1, max(all_xs) + nbhd_h)
-
-    v_gust = _resolve_var(ds, ["wind_gust_surface", "gust_surface", "gust"])
-    v_u10 = _resolve_var(ds, ["wind_u_10m", "u10"])
-    v_v10 = _resolve_var(ds, ["wind_v_10m", "v10"])
-    v_u80 = _resolve_var(ds, ["wind_u_80m", "wind_u_100m", "u80", "u100"])
-    v_v80 = _resolve_var(ds, ["wind_v_80m", "wind_v_100m", "v80", "v100"])
-    v_t2m = _resolve_var(ds, ["temperature_2m", "t2m"])
-    v_mslp = _resolve_var(ds, ["pressure_reduced_to_mean_sea_level", "pressure_msl", "mslp", "pressure_surface"])
-    v_dlwrf = _resolve_var(ds, ["downward_long_wave_radiation_flux_surface", "dlwrf"])
-
-    vars_needed = [v for v in (v_gust, v_u10, v_v10, v_u80, v_v80, v_t2m, v_mslp, v_dlwrf) if v]
-    if not vars_needed or not v_u10 or not v_v10:
-        return pd.DataFrame()
-
-    init_coord = pd.to_datetime(ds["init_time"].values, utc=True)
-    lead_coord_h = pd.to_timedelta(ds["lead_time"].values).total_seconds() / 3600.0
-
-    # Match requested init_times and lead_hours to dataset coordinates
-    init_lookup = {ts: i for i, ts in enumerate(init_coord)}
-    lead_lookup = {int(round(h)): i for i, h in enumerate(lead_coord_h)}
-
-    sel_init_idx = [init_lookup[ts] for ts in init_times if ts in init_lookup]
-    sel_init_ts = [ts for ts in init_times if ts in init_lookup]
-    sel_lead_idx = [lead_lookup[h] for h in lead_hours_list if h in lead_lookup]
-    sel_lead_h = [h for h in lead_hours_list if h in lead_lookup]
-    if not sel_init_idx or not sel_lead_idx:
-        return pd.DataFrame()
-
-    sub = ds[vars_needed].isel(
-        init_time=sel_init_idx,
-        lead_time=sel_lead_idx,
-        **{y_dim: slice(y0, y1 + 1), x_dim: slice(x0, x1 + 1)},
-    ).load()
-
-    def _arr(vname: str | None) -> np.ndarray | None:
-        if not vname or vname not in sub:
-            return None
-        return np.asarray(sub[vname].transpose("init_time", "lead_time", y_dim, x_dim).values, dtype=float)
-
-    a_gust = _arr(v_gust)
-    a_u10 = _arr(v_u10)
-    a_v10 = _arr(v_v10)
-    a_u80 = _arr(v_u80)
-    a_v80 = _arr(v_v80)
-    a_t2m = _arr(v_t2m)
-    a_mslp = _arr(v_mslp)
-    a_dlwrf = _arr(v_dlwrf)
-
-    # Convert temperatures to Fahrenheit if Kelvin or Celsius
-    def _to_f(arr: np.ndarray | None) -> np.ndarray | None:
-        if arr is None:
-            return None
-        med = float(np.nanmedian(arr)) if np.any(np.isfinite(arr)) else 280.0
-        if med > 150.0:  # Kelvin
-            return (arr - 273.15) * 9.0 / 5.0 + 32.0
-        return arr * 9.0 / 5.0 + 32.0
-
-    # Convert pressure to hPa if Pa
-    def _to_hpa(arr: np.ndarray | None) -> np.ndarray | None:
-        if arr is None:
-            return None
-        med = float(np.nanmedian(arr)) if np.any(np.isfinite(arr)) else 101300.0
-        return arr / 100.0 if med > 2000.0 else arr
-
-    a_t2m_f = _to_f(a_t2m)
-    a_mslp_hpa = _to_hpa(a_mslp)
-
-    # Compute 4-point regional geostrophic wind & thermal gradient
-    n_init = len(sel_init_ts)
-    n_lead = len(sel_lead_h)
-    geo_u = np.full((n_init, n_lead), np.nan)
-    geo_v = np.full((n_init, n_lead), np.nan)
-    geo_wspd = np.full((n_init, n_lead), np.nan)
-    geo_wdir = np.full((n_init, n_lead), np.nan)
-    geo_grad_t = np.full((n_init, n_lead), np.nan)
-
-    iy_n, ix_n = idx_map["_GEO_N"][0] - y0, idx_map["_GEO_N"][1] - x0
-    iy_s, ix_s = idx_map["_GEO_S"][0] - y0, idx_map["_GEO_S"][1] - x0
-    iy_e, ix_e = idx_map["_GEO_E"][0] - y0, idx_map["_GEO_E"][1] - x0
-    iy_w, ix_w = idx_map["_GEO_W"][0] - y0, idx_map["_GEO_W"][1] - x0
-
-    dy_m = 2.0 * GEO_DLAT * 111320.0
-    dx_m = 2.0 * GEO_DLON * 111320.0 * math.cos(math.radians(GEO_CENTER_LAT))
-    f_cor = 2.0 * 7.2921e-5 * math.sin(math.radians(GEO_CENTER_LAT))
-    rho = 1.05  # ~700-800 hPa plateau density proxy
-
-    if a_mslp_hpa is not None:
-        dp_dy = (a_mslp_hpa[:, :, iy_n, ix_n] - a_mslp_hpa[:, :, iy_s, ix_s]) * 100.0 / dy_m
-        dp_dx = (a_mslp_hpa[:, :, iy_e, ix_e] - a_mslp_hpa[:, :, iy_w, ix_w]) * 100.0 / dx_m
-        ug_mps = -dp_dy / (rho * f_cor)
-        vg_mps = dp_dx / (rho * f_cor)
-        geo_u = ug_mps * MPS_TO_MPH
-        geo_v = vg_mps * MPS_TO_MPH
-        geo_wspd = np.hypot(geo_u, geo_v)
-        geo_wdir = (np.degrees(np.arctan2(-geo_u, -geo_v)) + 360.0) % 360.0
-
-    if a_t2m_f is not None:
-        dt_dy = (a_t2m_f[:, :, iy_n, ix_n] - a_t2m_f[:, :, iy_s, ix_s]) / (dy_m / 1e5)
-        dt_dx = (a_t2m_f[:, :, iy_e, ix_e] - a_t2m_f[:, :, iy_w, ix_w]) / (dx_m / 1e5)
-        geo_grad_t = np.hypot(dt_dx, dt_dy)
-
-    a_spd10 = np.hypot(a_u10, a_v10) * MPS_TO_MPH
-    a_spd80 = np.hypot(a_u80, a_v80) * MPS_TO_MPH if (a_u80 is not None and a_v80 is not None) else a_spd10
-    a_gust_mph = (a_gust * MPS_TO_MPH) if a_gust is not None else a_spd10
-    has_raw_gust = 1.0 if a_gust is not None else 0.0
-
-    rows: list[dict[str, Any]] = []
-    for st in stations:
-        sid = st["id"]
-        iy = idx_map[sid][0] - y0
-        ix = idx_map[sid][1] - x0
-        ny0, ny1 = max(0, iy - nbhd_h), min(a_spd10.shape[2], iy + nbhd_h + 1)
-        nx0, nx1 = max(0, ix - nbhd_h), min(a_spd10.shape[3], ix + nbhd_h + 1)
-
-        nbhd_gust_max = np.nanmax(a_gust_mph[:, :, ny0:ny1, nx0:nx1], axis=(2, 3))
-        nbhd_gust_min = np.nanmin(a_gust_mph[:, :, ny0:ny1, nx0:nx1], axis=(2, 3))
-        nbhd_spd80_max = np.nanmax(a_spd80[:, :, ny0:ny1, nx0:nx1], axis=(2, 3))
-
-        u10_pt = a_u10[:, :, iy, ix] * MPS_TO_MPH
-        v10_pt = a_v10[:, :, iy, ix] * MPS_TO_MPH
-        dir10_pt = (np.degrees(np.arctan2(-u10_pt, -v10_pt)) + 360.0) % 360.0
-
-        for ii, init_ts in enumerate(sel_init_ts):
-            for li, lh in enumerate(sel_lead_h):
-                g_val = float(a_gust_mph[ii, li, iy, ix])
-                if not np.isfinite(g_val):
-                    continue
-                rows.append(
-                    {
-                        "station_id": sid,
-                        "init_time_utc": init_ts,
-                        "lead_hours": float(lh),
-                        "valid_time_utc": init_ts + pd.Timedelta(hours=float(lh)),
-                        "nwp_gust_10m": g_val,
-                        "nwp_speed_10m": float(a_spd10[ii, li, iy, ix]),
-                        "nwp_dir_10m": float(dir10_pt[ii, li]),
-                        "nwp_speed_80m": float(a_spd80[ii, li, iy, ix]),
-                        "nwp_temp_2m": float(a_t2m_f[ii, li, iy, ix]) if a_t2m_f is not None else np.nan,
-                        "nwp_mslp": float(a_mslp_hpa[ii, li, iy, ix]) if a_mslp_hpa is not None else np.nan,
-                        "nwp_dlwrf": float(a_dlwrf[ii, li, iy, ix]) if a_dlwrf is not None else np.nan,
-                        "nwp_has_raw_gust": has_raw_gust,
-                        "nwp_gust_nbhd_max": float(nbhd_gust_max[ii, li]),
-                        "nwp_gust_nbhd_spread": float(nbhd_gust_max[ii, li] - nbhd_gust_min[ii, li]),
-                        "nwp_spd80_nbhd_max": float(nbhd_spd80_max[ii, li]),
-                        "geo_u_mph": float(geo_u[ii, li]),
-                        "geo_v_mph": float(geo_v[ii, li]),
-                        "geo_wspd_mph": float(geo_wspd[ii, li]),
-                        "geo_wdir_deg": float(geo_wdir[ii, li]),
-                        "geo_grad_t2m_f_per_100km": float(geo_grad_t[ii, li]),
-                    }
-                )
-    return pd.DataFrame(rows)
-
-
-def sync_nwp(
-    stations: list[dict],
-    model_key: str,
-    days: int = 730,
-    train_init_step_hours: int = 12,
-    lead_stride_hours: int = 3,
-    replay_days: int = 14,
-    force_refresh: bool = False,
-) -> pd.DataFrame:
-    """Incrementally sync historical HRRR/GFS Zarr runs and persist to cache/{model}_hist.parquet."""
-    spec = MODEL_SPECS[model_key]
-    cache_name = f"{model_key}_hist"
-    cache_df = load_cache(cache_name, force_refresh=force_refresh)
-    stids = {s["id"] for s in stations}
-
-    now_utc = pd.Timestamp(datetime.now(timezone.utc)).floor("6h")
-    cutoff_start = now_utc - pd.Timedelta(days=int(days))
-    replay_start = now_utc - pd.Timedelta(days=int(replay_days))
-    retention_cutoff = now_utc - pd.Timedelta(days=max(int(days) + 7, 740))
-
-    # Build desired init cycles: 6-hourly in replay window, train_init_step_hours before that
-    old_inits = list(pd.date_range(cutoff_start, replay_start - pd.Timedelta(hours=6), freq=f"{int(train_init_step_hours)}h", tz="UTC"))
-    rec_inits = list(pd.date_range(replay_start, now_utc - pd.Timedelta(hours=6), freq="6h", tz="UTC"))
-
-    cached_full_inits: set[pd.Timestamp] = set()
-    cached_any_inits: set[pd.Timestamp] = set()
-    if not cache_df.empty and stids.issubset(set(cache_df["station_id"].unique())):
-        grp_counts = cache_df.groupby("init_time_utc")["lead_hours"].nunique()
-        cached_any_inits = set(grp_counts.index)
-        min_hourly = 36 if model_key == "hrrr" else 72
-        cached_full_inits = set(grp_counts[grp_counts >= min_hourly].index)
-
-    missing_old = [ts for ts in old_inits if ts not in cached_any_inits]
-    missing_rec = [ts for ts in rec_inits if ts not in cached_full_inits]
-
-    if not missing_old and not missing_rec and not cache_df.empty:
-        print(f"[{model_key.upper()}_HIST] 100% cache hit: {len(cache_df):,} rows across {cache_df['init_time_utc'].nunique()} cycles.", flush=True)
-        return cache_df[cache_df["station_id"].isin(stids) & (cache_df["init_time_utc"] >= cutoff_start)].reset_index(drop=True)
-
-    print(
-        f"[{model_key.upper()}_HIST] Opening Zarr ({len(missing_old)} train cycles + {len(missing_rec)} replay cycles to fetch)...",
-        flush=True,
+def _hrrr_transformers(ds: xr.Dataset) -> tuple[Transformer, Transformer]:
+    wkt = (ds["spatial_ref"].attrs.get("crs_wkt") or ds["spatial_ref"].attrs.get("spatial_ref")) if "spatial_ref" in ds else None
+    crs = CRS.from_wkt(wkt) if wkt else CRS.from_proj4(
+        "+proj=lcc +lat_1=38.5 +lat_2=38.5 +lat_0=38.5 +lon_0=-97.5 +x_0=0 +y_0=0 +R=6371229 +units=m +no_defs"
     )
-    ds = _open_zarr_store(spec["zarr_url"])
-    max_h = int(spec["max_lead_hours"])
-    old_leads = list(range(0, max_h + 1, max(1, int(lead_stride_hours))))
-    rec_leads = list(range(0, max_h + 1, 1))
-
-    new_parts: list[pd.DataFrame] = []
-    batch_sz = 16
-    for i in range(0, len(missing_old), batch_sz):
-        part = _extract_zarr_batch(ds, model_key, stations, missing_old[i : i + batch_sz], old_leads)
-        if not part.empty:
-            new_parts.append(part)
-    for i in range(0, len(missing_rec), 8):
-        part = _extract_zarr_batch(ds, model_key, stations, missing_rec[i : i + 8], rec_leads)
-        if not part.empty:
-            new_parts.append(part)
-
-    merged = merge_and_trim(
-        cache_df,
-        new_parts,
-        key_cols=["station_id", "init_time_utc", "lead_hours"],
-        time_col="init_time_utc",
-        cutoff_utc=retention_cutoff,
-        sort_cols=["station_id", "init_time_utc", "lead_hours"],
-    )
-    if new_parts:
-        save_cache(cache_name, merged)
-        print(f"[{model_key.upper()}_HIST] Saved {len(merged):,} cached rows.", flush=True)
-
-    return merged[merged["station_id"].isin(stids) & (merged["init_time_utc"] >= cutoff_start)].reset_index(drop=True)
+    return Transformer.from_crs("EPSG:4326", crs, always_xy=True), Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
 
 
-def fetch_live_model(stations: list[dict], model_key: str) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """Fetch the latest complete 48h HRRR or 96h GFS operational cycle from NOAA Zarr."""
-    spec = MODEL_SPECS[model_key]
-    max_h = int(spec["max_lead_hours"])
-    probe_h = 36 if model_key == "hrrr" else 72
-    ds = _open_zarr_store(spec["zarr_url"])
+def _station_geometry(ds: xr.Dataset, stations: list[dict], projected_xy: bool, nbhd_radius: int) -> dict:
+    sids = [s["id"] for s in stations]
+    rot = np.zeros(len(stations), dtype=float)
+    r_idx, c_idx = [], []
 
-    init_coord = pd.to_datetime(ds["init_time"].values, utc=True)
-    # Only consider 6-hourly synoptic runs for HRRR (48h) and GFS
-    syn_inits = [ts for ts in sorted(init_coord, reverse=True) if ts.hour % 6 == 0][:12]
-
-    chosen_init = None
-    for ts in syn_inits:
-        probe = _extract_zarr_batch(ds, model_key, [stations[0]], [ts], [probe_h])
-        if not probe.empty:
-            chosen_init = ts
-            break
-
-    if chosen_init is None:
-        raise RuntimeError(f"Could not find a complete live {model_key.upper()} synoptic run in Zarr.")
-
-    leads = list(range(0, max_h + 1, 1))
-    fc_df = _extract_zarr_batch(ds, model_key, stations, [chosen_init], leads)
-    meta = {
-        "model_key": model_key,
-        "run_init_utc": chosen_init.isoformat(),
-        "run_cycle_z": f"{chosen_init.hour:02d}Z",
-        "horizon_hours": int(fc_df["lead_hours"].max()) if not fc_df.empty else max_h,
-        "raw_gust_label": spec["raw_gust_label"],
-        "bufkit_matched": False,
-    }
-    print(f"[{model_key.upper()}_LIVE] Selected {meta['run_cycle_z']} ({chosen_init:%Y-%m-%d %H:%M}Z) | {len(fc_df)} rows.", flush=True)
-    return fc_df, meta
-
-
-# =============================================================================
-# KFLG BUFKIT Vertical Soundings (48h-Only HRRR + NaN Fallback)
-# =============================================================================
-def _download_bufkit_text(model_key: str, init_utc: pd.Timestamp, allow_live_fallbacks: bool = False) -> str | None:
-    """
-    Download raw KFLG BUFKIT text from Iowa State MTArchive (primary)
-    and Iowa State / Penn State live feeds (fallback when allow_live_fallbacks=True).
-    """
-    y, m, d, hh = init_utc.strftime("%Y"), init_utc.strftime("%m"), init_utc.strftime("%d"), init_utc.strftime("%H")
-    urls: list[str] = []
-
-    if model_key == "hrrr":
-        urls.extend([
-            f"https://mtarchive.geol.iastate.edu/{y}/{m}/{d}/bufkit/{hh}/hrrr/hrrr_kflg.buf",
-            f"https://mtarchive.geol.iastate.edu/{y}/{m}/{d}/bufkit/{hh}/hrrr/hrrr_flg.buf",
-        ])
-        if allow_live_fallbacks:
-            urls.extend([
-                f"https://meteor.geol.iastate.edu/~ckarsten/bufkit/data/hrrr/hrrr_kflg.buf",
-                f"ftp://ftp.meteo.psu.edu/pub/bufkit/HRRR/{hh}/hrrr_kflg.buf",
-            ])
+    if projected_xy:
+        row_dim, col_dim = "y", "x"
+        fwd, inv = _hrrr_transformers(ds)
+        xv = ds.coords["x"].to_numpy().astype(float)
+        yv = ds.coords["y"].to_numpy().astype(float)
+        nr, nc = len(yv), len(xv)
+        for i, st in enumerate(stations):
+            sx, sy = fwd.transform(float(st["lon"]), float(st["lat"]))
+            ix, iy = int(np.argmin(np.abs(xv - sx))), int(np.argmin(np.abs(yv - sy)))
+            c_idx.append(ix)
+            r_idx.append(iy)
+            lon0, lat0 = inv.transform(xv[ix], yv[iy])
+            lon1, lat1 = inv.transform(xv[ix], yv[iy] + 1000.0)
+            rot[i] = float(np.arctan2((lon1 - lon0) * np.cos(np.deg2rad(lat0)), lat1 - lat0))
     else:
-        urls.extend([
-            f"https://mtarchive.geol.iastate.edu/{y}/{m}/{d}/bufkit/{hh}/gfs/gfs3_kflg.buf",
-            f"https://mtarchive.geol.iastate.edu/{y}/{m}/{d}/bufkit/{hh}/gfs/gfs_kflg.buf",
-        ])
-        if allow_live_fallbacks:
-            urls.extend([
-                f"https://meteor.geol.iastate.edu/~ckarsten/bufkit/data/gfs/gfs3_kflg.buf",
-                f"ftp://ftp.meteo.psu.edu/pub/bufkit/GFS/{hh}/gfs3_kflg.buf",
-            ])
+        row_dim, col_dim = "latitude", "longitude"
+        latv = ds.coords["latitude"].to_numpy().astype(float)
+        lonv = ds.coords["longitude"].to_numpy().astype(float)
+        nr, nc = len(latv), len(lonv)
+        lon_360 = bool(np.nanmax(lonv) > 185.0)
+        for st in stations:
+            slat = float(st["lat"])
+            slon = float(st["lon"]) + 360.0 if (lon_360 and float(st["lon"]) < 0.0) else float(st["lon"])
+            r_idx.append(int(np.argmin(np.abs(latv - slat))))
+            c_idx.append(int(np.argmin(np.abs(lonv - slon))))
 
-    for url in urls:
-        try:
-            if url.startswith("ftp://"):
-                with urllib.request.urlopen(url, timeout=20) as resp:
-                    text = resp.read().decode("utf-8", errors="ignore")
-            else:
-                r = requests.get(url, timeout=20)
-                if r.status_code != 200:
-                    continue
-                text = r.text
-            if text and "SNPARM" in text and "TIME =" in text:
-                return text
-        except Exception:
-            continue
-    return None
-
-
-def _parse_bufkit_blocks(raw_text: str) -> tuple[pd.Timestamp | None, list[tuple[pd.Timestamp, pd.DataFrame]]]:
-    """Parse native vertical sounding tables (PRES, TMPC, DWPC, DRCT, SKNT, HGHT) from a BUFKIT file."""
-    snparm_m = re.search(r"SNPARM\s*=\s*([^\r\n]+)", raw_text)
-    if not snparm_m:
-        return None, []
-    cols = [c.strip().upper() for c in snparm_m.group(1).split(";") if c.strip()]
-    n_cols = len(cols)
-    if n_cols < 5:
-        return None, []
-
-    needed = {"PRES", "TMPC", "HGHT", "DRCT", "SKNT"}
-    if not needed.issubset(set(cols)):
-        return None, []
-
-    idx_map = {c: i for i, c in enumerate(cols)}
-    has_dwpc = "DWPC" in idx_map
-
-    # Split at each profile timestamp header: "STID = ... TIME = YYMMDD/HHMM"
-    time_re = re.compile(r"TIME\s*=\s*(\d{6})/(\d{4})")
-    matches = list(time_re.finditer(raw_text))
-    if not matches:
-        return None, []
-
-    profiles: list[tuple[pd.Timestamp, pd.DataFrame]] = []
-    init_ts: pd.Timestamp | None = None
-
-    for mi, m in enumerate(matches):
-        yy_mm_dd, hh_mm = m.group(1), m.group(2)
-        try:
-            valid_ts = pd.to_datetime(f"20{yy_mm_dd}{hh_mm}", format="%Y%m%d%H%M", utc=True)
-        except Exception:
-            continue
-        if init_ts is None:
-            init_ts = valid_ts
-
-        seg_start = m.end()
-        seg_end = matches[mi + 1].start() if mi + 1 < len(matches) else len(raw_text)
-        seg = raw_text[seg_start:seg_end]
-
-        # Stop before surface block if present
-        sfc_cut = seg.find("STN YYMMDD/HHMM")
-        if sfc_cut != -1:
-            seg = seg[:sfc_cut]
-
-        # Skip until header line containing PRES
-        pres_pos = seg.find("PRES")
-        if pres_pos == -1:
-            continue
-        nl_pos = seg.find("\n", pres_pos)
-        if nl_pos == -1:
-            continue
-        data_str = seg[nl_pos + 1 :]
-
-        nums = re.findall(r"[-+]?\d*\.?\d+(?:[Ee][-+]?\d+)?", data_str)
-        n_rows = len(nums) // n_cols
-        if n_rows < 8:
-            continue
-
-        arr = np.asarray(nums[: n_rows * n_cols], dtype=float).reshape(n_rows, n_cols)
-        pres = arr[:, idx_map["PRES"]]
-        tmpc = arr[:, idx_map["TMPC"]]
-        dwpc = arr[:, idx_map["DWPC"]] if has_dwpc else np.full(n_rows, np.nan)
-        drct = arr[:, idx_map["DRCT"]]
-        sknt = arr[:, idx_map["SKNT"]]
-        hght = arr[:, idx_map["HGHT"]]
-
-        valid_mask = (
-            np.isfinite(pres) & (pres > 50.0) & (pres < 1100.0)
-            & np.isfinite(tmpc) & (tmpc > -95.0) & (tmpc < 60.0)
-            & np.isfinite(hght) & (hght > 500.0) & (hght < 25000.0)
-            & np.isfinite(sknt) & (sknt >= 0.0) & (sknt < 300.0)
-            & np.isfinite(drct) & (drct >= 0.0) & (drct <= 360.0)
-        )
-        if int(valid_mask.sum()) < 8:
-            continue
-
-        df_p = pd.DataFrame({
-            "PRES": pres[valid_mask],
-            "TMPC": tmpc[valid_mask],
-            "DWPC": np.where((dwpc[valid_mask] > -95.0) & (dwpc[valid_mask] < 60.0), dwpc[valid_mask], np.nan),
-            "DRCT": drct[valid_mask],
-            "SKNT": sknt[valid_mask],
-            "HGHT": hght[valid_mask],
-        }).sort_values("HGHT").drop_duplicates(subset=["HGHT"]).reset_index(drop=True)
-
-        if float(df_p["HGHT"].max()) < 5400.0:
-            continue
-        profiles.append((valid_ts, df_p))
-
-    return init_ts, profiles
-
-
-def _interp_wind(z: np.ndarray, spd_mph: np.ndarray, dir_deg: np.ndarray, target_z: float) -> tuple[float, float, float]:
-    """Interpolate wind speed (mph) and direction (deg) via u/v components at target_z."""
-    rad = np.radians(dir_deg)
-    u = -spd_mph * np.sin(rad)
-    v = -spd_mph * np.cos(rad)
-    ui = float(np.interp(target_z, z, u))
-    vi = float(np.interp(target_z, z, v))
-    spd = float(math.hypot(ui, vi))
-    wdir = float((math.degrees(math.atan2(-ui, -vi)) + 360.0) % 360.0)
-    return spd, wdir, ui
-
-
-def _cross_axis_mph(spd_mph: float, dir_deg: float, axis_from_deg: float) -> float:
-    return float(spd_mph * math.cos(math.radians(dir_deg - axis_from_deg)))
-
-
-def _sounding_metrics(df_p: pd.DataFrame) -> dict[str, float]:
-    """Compute all 43+ mountain-wave, stability-cap, 4-quadrant crest, and Froude/Scorer features."""
-    z = df_p["HGHT"].to_numpy(dtype=float)
-    p = df_p["PRES"].to_numpy(dtype=float)
-    t_c = df_p["TMPC"].to_numpy(dtype=float)
-    sknt = df_p["SKNT"].to_numpy(dtype=float)
-    drct = df_p["DRCT"].to_numpy(dtype=float)
-
-    spd_mph = sknt * KT_TO_MPH
-    theta = (t_c + 273.15) * np.power(1000.0 / p, 0.2854)
-
-    # 1. BUFKIT PBL momentum-transfer gust proxy
-    z_sfc = float(z[0])
-    th_sfc = float(theta[0])
-    pbl_mask = (z <= z_sfc + 850.0) & (theta <= th_sfc + 1.8)
-    bufkit_gust_mph = float(np.nanmax(spd_mph[pbl_mask])) if np.any(pbl_mask) else float(spd_mph[0])
-
-    # 2. Interpolated crest & mid-tropospheric winds
-    w3500, d3500, _ = _interp_wind(z, spd_mph, drct, 3500.0)
-    w3850, d3850, _ = _interp_wind(z, spd_mph, drct, 3850.0)
-    w4200, d4200, _ = _interp_wind(z, spd_mph, drct, 4200.0)
-    w5500, d5500, _ = _interp_wind(z, spd_mph, drct, 5500.0)
-
-    u_ne_3500 = _cross_axis_mph(w3500, d3500, 35.0)
-    u_ne_3850 = _cross_axis_mph(w3850, d3850, 35.0)
-    u_ne_4200 = _cross_axis_mph(w4200, d4200, 35.0)
-    u_ne_5500 = _cross_axis_mph(w5500, d5500, 35.0)
-
-    crest_mask = (z >= 3200.0) & (z <= 4400.0)
-    max_wspd_crest = float(np.nanmax(spd_mph[crest_mask])) if np.any(crest_mask) else w3850
-    ne_proj_all = spd_mph * np.cos(np.radians(drct - 35.0))
-    ne_band = (z >= 3200.0) & (z <= 4500.0)
-    ne_max_crest = float(np.nanmax(ne_proj_all[ne_band])) if np.any(ne_band) else u_ne_3850
-
-    crest_nne = max(0.0, _cross_axis_mph(w3850, d3850, 35.0))
-    crest_se = max(0.0, _cross_axis_mph(w3850, d3850, 125.0))
-    crest_sw = max(0.0, _cross_axis_mph(w3850, d3850, 215.0))
-    crest_nw = max(0.0, _cross_axis_mph(w3850, d3850, 305.0))
-
-    # 3. Elevated inversion detection (2,600 - 5,500 m MSL)
-    dz = np.diff(z)
-    valid_dz = dz > 5.0
-    z_mid = 0.5 * (z[:-1] + z[1:])
-    dtdz_km = np.where(valid_dz, (np.diff(t_c) / np.maximum(dz, 1.0)) * 1000.0, np.nan)
-    dth = np.diff(theta)
-    th_mid = 0.5 * (theta[:-1] + theta[1:])
-    n2 = np.where(valid_dz, (G_ACCEL / np.maximum(th_mid, 180.0)) * (dth / np.maximum(dz, 1.0)), np.nan)
-
-    band_idx = np.where((z_mid >= 2600.0) & (z_mid <= 5500.0) & np.isfinite(dtdz_km) & np.isfinite(n2))[0]
-    inv_base = HUMPHREYS_CREST_M
-    inv_top = HUMPHREYS_CREST_M + 300.0
-    inv_dtheta = 0.0
-    inv_max_dtdz = float(np.nanmax(dtdz_km[band_idx])) if len(band_idx) else -6.5
-    inv_max_n2 = float(np.nanmax(n2[band_idx])) if len(band_idx) else 1e-4
-
-    if len(band_idx):
-        # Group contiguous dT/dz > 0 inversion layers
-        pos_idx = [int(i) for i in band_idx if dtdz_km[i] > 0.0]
-        if pos_idx:
-            groups: list[list[int]] = [[pos_idx[0]]]
-            for idx_i in pos_idx[1:]:
-                if idx_i == groups[-1][-1] + 1:
-                    groups[-1].append(idx_i)
-                else:
-                    groups.append([idx_i])
-            best_score = -1.0
-            for grp in groups:
-                b_z = float(z[grp[0]])
-                t_z = float(z[grp[-1] + 1])
-                dt_k = float(max(0.0, theta[grp[-1] + 1] - theta[grp[0]]))
-                w_crest = math.exp(-(((b_z - HUMPHREYS_CREST_M) / 650.0) ** 2))
-                score = dt_k * (0.35 + 0.65 * w_crest)
-                if score > best_score:
-                    best_score = score
-                    inv_base, inv_top, inv_dtheta = b_z, t_z, dt_k
-        else:
-            best_i = int(band_idx[int(np.nanargmax(n2[band_idx]))])
-            inv_base = float(z[best_i])
-            inv_top = float(z[best_i + 1])
-            inv_dtheta = float(max(0.0, dth[best_i]))
-
-    inv_rel_crest = inv_base - HUMPHREYS_CREST_M
-    inv_at_crest_score = math.exp(-(((inv_base - HUMPHREYS_CREST_M) / 650.0) ** 2)) * max(0.0, inv_dtheta)
-
-    # 4. Sliding 500 m stability slab scan (2,800 - 5,000 m MSL)
-    slab_bases = np.arange(2800.0, 5050.0, 100.0)
-    slab_dths = np.interp(slab_bases + 500.0, z, theta) - np.interp(slab_bases, z, theta)
-    best_slab_i = int(np.nanargmax(slab_dths))
-    slab_base = float(slab_bases[best_slab_i])
-    slab_dtheta = float(max(0.0, slab_dths[best_slab_i]))
-    slab_rel_crest = slab_base - HUMPHREYS_CREST_M
-    slab_at_crest_score = math.exp(-(((slab_base - HUMPHREYS_CREST_M) / 600.0) ** 2)) * slab_dtheta
-
-    # 5. Klemp-Lilly 3-layer stability sandwich (Brunt-Vaisala N)
-    def _layer_n(zlo: float, zhi: float) -> float:
-        th_lo = float(np.interp(zlo, z, theta))
-        th_hi = float(np.interp(zhi, z, theta))
-        n2_val = (G_ACCEL / max(180.0, 0.5 * (th_lo + th_hi))) * ((th_hi - th_lo) / max(1.0, zhi - zlo))
-        return float(math.sqrt(max(1e-6, n2_val)))
-
-    n_below = _layer_n(2400.0, 3300.0)
-    n_crest = _layer_n(3300.0, 4300.0)
-    n_above = _layer_n(4300.0, 5800.0)
-    stab_crest_to_below = n_crest / max(0.003, n_below)
-    stab_crest_to_above = n_crest / max(0.003, n_above)
-
-    # 6. Downslope windstorm nondimensional indices
-    u_crest_mps = max(1.5, w3850 * MPH_TO_MPS)
-    eff_cap_k = max(0.5, max(inv_dtheta, slab_dtheta))
-    th0 = float(np.interp(HUMPHREYS_CREST_M, z, theta))
-    g_prime = G_ACCEL * eff_cap_k / max(200.0, th0)
-    zi_agl = max(300.0, slab_base - KFLG_ELEV_M)
-    vosper_fi = float(min(10.0, u_crest_mps / math.sqrt(max(1e-3, g_prime * zi_agl))))
-    nd_mtn_h = float(min(15.0, (n_crest * PEAK_PROMINENCE_M) / max(2.0, u_crest_mps)))
-
-    # Scorer parameter ratio: l_upper^2 / l_lower^2
-    u_low_mps = max(2.0, 0.5 * (w3500 + w4200) * MPH_TO_MPS)
-    u_upp_mps = max(2.0, w5500 * MPH_TO_MPS)
-    l2_low = (n_crest ** 2) / (u_low_mps ** 2)
-    l2_upp = (n_above ** 2) / (u_upp_mps ** 2)
-    scorer_ratio = float(min(10.0, l2_upp / max(1e-9, l2_low)))
-
-    # Characteristic impedance ratio & critical layer / reverse shear
-    cir = float(min(10.0, (n_above * u_upp_mps) / max(1e-4, n_crest * u_low_mps)))
-    ne_shear = u_ne_5500 - u_ne_3850
-    reverse_shear_flag = 1.0 if (u_ne_3850 >= 10.0 and u_ne_5500 <= 0.0) else 0.0
-
-    # Critical level height above crest where cross-barrier wind reverses
-    crit_rel_crest = 3500.0
-    above_crest_idx = np.where(z >= HUMPHREYS_CREST_M)[0]
-    if u_ne_3850 > 5.0 and len(above_crest_idx):
-        for ci in above_crest_idx:
-            if ne_proj_all[ci] <= 0.0:
-                crit_rel_crest = float(z[ci] - HUMPHREYS_CREST_M)
-                break
-
-    # Directional veer from 3,500 m to 5,500 m (-180..+180 deg)
-    veer_deg = float(((d5500 - d3500 + 540.0) % 360.0) - 180.0)
-
-    # Composite wave-breaking & trapped-wave interaction indices
-    eff_crest_cap = max(inv_at_crest_score, slab_at_crest_score)
-    ne_wave_break = max(0.0, u_ne_3850) * eff_crest_cap
-    trap_boost = 1.0 + (0.6 if reverse_shear_flag > 0.5 else 0.0) + (0.5 if scorer_ratio < 0.8 else 0.0)
-    ne_trapped_wave = ne_wave_break * trap_boost
-    any_wave_amp = max_wspd_crest * eff_crest_cap * min(3.0, stab_crest_to_above)
-
+    rad = max(0, int(nbhd_radius))
+    r0, r1 = max(0, min(r_idx) - rad), min(nr - 1, max(r_idx) + rad)
+    c0, c1 = max(0, min(c_idx) - rad), min(nc - 1, max(c_idx) + rad)
     return {
-        "snd_bufkit_gust_mph": bufkit_gust_mph,
-        "snd_wspd_3500m": w3500,
-        "snd_wspd_3850m": w3850,
-        "snd_wspd_4200m": w4200,
-        "snd_wspd_5500m": w5500,
-        "snd_wdir_3850m_deg": d3850,
-        "snd_wdir_3850m_sin": math.sin(math.radians(d3850)),
-        "snd_wdir_3850m_cos": math.cos(math.radians(d3850)),
-        "snd_u_ne_3500m": u_ne_3500,
-        "snd_u_ne_3850m": u_ne_3850,
-        "snd_u_ne_4200m": u_ne_4200,
-        "snd_ne_flow_max_3200_4500m": ne_max_crest,
-        "snd_crest_nne_mph": crest_nne,
-        "snd_crest_se_mph": crest_se,
-        "snd_crest_sw_mph": crest_sw,
-        "snd_crest_nw_mph": crest_nw,
-        "snd_max_wspd_3200_4400m": max_wspd_crest,
-        "snd_inv_base_msl_m": inv_base,
-        "snd_inv_top_msl_m": inv_top,
-        "snd_inv_rel_crest_m": inv_rel_crest,
-        "snd_inv_strength_dtheta_k": inv_dtheta,
-        "snd_inv_max_dtdz_k_km": inv_max_dtdz,
-        "snd_inv_max_n2": inv_max_n2,
-        "snd_inv_at_crest_score": inv_at_crest_score,
-        "snd_slab_base_msl_m": slab_base,
-        "snd_slab_rel_crest_m": slab_rel_crest,
-        "snd_slab_dtheta_500m_k": slab_dtheta,
-        "snd_slab_at_crest_score": slab_at_crest_score,
-        "snd_n_below_crest": n_below,
-        "snd_n_at_crest": n_crest,
-        "snd_n_above_crest": n_above,
-        "snd_stab_crest_to_below": stab_crest_to_below,
-        "snd_stab_crest_to_above": stab_crest_to_above,
-        "snd_vosper_fi": vosper_fi,
-        "snd_nd_mtn_height": nd_mtn_h,
-        "snd_scorer_ratio": scorer_ratio,
-        "snd_crit_layer_rel_crest_m": crit_rel_crest,
-        "snd_reverse_shear_flag": reverse_shear_flag,
-        "snd_ne_shear_5500_3850": ne_shear,
-        "snd_veer_5500_3500_deg": veer_deg,
-        "snd_cir": cir,
-        "snd_ne_wave_break_idx": ne_wave_break,
-        "snd_ne_trapped_wave_idx": ne_trapped_wave,
-        "snd_any_wave_amp_idx": any_wave_amp,
-    }
-
-
-def _extract_profile_record(df_p: pd.DataFrame, metrics: dict[str, float]) -> dict[str, Any]:
-    """Interpolate vertical profile onto the 26-level SOUNDING_LEVELS_M grid for dashboard JSONs."""
-    z = df_p["HGHT"].to_numpy(dtype=float)
-    p = df_p["PRES"].to_numpy(dtype=float)
-    t_c = df_p["TMPC"].to_numpy(dtype=float)
-    td_c = df_p["DWPC"].to_numpy(dtype=float)
-    sknt = df_p["SKNT"].to_numpy(dtype=float)
-    drct = df_p["DRCT"].to_numpy(dtype=float)
-
-    rad = np.radians(drct)
-    u = -sknt * np.sin(rad)
-    v = -sknt * np.cos(rad)
-
-    z_min, z_max = float(z[0]), float(z[-1])
-    p_out, t_out, td_out, kt_out, d_out = [], [], [], [], []
-    td_valid = np.isfinite(td_c)
-
-    for lvl in SOUNDING_LEVELS_M:
-        if lvl < z_min - 50.0 or lvl > z_max + 50.0:
-            p_out.append(None)
-            t_out.append(None)
-            td_out.append(None)
-            kt_out.append(None)
-            d_out.append(None)
-            continue
-        p_out.append(round(float(np.interp(lvl, z, p)), 1))
-        t_out.append(round(float(np.interp(lvl, z, t_c)), 1))
-        if np.any(td_valid):
-            td_out.append(round(float(np.interp(lvl, z[td_valid], td_c[td_valid])), 1))
-        else:
-            td_out.append(None)
-        ui = float(np.interp(lvl, z, u))
-        vi = float(np.interp(lvl, z, v))
-        kt_out.append(round(math.hypot(ui, vi), 1))
-        d_out.append(round((math.degrees(math.atan2(-ui, -vi)) + 360.0) % 360.0, 0))
-
-    return {
-        "p": p_out,
-        "t": t_out,
-        "td": td_out,
-        "kt": kt_out,
-        "d": d_out,
-        "meta": {
-            "w38": round(metrics["snd_wspd_3850m"], 1),
-            "dth": round(metrics["snd_slab_dtheta_500m_k"], 1),
-            "fi": round(metrics["snd_vosper_fi"], 2),
-            "sr": round(metrics["snd_scorer_ratio"], 2),
-            "inv_base": round(metrics["snd_inv_base_msl_m"], 0),
+        "sids": sids,
+        "row_dim": row_dim,
+        "col_dim": col_dim,
+        "box": {row_dim: slice(r0, r1 + 1), col_dim: slice(c0, c1 + 1)},
+        "pt": {
+            row_dim: xr.DataArray(r_idx, dims="station", coords={"station": sids}),
+            col_dim: xr.DataArray(c_idx, dims="station", coords={"station": sids}),
         },
+        "rel_r": [r - r0 for r in r_idx],
+        "rel_c": [c - c0 for c in c_idx],
+        "rad": rad,
+        "rot": rot,
     }
 
 
-def _passes_bufkit_horizon(rows: list[dict], model_key: str) -> bool:
-    """Reject HRRR BUFKIT files that stop at 18h (require >= 36h); GFS always passes if non-empty."""
+def _geo_stencil(ds: xr.Dataset, projected_xy: bool) -> dict:
+    labels = ["N", "S", "E", "W"]
+    pts = [
+        (GEO_CENTER_LAT + GEO_DLAT_DEG, GEO_CENTER_LON),
+        (GEO_CENTER_LAT - GEO_DLAT_DEG, GEO_CENTER_LON),
+        (GEO_CENTER_LAT, GEO_CENTER_LON + GEO_DLON_DEG),
+        (GEO_CENTER_LAT, GEO_CENTER_LON - GEO_DLON_DEG),
+    ]
+    lats, lons = [], []
+    if projected_xy:
+        fwd, inv = _hrrr_transformers(ds)
+        xv, yv = ds.coords["x"].to_numpy().astype(float), ds.coords["y"].to_numpy().astype(float)
+        ixs, iys = [], []
+        for la, lo in pts:
+            sx, sy = fwd.transform(lo, la)
+            ix, iy = int(np.argmin(np.abs(xv - sx))), int(np.argmin(np.abs(yv - sy)))
+            ixs.append(ix)
+            iys.append(iy)
+            glo, gla = inv.transform(xv[ix], yv[iy])
+            lons.append(float(glo))
+            lats.append(float(gla))
+        idx = {"x": xr.DataArray(ixs, dims="stencil", coords={"stencil": labels}), "y": xr.DataArray(iys, dims="stencil", coords={"stencil": labels})}
+    else:
+        latv, lonv = ds.coords["latitude"].to_numpy().astype(float), ds.coords["longitude"].to_numpy().astype(float)
+        lon_360 = bool(np.nanmax(lonv) > 185.0)
+        ila, ilo = [], []
+        for la, lo in pts:
+            qlo = lo + 360.0 if (lon_360 and lo < 0.0) else lo
+            i_la, i_lo = int(np.argmin(np.abs(latv - la))), int(np.argmin(np.abs(lonv - qlo)))
+            ila.append(i_la)
+            ilo.append(i_lo)
+            lats.append(float(latv[i_la]))
+            gv = float(lonv[i_lo])
+            lons.append(gv - 360.0 if gv > 180.0 else gv)
+        idx = {"latitude": xr.DataArray(ila, dims="stencil", coords={"stencil": labels}), "longitude": xr.DataArray(ilo, dims="stencil", coords={"stencil": labels})}
+    dy_m = max(50_000.0, abs(lats[0] - lats[1]) * 111_320.0)
+    dx_m = max(50_000.0, abs(lons[2] - lons[3]) * 111_320.0 * math.cos(math.radians(GEO_CENTER_LAT)))
+    return {"indexer": idx, "dy_m": dy_m, "dx_m": dx_m}
+
+
+def _lead_hours(ds: xr.Dataset) -> np.ndarray:
+    v = ds.coords["lead_time"].values
+    return (v / np.timedelta64(1, "h")).astype(float) if np.issubdtype(v.dtype, np.timedelta64) else v.astype(float)
+
+
+def _to_f(arr: np.ndarray, units: str | None = None) -> np.ndarray:
+    u = (units or "").lower()
+    c = arr - 273.15 if ("kelvin" in u or u == "k" or (np.isfinite(arr).any() and float(np.nanmedian(arr)) > 170.0)) else arr
+    return c * 1.8 + 32.0
+
+
+def _to_pct(arr: np.ndarray) -> np.ndarray:
+    return np.clip(arr * 100.0 if (np.isfinite(arr).any() and float(np.nanmax(arr)) <= 1.5) else arr, 0.0, 100.0)
+
+
+def _magnus_td_f(temp_f: np.ndarray, rh_pct: np.ndarray) -> np.ndarray:
+    tc = (temp_f - 32.0) * (5.0 / 9.0)
+    rh = np.clip(rh_pct, 1.0, 100.0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        gam = np.log(rh / 100.0) + (17.625 * tc) / (243.04 + tc)
+        td_f = ((243.04 * gam) / (17.625 - gam)) * 1.8 + 32.0
+    return np.where(np.isfinite(tc) & np.isfinite(rh), np.minimum(td_f, temp_f), np.nan)
+
+
+def _uv_to_mph_dir(u: np.ndarray, v: np.ndarray, rot: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    spd = np.hypot(u, v) * MPS_TO_MPH
+    ue = u * np.cos(rot) + v * np.sin(rot)
+    ve = -u * np.sin(rot) + v * np.cos(rot)
+    return spd, (np.rad2deg(np.arctan2(-ue, -ve)) + 360.0) % 360.0
+
+
+def _nbhd_max(box_4d: np.ndarray, rel_r: list[int], rel_c: list[int], rad: int) -> np.ndarray:
+    ni, nl, nr, nc = box_4d.shape
+    out = np.full((ni, nl, len(rel_r)), np.nan, dtype=float)
+    for k, (rk, ck) in enumerate(zip(rel_r, rel_c)):
+        sub = box_4d[:, :, max(0, rk - rad) : min(nr, rk + rad + 1), max(0, ck - rad) : min(nc, ck + rad + 1)]
+        flat = sub.reshape(ni, nl, -1)
+        ok = np.isfinite(flat)
+        mx = np.max(np.where(ok, flat, -np.inf), axis=-1)
+        out[:, :, k] = np.where(ok.any(axis=-1), mx, np.nan)
+    return out
+
+
+def _resolve_vars(ds: xr.Dataset, model_key: str, allowed: set[str] | None = None) -> dict[str, str]:
+    keys = allowed if allowed is not None else MODEL_ALLOWED_KEYS[model_key]
+    out = {}
+    for k, cands in CORE_VAR_CANDIDATES.items():
+        if k in keys:
+            for name in cands:
+                if name in ds.data_vars:
+                    out[k] = name
+                    break
+    return out
+
+
+def _extract_zarr_batches(
+    ds: xr.Dataset,
+    stations: list[dict],
+    model_key: str,
+    inits: np.ndarray,
+    lead_idx: np.ndarray,
+    batch_size: int,
+    allowed_keys: set[str] | None = None,
+    prog: dict | None = None,
+) -> tuple[pd.DataFrame, dict[str, str]]:
+    spec = MODEL_SPECS[model_key]
+    geom = _station_geometry(ds, stations, spec["projected_xy"], spec["nbhd_radius"])
+    geo_st = _geo_stencil(ds, spec["projected_xy"])
+    rv = _resolve_vars(ds, model_key, allowed_keys)
+    v_list = sorted(set(rv.values()))
+    g_list = sorted({rv[k] for k in ("mslp", "t2m") if k in rv})
+
+    leads_all = _lead_hours(ds)
+    leads_sel = leads_all[lead_idx]
+    contig = bool(spec["single_lead_chunk"] and len(lead_idx) > 0)
+    lo_i, hi_i = (int(lead_idx[0]), int(lead_idx[-1]) + 1) if contig else (0, 0)
+    rel_l = (lead_idx - lo_i) if contig else None
+    has_gust = 1 if "gust_sfc" in rv else 0
+
+    frames = []
+    for b0 in range(0, len(inits), batch_size):
+        bi = inits[b0 : b0 + batch_size]
+        if contig:
+            loaded = _load_zarr_slice(ds[v_list].sel(init_time=bi).isel(lead_time=slice(lo_i, hi_i), **geom["box"]), f"{model_key.upper()}_CORE")
+            if rel_l is not None and len(rel_l) != (hi_i - lo_i):
+                loaded = loaded.isel(lead_time=rel_l)
+            l_geo = _load_zarr_slice(ds[g_list].sel(init_time=bi).isel(lead_time=slice(lo_i, hi_i)).isel(**geo_st["indexer"]), f"{model_key.upper()}_GEO") if g_list else None
+            if l_geo is not None and rel_l is not None and len(rel_l) != (hi_i - lo_i):
+                l_geo = l_geo.isel(lead_time=rel_l)
+        else:
+            loaded = _load_zarr_slice(ds[v_list].sel(init_time=bi).isel(lead_time=lead_idx, **geom["box"]), f"{model_key.upper()}_CORE")
+            l_geo = _load_zarr_slice(ds[g_list].sel(init_time=bi).isel(lead_time=lead_idx).isel(**geo_st["indexer"]), f"{model_key.upper()}_GEO") if g_list else None
+
+        loaded = loaded.transpose("init_time", "lead_time", geom["row_dim"], geom["col_dim"])
+        if l_geo is not None:
+            l_geo = l_geo.transpose("init_time", "lead_time", "stencil")
+
+        ni, nl, ns = len(bi), len(leads_sel), len(geom["sids"])
+        n_rows = ni * nl * ns
+        rr, rc, rad, rot = geom["rel_r"], geom["rel_c"], geom["rad"], geom["rot"]
+        init_utc = pd.to_datetime(bi, utc=True).as_unit("ns")
+
+        d: dict[str, np.ndarray | str | pd.Series] = {
+            "station_id": np.tile(np.asarray(geom["sids"], dtype=object), ni * nl),
+            "nwp_model": model_key,
+            "init_time_utc": pd.to_datetime(np.repeat(init_utc.values, nl * ns), utc=True).as_unit("ns"),
+            "lead_hours": np.tile(np.repeat(leads_sel, ns), ni).astype(float),
+            "nwp_has_raw_gust": np.full(n_rows, has_gust, dtype=np.int8),
+        }
+
+        u10_b = loaded[rv["u10"]].to_numpy().astype(float)
+        v10_b = loaded[rv["v10"]].to_numpy().astype(float)
+        spd10_b = np.hypot(u10_b, v10_b) * MPS_TO_MPH
+        spd10, dir10 = _uv_to_mph_dir(u10_b[:, :, rr, rc], v10_b[:, :, rr, rc], rot)
+        d["nwp_speed_10m"] = spd10.reshape(-1)
+        d["nwp_dir_10m"] = dir10.reshape(-1)
+
+        if "gust_sfc" in rv:
+            gb = loaded[rv["gust_sfc"]].to_numpy().astype(float) * MPS_TO_MPH
+            gpt = gb[:, :, rr, rc]
+            gmx = _nbhd_max(gb, rr, rc, rad)
+        else:
+            gpt = spd10
+            gmx = _nbhd_max(spd10_b, rr, rc, rad)
+        gmx = np.fmax(gmx, gpt)
+        d["nwp_gust_surface"] = gpt.reshape(-1)
+        d["nwp_gust_nbhd_max"] = gmx.reshape(-1)
+        d["nwp_gust_nbhd_spread"] = np.maximum(0.0, gmx - gpt).reshape(-1)
+
+        if "u100" in rv and "v100" in rv:
+            u100_b, v100_b = loaded[rv["u100"]].to_numpy().astype(float), loaded[rv["v100"]].to_numpy().astype(float)
+            s100, _ = _uv_to_mph_dir(u100_b[:, :, rr, rc], v100_b[:, :, rr, rc], rot)
+            d["nwp_speed_100m"] = s100.reshape(-1)
+
+        if "u80" in rv and "v80" in rv:
+            u80_b, v80_b = loaded[rv["u80"]].to_numpy().astype(float), loaded[rv["v80"]].to_numpy().astype(float)
+            s80_b = np.hypot(u80_b, v80_b) * MPS_TO_MPH
+            s80, _ = _uv_to_mph_dir(u80_b[:, :, rr, rc], v80_b[:, :, rr, rc], rot)
+            s80_mx = np.fmax(_nbhd_max(s80_b, rr, rc, rad), s80)
+        else:
+            s80, s80_mx = spd10, gmx
+        d["nwp_speed_80m"] = s80.reshape(-1)
+        d["nwp_spd80_nbhd_max"] = s80_mx.reshape(-1)
+
+        t2m_da = loaded[rv["t2m"]]
+        t2m_f = _to_f(t2m_da.to_numpy().astype(float)[:, :, rr, rc], t2m_da.attrs.get("units")).reshape(-1)
+        d["nwp_temp_2m"] = t2m_f
+
+        rh2m = _to_pct(loaded[rv["rh2m"]].to_numpy().astype(float)[:, :, rr, rc]).reshape(-1) if "rh2m" in rv else np.full(n_rows, 45.0)
+        d["nwp_rh_2m"] = rh2m
+
+        if "td2m" in rv and model_key != "gfs":
+            td_da = loaded[rv["td2m"]]
+            td_f = _to_f(td_da.to_numpy().astype(float)[:, :, rr, rc], td_da.attrs.get("units")).reshape(-1)
+            d["nwp_dewpoint_2m"] = np.where(np.isfinite(td_f), td_f, _magnus_td_f(t2m_f, rh2m))
+        else:
+            d["nwp_dewpoint_2m"] = _magnus_td_f(t2m_f, rh2m)
+
+        mslp_pt = loaded[rv["mslp"]].to_numpy().astype(float)[:, :, rr, rc]
+        d["nwp_mslp"] = np.where(mslp_pt > 2000.0, mslp_pt / 100.0, mslp_pt).reshape(-1)
+        d["nwp_swrad"] = np.clip(loaded[rv["swrad"]].to_numpy().astype(float)[:, :, rr, rc], 0.0, 1365.0).reshape(-1) if "swrad" in rv else np.zeros(n_rows)
+        if "dlwrf" in rv:
+            d["nwp_dlwrf"] = np.clip(loaded[rv["dlwrf"]].to_numpy().astype(float)[:, :, rr, rc], 50.0, 650.0).reshape(-1)
+        if "tcc" in rv:
+            d["nwp_tcc"] = _to_pct(loaded[rv["tcc"]].to_numpy().astype(float)[:, :, rr, rc]).reshape(-1)
+        if "ceiling" in rv:
+            c_pt = loaded[rv["ceiling"]].to_numpy().astype(float)[:, :, rr, rc].reshape(-1)
+            d["nwp_cloud_ceiling_m"] = np.where((c_pt >= 0.0) & (c_pt <= 19000.0), c_pt, np.nan)
+        if "t80" in rv:
+            t80_da = loaded[rv["t80"]]
+            d["nwp_temp_80m"] = _to_f(t80_da.to_numpy().astype(float)[:, :, rr, rc], t80_da.attrs.get("units")).reshape(-1)
+        if "p80" in rv:
+            p80_pt = loaded[rv["p80"]].to_numpy().astype(float)[:, :, rr, rc]
+            d["nwp_pres_80m"] = np.where(p80_pt > 2000.0, p80_pt / 100.0, p80_pt).reshape(-1)
+        if "pwat" in rv:
+            d["nwp_pwat"] = np.clip(loaded[rv["pwat"]].to_numpy().astype(float)[:, :, rr, rc], 0.0, 100.0).reshape(-1)
+
+        if l_geo is not None and "mslp" in rv:
+            pr = l_geo[rv["mslp"]].to_numpy().astype(float)
+            ppa = np.where(pr > 2000.0, pr, pr * 100.0)
+            ug = -(ppa[..., 0] - ppa[..., 1]) / (GEO_RHO * GEO_F * geo_st["dy_m"])
+            vg = +(ppa[..., 2] - ppa[..., 3]) / (GEO_RHO * GEO_F * geo_st["dx_m"])
+            gu, gv = np.clip(ug * MPS_TO_MPH, -180.0, 180.0), np.clip(vg * MPS_TO_MPH, -180.0, 180.0)
+            d["geo_u_mph"] = np.repeat(gu.reshape(-1), ns)
+            d["geo_v_mph"] = np.repeat(gv.reshape(-1), ns)
+            d["geo_wspd_mph"] = np.repeat(np.clip(np.hypot(gu, gv), 0.0, 180.0).reshape(-1), ns)
+            d["geo_wdir_deg"] = np.repeat(((np.rad2deg(np.arctan2(-ug, -vg)) + 360.0) % 360.0).reshape(-1), ns)
+        if l_geo is not None and "t2m" in rv:
+            gt_da = l_geo[rv["t2m"]]
+            gt_f = _to_f(gt_da.to_numpy().astype(float), gt_da.attrs.get("units"))
+            dtdy = (gt_f[..., 0] - gt_f[..., 1]) / (geo_st["dy_m"] / 100_000.0)
+            dtdx = (gt_f[..., 2] - gt_f[..., 3]) / (geo_st["dx_m"] / 100_000.0)
+            d["geo_grad_t2m_f_per_100km"] = np.repeat(np.clip(np.hypot(dtdx, dtdy), 0.0, 40.0).reshape(-1), ns)
+
+        frames.append(pd.DataFrame(d))
+        if prog is not None:
+            prog["b"] += 1
+            prog["i"] += ni
+            if prog["b"] == 1 or prog["b"] % prog["every"] == 0 or prog["b"] >= prog["tot_b"]:
+                log_progress(prog["tag"], prog["b"], prog["tot_b"], prog["t0"], detail=f"{prog['i']}/{prog['tot_i']} inits")
+        if b0 + batch_size < len(inits):
+            time.sleep(0.15)
+
+    out = pd.concat(frames, ignore_index=True)
+    out["init_time_utc"] = _to_utc_ns(out["init_time_utc"])
+    out["valid_time_utc"] = _to_utc_ns(out["init_time_utc"] + pd.to_timedelta(out["lead_hours"], unit="h"))
+    return out, rv
+
+
+# =============================================================================
+# D. KFLG BUFKIT Vertical Soundings (48h-Only HRRR), Profiles, & Model Sync
+# =============================================================================
+
+def _http_session() -> requests.Session:
+    s = getattr(_THREAD_LOCAL, "session", None)
+    if s is None:
+        s = requests.Session()
+        s.headers.update({"User-Agent": "az-wind-mos/6.0 (Snowbowl mountain-wave lab)"})
+        _THREAD_LOCAL.session = s
+    return s
+
+
+def _has_full_hrrr_horizon(rows: list[dict], model_key: str) -> bool:
+    """Require HRRR BUFKIT files to span the extended 48h synoptic run (>= 36h)."""
     if not rows:
         return False
     if model_key != "hrrr":
         return True
+    init_ts = pd.Timestamp(rows[0]["init_time_utc"])
+    if (init_ts.hour % 6) != 0:
+        return False
     leads = [float(r["lead_hours"]) for r in rows if r.get("lead_hours") is not None]
     return bool(leads) and max(leads) >= HRRR_MIN_EXTENDED_LEAD_H
 
 
-def _fetch_bufkit_cycle_48h(
-    model_key: str,
-    init_ts: pd.Timestamp,
-    max_lead_hours: float,
-    allow_live_fallbacks: bool = False,
-    extract_profiles: bool = False,
-) -> list[dict[str, Any]]:
-    """
-    Fetch and parse one KFLG BUFKIT cycle.
-    For HRRR, only synoptic 6-hourly cycles (00Z/06Z/12Z/18Z) spanning >= 36h are accepted;
-    18h intermediate runs are rejected so callers fall back to NaN cleanly.
-    """
-    init_utc = pd.Timestamp(init_ts)
-    init_utc = init_utc.tz_convert("UTC") if init_utc.tzinfo else init_utc.tz_localize("UTC")
+def _extract_profile_grid(
+    p_in: np.ndarray,
+    tc_in: np.ndarray,
+    td_in: np.ndarray | None,
+    wd_in: np.ndarray,
+    sk_in: np.ndarray,
+    z_in: np.ndarray,
+    metrics: dict,
+) -> str | None:
+    """Interpolate vertical BUFKIT sounding onto fixed MSL levels (`SOUNDING_LEVELS_M`) as compact JSON."""
+    ok = (
+        np.isfinite(p_in) & np.isfinite(tc_in) & np.isfinite(wd_in) & np.isfinite(sk_in) & np.isfinite(z_in)
+        & (p_in > 50.0) & (p_in < 1100.0) & (tc_in > -100.0) & (tc_in < 65.0)
+        & (sk_in >= 0.0) & (sk_in < 350.0) & (z_in > 0.0) & (z_in < 30000.0)
+    )
+    if int(np.sum(ok)) < 8:
+        return None
+    p, tc, wd, sk, z = p_in[ok], tc_in[ok], wd_in[ok] % 360.0, sk_in[ok], z_in[ok]
+    td = td_in[ok] if td_in is not None else np.full(len(z), np.nan, dtype=float)
 
-    if model_key == "hrrr" and (init_utc.hour % 6 != 0) and not allow_live_fallbacks:
+    order = np.argsort(z)
+    p, tc, td, wd, sk, z = p[order], tc[order], td[order], wd[order], sk[order], z[order]
+    keep = np.concatenate(([True], np.diff(z) > 5.0))
+    p, tc, td, wd, sk, z = p[keep], tc[keep], td[keep], wd[keep], sk[keep], z[keep]
+    if len(z) < 8 or z[-1] < 5600.0:
+        return None
+
+    z_grid = np.asarray(SOUNDING_LEVELS_M, dtype=float)
+    valid_z = (z_grid >= (z[0] - 50.0)) & (z_grid <= (z[-1] + 50.0))
+
+    rad = np.deg2rad(wd)
+    u_kt = -sk * np.sin(rad)
+    v_kt = -sk * np.cos(rad)
+
+    p_i = np.interp(z_grid, z, p)
+    t_i = np.interp(z_grid, z, tc)
+    u_i = np.interp(z_grid, z, u_kt)
+    v_i = np.interp(z_grid, z, v_kt)
+    kt_i = np.hypot(u_i, v_i)
+    d_i = (np.rad2deg(np.arctan2(-u_i, -v_i)) + 360.0) % 360.0
+
+    td_ok = np.isfinite(td) & (td > -110.0) & (td < 65.0)
+    td_i = np.interp(z_grid, z[td_ok], td[td_ok]) if int(np.sum(td_ok)) >= 6 else np.full(len(z_grid), np.nan)
+
+    def _pack(arr: np.ndarray, ndigits: int = 1, as_int: bool = False) -> list:
+        out_l = []
+        for v, ok_lvl in zip(arr, valid_z):
+            if not ok_lvl or not np.isfinite(v):
+                out_l.append(None)
+            else:
+                out_l.append(int(round(float(v))) if as_int else round(float(v), ndigits))
+        return out_l
+
+    payload = {
+        "p": _pack(p_i, as_int=True),
+        "t": _pack(t_i, ndigits=1),
+        "td": _pack(td_i, ndigits=1),
+        "kt": _pack(kt_i, as_int=True),
+        "d": [int(round(float(v))) % 360 if (ok_lvl and np.isfinite(v)) else None for v, ok_lvl in zip(d_i, valid_z)],
+        "meta": {
+            "inv_base": metrics.get("snd_inv_base_msl_m"),
+            "inv_rel": metrics.get("snd_inv_rel_crest_m"),
+            "dth": metrics.get("snd_slab_dtheta_500m_k"),
+            "fi": metrics.get("snd_vosper_fi"),
+            "sr": metrics.get("snd_scorer_ratio"),
+            "w38": metrics.get("snd_wspd_3850m"),
+            "bk_g": metrics.get("snd_bufkit_gust_mph"),
+        },
+    }
+    return json.dumps(payload, separators=(",", ":"))
+
+
+def _sounding_metrics(p_in: np.ndarray, tc_in: np.ndarray, wd_in: np.ndarray, sk_in: np.ndarray, z_in: np.ndarray) -> dict | None:
+    ok = (
+        np.isfinite(p_in) & np.isfinite(tc_in) & np.isfinite(wd_in) & np.isfinite(sk_in) & np.isfinite(z_in)
+        & (p_in > 50.0) & (p_in < 1100.0) & (tc_in > -100.0) & (tc_in < 65.0)
+        & (sk_in >= 0.0) & (sk_in < 350.0) & (z_in > 0.0) & (z_in < 30000.0)
+    )
+    if int(np.sum(ok)) < 8:
+        return None
+    p, tc, wd, sk, z = p_in[ok], tc_in[ok], wd_in[ok] % 360.0, sk_in[ok], z_in[ok]
+    order = np.argsort(z)
+    p, tc, wd, sk, z = p[order], tc[order], wd[order], sk[order], z[order]
+    keep = np.concatenate(([True], np.diff(z) > 5.0))
+    p, tc, wd, sk, z = p[keep], tc[keep], wd[keep], sk[keep], z[keep]
+    if len(z) < 8 or z[-1] < 5600.0:
+        return None
+
+    theta = (tc + 273.15) * np.power(1000.0 / p, 0.2854)
+    w_mps = sk * KNOTS_TO_MPS
+    w_mph = sk * KNOTS_TO_MPH
+    rad = np.deg2rad(wd)
+    u_mps, v_mps = -w_mps * np.sin(rad), -w_mps * np.cos(rad)
+    u_ne = w_mph * np.cos(np.deg2rad(wd - NE_BARRIER_AZ_DEG))
+
+    z0, th0, sfc_mph = float(z[0]), float(theta[0]), float(w_mph[0])
+    ml_idx = np.where((z <= z0 + 1500.0) & (theta <= th0 + 1.5))[0]
+    ml_depth = float(z[ml_idx[-1]] - z0) if len(ml_idx) else 0.0
+    low500 = float(np.max(w_mph[z <= z0 + 500.0])) if np.any(z <= z0 + 500.0) else sfc_mph
+    bk_gust = max(sfc_mph, float(np.max(w_mph[ml_idx]))) if ml_depth >= 150.0 else max(sfc_mph, 0.85 * low500)
+
+    dz = np.diff(z)
+    z_mid = 0.5 * (z[:-1] + z[1:])
+    dtdz = (np.diff(tc) / dz) * 1000.0
+    n2 = np.clip((G_ACCEL / np.maximum(200.0, 0.5 * (theta[:-1] + theta[1:]))) * (np.diff(theta) / dz), 0.0, 0.005)
+    u_mid = 0.5 * (w_mps[:-1] + w_mps[1:])
+    l2 = n2 / np.maximum(4.0, u_mid * u_mid)
+
+    elev_idx = np.where((z_mid >= 2600.0) & (z_mid <= 5500.0))[0]
+    if len(elev_idx) == 0:
+        return None
+    max_dtdz, max_n2 = float(np.max(dtdz[elev_idx])), float(np.max(n2[elev_idx]))
+
+    inv_layers = []
+    i = 0
+    while i < len(elev_idx):
+        k = elev_idx[i]
+        if dtdz[k] > 0.0:
+            j = i
+            while j + 1 < len(elev_idx) and elev_idx[j + 1] == elev_idx[j] + 1 and dtdz[elev_idx[j + 1]] > 0.0:
+                j += 1
+            ks, ke = elev_idx[i], elev_idx[j] + 1
+            inv_layers.append((float(z[ks]), float(z[ke]), float(max(0.0, theta[ke] - theta[ks]))))
+            i = j + 1
+        else:
+            i += 1
+    if inv_layers:
+        b_base, b_top, b_dth = max(inv_layers, key=lambda x: x[2] * (0.6 + 0.4 * math.exp(-(((x[0] - HUMPHREYS_CREST_M) / 1000.0) ** 2))))
+    else:
+        kp = elev_idx[int(np.argmax(n2[elev_idx]))]
+        b_base, b_top, b_dth = float(z[kp]), float(z[kp + 1]), float(max(0.0, theta[kp + 1] - theta[kp]))
+
+    inv_rel = b_base - HUMPHREYS_CREST_M
+    inv_score = math.exp(-((inv_rel / 650.0) ** 2)) * max(0.0, b_dth)
+
+    sb = np.arange(2800.0, 5001.0, 200.0)
+    sdth = np.maximum(0.0, np.interp(sb + 500.0, z, theta) - np.interp(sb, z, theta))
+    si = int(np.argmax(sdth))
+    slab_base = float(sb[si])
+    slab_rel = slab_base - HUMPHREYS_CREST_M
+    slab_dth = float(sdth[si])
+    slab_score = float(math.exp(-((slab_rel / 600.0) ** 2)) * slab_dth)
+
+    def _band_n(zlo: float, zhi: float) -> float:
+        m = (z_mid >= zlo) & (z_mid <= zhi)
+        return float(np.clip(math.sqrt(max(1e-6, float(np.mean(n2[m])))), 0.002, 0.05)) if np.any(m) else 0.01
+
+    n_bel, n_at, n_abv = _band_n(2400.0, 3300.0), _band_n(3300.0, 4300.0), _band_n(4300.0, 5800.0)
+    stab_cb = float(np.clip(n_at / max(0.003, n_bel), 0.1, 8.0))
+    stab_ca = float(np.clip(n_at / max(0.003, n_abv), 0.1, 8.0))
+
+    def _w_at(tz: float) -> tuple[float, float, float]:
+        ui, vi = float(np.interp(tz, z, u_mps)), float(np.interp(tz, z, v_mps))
+        sp = float(math.hypot(ui, vi) * MPS_TO_MPH)
+        di = float((math.degrees(math.atan2(-ui, -vi)) + 360.0) % 360.0)
+        return sp, di, float(sp * math.cos(math.radians(di - NE_BARRIER_AZ_DEG)))
+
+    w35, d35, une35 = _w_at(3500.0)
+    w38, d38, une38 = _w_at(3850.0)
+    w42, _, une42 = _w_at(4200.0)
+    w55, d55, une55 = _w_at(5500.0)
+
+    c_nne = float(max(0.0, w38 * math.cos(math.radians(d38 - 35.0))))
+    c_se = float(max(0.0, w38 * math.cos(math.radians(d38 - 125.0))))
+    c_sw = float(max(0.0, w38 * math.cos(math.radians(d38 - 215.0))))
+    c_nw = float(max(0.0, w38 * math.cos(math.radians(d38 - 305.0))))
+
+    cz = np.linspace(3200.0, 4400.0, 13)
+    uc, vc = np.interp(cz, z, u_mps), np.interp(cz, z, v_mps)
+    spc = np.hypot(uc, vc) * MPS_TO_MPH
+    wdc = (np.rad2deg(np.arctan2(-uc, -vc)) + 360.0) % 360.0
+    max_crest = float(np.max(spc))
+    ne_max = float(np.max(spc * np.cos(np.deg2rad(wdc - NE_BARRIER_AZ_DEG))))
+
+    th_c = float(np.interp(HUMPHREYS_CREST_M, z, theta))
+    gp = G_ACCEL * max(0.5, b_dth) / max(240.0, th_c)
+    uc_mps = abs(une38) / MPS_TO_MPH
+    vosper = float(np.clip(uc_mps / math.sqrt(max(1e-6, gp * max(300.0, b_base - KFLG_ELEV_M))), 0.0, 5.0))
+    nd_h = float(np.clip((n_at * MTN_PROMINENCE_M) / max(2.0, uc_mps), 0.0, 15.0))
+
+    low_m, up_m = (z_mid >= 2800.0) & (z_mid <= 4200.0), (z_mid >= 4500.0) & (z_mid <= 6500.0)
+    l2_lo = float(np.median(l2[low_m])) if np.any(low_m) else 1e-6
+    l2_up = float(np.median(l2[up_m])) if np.any(up_m) else l2_lo
+    scorer = float(np.clip(l2_up / max(1e-8, l2_lo), 0.0, 10.0))
+
+    nu = np.sqrt(n2) * u_mid
+    cir = float(np.clip((float(np.mean(nu[up_m])) if np.any(up_m) else 0.05) / max(1e-4, float(np.mean(nu[low_m])) if np.any(low_m) else 0.05), 0.0, 10.0))
+
+    crit_rel, rev_flag = 6000.0, 0.0
+    if abs(une38) >= 4.0:
+        abv = np.where((z > HUMPHREYS_CREST_M) & (z <= 8500.0))[0]
+        if len(abv):
+            opp = abv[(u_ne[abv] * (1.0 if une38 > 0.0 else -1.0)) <= 0.0]
+            if len(opp):
+                crit_rel, rev_flag = float(z[opp[0]] - HUMPHREYS_CREST_M), 1.0
+
+    eff_cap = max(inv_score, slab_score)
+    ne_wb = max(0.0, une38) * eff_cap
+    return {
+        "snd_bufkit_gust_mph": round(bk_gust, 2),
+        "snd_inv_base_msl_m": round(b_base, 1),
+        "snd_inv_top_msl_m": round(b_top, 1),
+        "snd_inv_rel_crest_m": round(inv_rel, 1),
+        "snd_inv_strength_dtheta_k": round(b_dth, 3),
+        "snd_inv_max_dtdz_k_km": round(max_dtdz, 3),
+        "snd_inv_max_n2": round(max_n2, 6),
+        "snd_inv_at_crest_score": round(inv_score, 3),
+        "snd_slab_base_msl_m": round(slab_base, 1),
+        "snd_slab_rel_crest_m": round(slab_rel, 1),
+        "snd_slab_dtheta_500m_k": round(slab_dth, 3),
+        "snd_slab_at_crest_score": round(slab_score, 3),
+        "snd_n_below_crest": round(n_bel, 5),
+        "snd_n_at_crest": round(n_at, 5),
+        "snd_n_above_crest": round(n_abv, 5),
+        "snd_stab_crest_to_below": round(stab_cb, 4),
+        "snd_stab_crest_to_above": round(stab_ca, 4),
+        "snd_wspd_3500m": round(w35, 2),
+        "snd_wspd_3850m": round(w38, 2),
+        "snd_wspd_4200m": round(w42, 2),
+        "snd_wspd_5500m": round(w55, 2),
+        "snd_max_wspd_3200_4400m": round(max_crest, 2),
+        "snd_wdir_3850m_sin": round(math.sin(math.radians(d38)), 4),
+        "snd_wdir_3850m_cos": round(math.cos(math.radians(d38)), 4),
+        "snd_crest_nne_mph": round(c_nne, 2),
+        "snd_crest_se_mph": round(c_se, 2),
+        "snd_crest_sw_mph": round(c_sw, 2),
+        "snd_crest_nw_mph": round(c_nw, 2),
+        "snd_u_ne_3500m": round(une35, 2),
+        "snd_u_ne_3850m": round(une38, 2),
+        "snd_u_ne_4200m": round(une42, 2),
+        "snd_ne_flow_max_3200_4500m": round(ne_max, 2),
+        "snd_vosper_fi": round(vosper, 4),
+        "snd_nd_mtn_height": round(nd_h, 4),
+        "snd_scorer_ratio": round(scorer, 4),
+        "snd_crit_layer_rel_crest_m": round(crit_rel, 1),
+        "snd_reverse_shear_flag": rev_flag,
+        "snd_ne_shear_5500_3850": round(une55 - une38, 2),
+        "snd_veer_5500_3500_deg": round(float(((d55 - d35 + 180.0) % 360.0) - 180.0), 2),
+        "snd_cir": round(cir, 4),
+        "snd_ne_wave_break_idx": round(ne_wb, 2),
+        "snd_ne_trapped_wave_idx": round(ne_wb * (1.0 + rev_flag + (1.0 if scorer < 0.8 else 0.0)), 2),
+        "snd_any_wave_amp_idx": round(max_crest * eff_cap * stab_ca, 2),
+    }
+
+
+def _parse_bufkit(
+    text: str,
+    exp_init: pd.Timestamp | None,
+    max_lead_h: float,
+    strict: bool,
+    profiles_only: bool = False,
+) -> list[dict]:
+    if not text or "SNPARM" not in text:
+        return []
+    m_sn = _SNPARM_RE.search(text)
+    if not m_sn:
+        return []
+    parms = [p.strip().upper() for p in m_sn.group(1).split(";") if p.strip()]
+    if any(k not in parms for k in ("PRES", "TMPC", "DRCT", "SKNT", "HGHT")):
+        return []
+    nc = len(parms)
+    ip, it, idr, isk, ih = (parms.index(k) for k in ("PRES", "TMPC", "DRCT", "SKNT", "HGHT"))
+    idw = parms.index("DWPC") if "DWPC" in parms else None
+
+    blocks: list[tuple[pd.Timestamp, list[float]]] = []
+    in_tbl, wrap, cur_t, cur_v = False, False, None, []
+
+    def _flush() -> None:
+        nonlocal cur_t, cur_v
+        if cur_t is not None and len(cur_v) >= nc * 8:
+            blocks.append((cur_t, cur_v))
+        cur_t, cur_v = None, []
+
+    def _ts(y6: str, h4: str) -> pd.Timestamp:
+        yy = int(y6[:2])
+        return pd.Timestamp(
+            year=(2000 + yy if yy < 80 else 1900 + yy),
+            month=int(y6[2:4]),
+            day=int(y6[4:6]),
+            hour=int(h4[:2]),
+            minute=int(h4[2:4]),
+            tz="UTC",
+        ).as_unit("ns")
+
+    for raw in text.splitlines():
+        ln = raw.strip()
+        if not ln:
+            continue
+        if ln.startswith("STID") and "=" in ln:
+            _flush()
+            in_tbl = wrap = False
+            tm = _TIME_RE.search(ln)
+            if tm:
+                cur_t = _ts(tm.group(1), tm.group(2))
+            continue
+        if cur_t is None and "TIME" in ln and "=" in ln:
+            tm = _TIME_RE.search(ln)
+            if tm:
+                cur_t = _ts(tm.group(1), tm.group(2))
+            continue
+        if ln.startswith("PRES ") or ln == "PRES":
+            in_tbl = wrap = True
+            continue
+        if in_tbl:
+            if _ALPHA_OR_SLASH_RE.search(ln):
+                if wrap and not ln.startswith(("STID", "STN", "SELV", "SLAT")):
+                    continue
+                _flush()
+                in_tbl = wrap = False
+                continue
+            wrap = False
+            try:
+                cur_v.extend(float(x) for x in ln.split())
+            except ValueError:
+                _flush()
+                in_tbl = False
+    _flush()
+    if not blocks:
         return []
 
-    lags = (0, 6) if (allow_live_fallbacks and model_key == "hrrr") else ((0, 6, 12) if allow_live_fallbacks else (0,))
+    f_init = blocks[0][0]
+    if exp_init is not None and strict and abs((f_init - exp_init).total_seconds()) > 3600.0:
+        return []
 
-    for lag_h in lags:
-        probe_ts = init_utc - pd.Timedelta(hours=lag_h)
-        if model_key == "hrrr" and (probe_ts.hour % 6 != 0):
+    rows = []
+    for vt, vals in blocks:
+        lh = round((vt - f_init).total_seconds() / 3600.0, 2)
+        if lh < -0.1 or lh > max_lead_h + 0.1:
             continue
+        nr = len(vals) // nc
+        if nr < 8:
+            continue
+        mat = np.asarray(vals[: nr * nc], dtype=float).reshape(nr, nc)
+        mat[mat <= -999.0] = np.nan
+        m = _sounding_metrics(mat[:, ip], mat[:, it], mat[:, idr], mat[:, isk], mat[:, ih])
+        if not m:
+            continue
+        if profiles_only:
+            td_col = mat[:, idw] if idw is not None else None
+            pjson = _extract_profile_grid(mat[:, ip], mat[:, it], td_col, mat[:, idr], mat[:, isk], mat[:, ih], m)
+            if pjson:
+                rows.append({
+                    "init_time_utc": f_init,
+                    "valid_time_utc": vt,
+                    "lead_hours": float(round(lh)),
+                    "profile_json": pjson,
+                })
+        else:
+            rows.append({"init_time_utc": f_init, "valid_time_utc": vt, "lead_hours": float(round(lh)), **m})
+    return rows
 
-        raw_text = _download_bufkit_text(model_key, probe_ts, allow_live_fallbacks=allow_live_fallbacks)
-        if not raw_text:
-            continue
 
-        file_init_ts, profiles = _parse_bufkit_blocks(raw_text)
-        if file_init_ts is None or not profiles:
-            continue
-
-        # In historical mode, verify the file header matches the requested cycle
-        if not allow_live_fallbacks and abs((file_init_ts - probe_ts).total_seconds()) > 3600:
-            continue
-        # In live HRRR mode, reject non-synoptic rolling files (e.g., 01Z/02Z 18h runs)
-        if model_key == "hrrr" and (file_init_ts.hour % 6 != 0):
-            continue
-
-        rows: list[dict[str, Any]] = []
-        for valid_ts, df_p in profiles:
-            lead_h = (valid_ts - file_init_ts).total_seconds() / 3600.0
-            if lead_h < -0.1 or lead_h > max_lead_hours + 0.1:
+def _dl_text(url: str) -> str | None:
+    delay = 1.5
+    for attempt in range(3):
+        try:
+            if url.startswith("ftp://"):
+                with urllib.request.urlopen(url, timeout=20) as r:
+                    return r.read().decode("latin-1", errors="ignore")
+            resp = _http_session().get(url, timeout=20)
+            if resp.status_code == 404:
+                return None
+            if resp.status_code in {429, 500, 502, 503, 504} and attempt < 2:
+                time.sleep(delay)
+                delay *= 2.0
                 continue
-            metrics = _sounding_metrics(df_p)
-            if extract_profiles:
-                rec = _extract_profile_record(df_p, metrics)
-                rows.append({
-                    "init_time_utc": file_init_ts,
-                    "lead_hours": float(round(lead_h)),
-                    "valid_time_utc": valid_ts,
-                    "profile_json": json.dumps(rec, separators=(",", ":")),
-                })
-            else:
-                rows.append({
-                    "init_time_utc": file_init_ts,
-                    "lead_hours": float(round(lead_h)),
-                    "valid_time_utc": valid_ts,
-                    **metrics,
-                })
+            resp.raise_for_status()
+            return resp.text
+        except Exception:
+            if attempt < 2:
+                time.sleep(delay)
+                delay *= 2.0
+    return None
 
-        if _passes_bufkit_horizon(rows, model_key):
-            return rows
 
+def _fetch_bufkit_cycle(
+    model_key: str,
+    init_utc: pd.Timestamp,
+    max_lead_h: float,
+    is_live: bool,
+    profiles_only: bool = False,
+) -> list[dict]:
+    def _arch_urls(ts: pd.Timestamp) -> list[str]:
+        b = f"https://mtarchive.geol.iastate.edu/{ts:%Y/%m/%d}/bufkit/{ts:%H}"
+        return [f"{b}/hrrr/hrrr_kflg.buf", f"{b}/hrrr/hrrr_flg.buf"] if model_key == "hrrr" else [
+            f"{b}/gfs/gfs3_kflg.buf", f"{b}/gfs/gfs_kflg.buf", f"https://mtarchive.geol.iastate.edu/{ts:%Y/%m/%d}/bufkit/gfs/gfs3_kflg.buf"
+        ]
+
+    if not is_live:
+        if model_key == "hrrr" and (init_utc.hour % 6) != 0:
+            return []
+        for u in _arch_urls(init_utc):
+            rows = _parse_bufkit(_dl_text(u) or "", init_utc, max_lead_h, strict=True, profiles_only=profiles_only)
+            if _has_full_hrrr_horizon(rows, model_key):
+                return rows
+        return []
+
+    # Live mode: probe ONLY synoptic 6-hourly cycles (00Z/06Z/12Z/18Z) and require >=36h for HRRR
+    for lag in (0, 6):
+        pts = init_utc - pd.Timedelta(hours=lag)
+        if model_key == "hrrr" and (pts.hour % 6) != 0:
+            continue
+        urls = _arch_urls(pts) + (
+            [
+                f"ftp://ftp.meteo.psu.edu/pub/bufkit/HRRR/{pts:%H}/hrrr_kflg.buf",
+                "https://meteor.geol.iastate.edu/~ckarsten/bufkit/data/hrrr/hrrr_kflg.buf",
+            ]
+            if model_key == "hrrr"
+            else [
+                f"ftp://ftp.meteo.psu.edu/pub/bufkit/GFS/{pts:%H}/gfs3_kflg.buf",
+                "https://meteor.geol.iastate.edu/~ckarsten/bufkit/data/gfs/gfs3_kflg.buf",
+            ]
+        )
+        for u in urls:
+            rows = _parse_bufkit(_dl_text(u) or "", pts, max_lead_h + 6.0, strict=False, profiles_only=profiles_only)
+            if _has_full_hrrr_horizon(rows, model_key):
+                return rows
     return []
 
 
-def sync_bufkit(
+def fetch_bufkit_inits(
     model_key: str,
-    target_inits: list[pd.Timestamp],
-    retention_cutoff_utc: pd.Timestamp,
-    force_refresh: bool = False,
-    max_workers: int = 6,
+    inits: list[pd.Timestamp],
+    max_lead_h: float,
+    workers: int = 4,
+    is_live: bool = False,
+    profiles_only: bool = False,
 ) -> pd.DataFrame:
-    """Incrementally sync KFLG BUFKIT sounding features (48h-only for HRRR)."""
-    cache_name = f"bufkit_{model_key}_{BUFKIT_FEAT_CACHE_VER}"
-    bk_cache = load_cache(cache_name, force_refresh=force_refresh)
+    uniq = sorted({(pd.Timestamp(t).tz_convert("UTC") if pd.Timestamp(t).tzinfo else pd.Timestamp(t, tz="UTC")).as_unit("ns") for t in inits})
+    if model_key == "hrrr" and not is_live:
+        uniq = [t for t in uniq if (t.hour % 6) == 0]
+    empty_cols = ["init_time_utc", "valid_time_utc", "lead_hours", "profile_json"] if profiles_only else (["init_time_utc", "valid_time_utc", "lead_hours"] + BUFKIT_FEATURE_COLS)
+    if not uniq:
+        return pd.DataFrame(columns=empty_cols)
+    t0, tot, done, matched, all_rows = time.monotonic(), len(uniq), 0, 0, []
+    every = max(1, tot // 6)
+    kind = "PROFILES" if profiles_only else "BUFKIT"
+    tag = f"{model_key.upper()}_{kind}_{'LIVE' if is_live else 'HIST'}"
 
-    clean_inits = sorted({pd.Timestamp(ts).tz_convert("UTC") if pd.Timestamp(ts).tzinfo else pd.Timestamp(ts, tz="UTC") for ts in target_inits})
-    if model_key == "hrrr":
-        clean_inits = [ts for ts in clean_inits if ts.hour % 6 == 0]
-    if not clean_inits:
-        return bk_cache
-
-    if not bk_cache.empty and "init_time_utc" in bk_cache.columns:
-        cached_inits = set(pd.to_datetime(bk_cache["init_time_utc"], utc=True).dropna().unique())
-        bk_min, bk_max = min(cached_inits), max(cached_inits)
-        missing = [
-            ts for ts in clean_inits
-            if ts not in cached_inits
-            and (ts >= bk_max - pd.Timedelta(hours=12) or ts <= bk_min - pd.Timedelta(hours=12))
-        ]
-    else:
-        missing = clean_inits
-
-    if not missing and not bk_cache.empty:
-        print(
-            f"[{model_key.upper()}_BUFKIT] 100% cache hit ({cache_name}): {len(bk_cache):,} rows across "
-            f"{bk_cache['init_time_utc'].nunique()} cycles.",
-            flush=True,
-        )
-        return bk_cache
-
-    max_lead = float(MODEL_SPECS[model_key]["max_lead_hours"])
-    all_rows: list[dict[str, Any]] = []
-    matched = 0
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futs = {pool.submit(_fetch_bufkit_cycle_48h, model_key, ts, max_lead, False, False): ts for ts in missing}
-        for fut in as_completed(futs):
-            res = fut.result()
-            if res:
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        futs = [pool.submit(_fetch_bufkit_cycle, model_key, ts, max_lead_h, is_live, profiles_only) for ts in uniq]
+        for f in as_completed(futs):
+            done += 1
+            rows = f.result() or []
+            if rows:
                 matched += 1
-                all_rows.extend(res)
+                all_rows.extend(rows)
+            if tot > 1 and (done == 1 or done % every == 0 or done == tot):
+                log_progress(tag, done, tot, t0, detail=f"{done}/{tot} cycles | matched={matched}")
 
-    print(
-        f"[{model_key.upper()}_BUFKIT] Fetched {matched}/{len(missing)} extended cycles ({len(all_rows):,} sounding-hours).",
-        flush=True,
-    )
-    new_df = pd.DataFrame(all_rows)
-    merged = merge_and_trim(
-        bk_cache,
-        [new_df] if not new_df.empty else [],
-        key_cols=["init_time_utc", "lead_hours"],
-        time_col="init_time_utc",
-        cutoff_utc=retention_cutoff_utc,
-        sort_cols=["init_time_utc", "lead_hours"],
-    )
-    if not merged.empty and not new_df.empty:
-        save_cache(cache_name, merged)
-    return merged
+    if not all_rows:
+        return pd.DataFrame(columns=empty_cols)
+    out = pd.DataFrame(all_rows).drop_duplicates(["init_time_utc", "lead_hours"], keep="last").sort_values(["init_time_utc", "lead_hours"]).reset_index(drop=True)
+    out["init_time_utc"] = _to_utc_ns(out["init_time_utc"])
+    out["valid_time_utc"] = _to_utc_ns(out["valid_time_utc"])
+    print(f"[{tag}] Matched {matched}/{tot} cycles -> {len(out):,} sounding-hours in {time.monotonic() - t0:.1f}s.", flush=True)
+    return out
 
 
-def fetch_live_bufkit(model_key: str, init_ts: pd.Timestamp) -> pd.DataFrame:
-    max_lead = float(MODEL_SPECS[model_key]["max_lead_hours"])
-    rows = _fetch_bufkit_cycle_48h(model_key, init_ts, max_lead, allow_live_fallbacks=True, extract_profiles=False)
-    return pd.DataFrame(rows)
+def fetch_live_bufkit_profiles(model_key: str, init_utc: pd.Timestamp) -> pd.DataFrame:
+    """Fetch vertical BUFKIT sounding profiles for the active live HRRR/GFS forecast cycle."""
+    key = model_key.lower()
+    spec = MODEL_SPECS[key]
+    return fetch_bufkit_inits(key, [init_utc], float(spec["max_lead_hours"]), workers=1, is_live=True, profiles_only=True)
 
 
 def sync_bufkit_profiles(
     model_key: str,
     target_inits: list[pd.Timestamp],
-    retention_cutoff_utc: pd.Timestamp,
+    replay_days: int = 14,
     force_refresh: bool = False,
-    max_workers: int = 6,
 ) -> pd.DataFrame:
-    """Incrementally sync 26-level KFLG BUFKIT visualization profiles for 14-day replay."""
-    cache_name = f"bufkit_profiles_{model_key}_{BUFKIT_PROF_CACHE_VER}"
-    prof_cache = load_cache(cache_name, force_refresh=force_refresh)
+    """Incrementally cache 26-level vertical BUFKIT profiles (48h-only for HRRR) for the 14-day replay window."""
+    key = model_key.lower()
+    spec = MODEL_SPECS[key]
+    now_utc = pd.Timestamp(datetime.now(timezone.utc)).as_unit("ns")
+    ret_cut = now_utc - pd.Timedelta(days=max(4, int(replay_days) + 2))
 
-    clean_inits = sorted({pd.Timestamp(ts).tz_convert("UTC") if pd.Timestamp(ts).tzinfo else pd.Timestamp(ts, tz="UTC") for ts in target_inits})
-    if model_key == "hrrr":
-        clean_inits = [ts for ts in clean_inits if ts.hour % 6 == 0]
-    if not clean_inits:
-        return prof_cache
+    cache_name = f"bufkit_profiles_{key}_v3"
+    cached = load_cache(cache_name, force_refresh=force_refresh)
+    uniq_inits = sorted({(pd.Timestamp(t).tz_convert("UTC") if pd.Timestamp(t).tzinfo else pd.Timestamp(t, tz="UTC")).as_unit("ns") for t in target_inits})
+    if key == "hrrr":
+        uniq_inits = [t for t in uniq_inits if (t.hour % 6) == 0]
+    if not uniq_inits:
+        return cached
 
-    cached_inits = set(pd.to_datetime(prof_cache["init_time_utc"], utc=True).dropna().unique()) if not prof_cache.empty else set()
-    missing = [ts for ts in clean_inits if ts not in cached_inits]
+    have = set(_to_utc_ns(cached["init_time_utc"]).dropna().unique()) if (not cached.empty and "init_time_utc" in cached.columns) else set()
+    missing = [t for t in uniq_inits if t not in have]
 
-    if not missing and not prof_cache.empty:
-        return prof_cache
-
-    max_lead = float(MODEL_SPECS[model_key]["max_lead_hours"])
-    all_rows: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futs = {pool.submit(_fetch_bufkit_cycle_48h, model_key, ts, max_lead, False, True): ts for ts in missing}
-        for fut in as_completed(futs):
-            res = fut.result()
-            if res:
-                all_rows.extend(res)
-
-    new_df = pd.DataFrame(all_rows)
+    new_df = fetch_bufkit_inits(key, missing, float(spec["max_lead_hours"]), workers=4, is_live=False, profiles_only=True) if missing else pd.DataFrame()
     merged = merge_and_trim(
-        prof_cache,
+        cached,
         [new_df] if not new_df.empty else [],
         key_cols=["init_time_utc", "lead_hours"],
         time_col="init_time_utc",
-        cutoff_utc=retention_cutoff_utc,
+        cutoff_utc=ret_cut,
         sort_cols=["init_time_utc", "lead_hours"],
     )
-    if not merged.empty and not new_df.empty:
+    if not new_df.empty or force_refresh:
         save_cache(cache_name, merged)
     return merged
 
 
-def fetch_live_bufkit_profiles(model_key: str, init_ts: pd.Timestamp) -> pd.DataFrame:
-    max_lead = float(MODEL_SPECS[model_key]["max_lead_hours"])
-    rows = _fetch_bufkit_cycle_48h(model_key, init_ts, max_lead, allow_live_fallbacks=True, extract_profiles=True)
-    return pd.DataFrame(rows)
-
-
-def join_bufkit(
-    nwp_df: pd.DataFrame,
-    bk_df: pd.DataFrame,
-    model_key: str,
-    is_live: bool = False,
-) -> pd.DataFrame:
-    """
-    Join KFLG BUFKIT sounding features onto NWP rows by (init_time_utc, lead_int)
-    or valid_time_utc (live 6h-lagged synoptic fallback).
-    Interpolates ONLY short interior gaps (<= 3h); never forward-fills past the end of a sounding.
-    Missing hours remain NaN for native LightGBM handling.
-    """
-    out = nwp_df.copy()
-    if bk_df is None or bk_df.empty:
-        out["has_bufkit_sounding"] = 0.0
-        return out
+def join_bufkit(nwp_df: pd.DataFrame, bk_df: pd.DataFrame | None, model_key: str, is_live: bool = False) -> pd.DataFrame:
+    if nwp_df is None or nwp_df.empty or bk_df is None or bk_df.empty:
+        return nwp_df
+    work = nwp_df.copy()
+    work["init_time_utc"] = _to_utc_ns(work["init_time_utc"])
+    work["lead_hours"] = pd.to_numeric(work["lead_hours"], errors="coerce").fillna(0.0)
+    work["valid_time_utc"] = _to_utc_ns(work["init_time_utc"] + pd.to_timedelta(work["lead_hours"], unit="h"))
+    work["_li"] = np.rint(work["lead_hours"]).astype(int)
 
     bk = bk_df.copy()
-    bk["init_time_utc"] = pd.to_datetime(bk["init_time_utc"], utc=True, errors="coerce")
-    bk["lead_int"] = pd.to_numeric(bk["lead_hours"], errors="coerce").round().astype("Int64")
-    bk = bk.dropna(subset=["init_time_utc", "lead_int"]).drop_duplicates(subset=["init_time_utc", "lead_int"])
-
-    # Guardrail: drop any <36h HRRR cycles even if present
-    if model_key == "hrrr" and not bk.empty:
-        max_lead_per_init = bk.groupby("init_time_utc")["lead_int"].transform("max")
-        bk = bk[max_lead_per_init >= int(HRRR_MIN_EXTENDED_LEAD_H)].copy()
-
-    snd_cols = [c for c in bk.columns if c.startswith("snd_")]
-    if bk.empty or not snd_cols:
-        out["has_bufkit_sounding"] = 0.0
-        return out
-
-    out["init_time_utc"] = pd.to_datetime(out["init_time_utc"], utc=True, errors="coerce")
-    out["valid_time_utc"] = pd.to_datetime(out["valid_time_utc"], utc=True, errors="coerce")
-    out["lead_int"] = pd.to_numeric(out["lead_hours"], errors="coerce").round().astype("Int64")
-
-    existing_snd = [c for c in out.columns if c.startswith("snd_") or c == "has_bufkit_sounding"]
-    if existing_snd:
-        out = out.drop(columns=existing_snd)
-
-    merged = out.merge(
-        bk[["init_time_utc", "lead_int"] + snd_cols],
-        on=["init_time_utc", "lead_int"],
-        how="left",
+    bk["init_time_utc"] = _to_utc_ns(bk["init_time_utc"])
+    bk["valid_time_utc"] = (
+        _to_utc_ns(bk["valid_time_utc"])
+        if "valid_time_utc" in bk.columns
+        else _to_utc_ns(bk["init_time_utc"] + pd.to_timedelta(pd.to_numeric(bk["lead_hours"], errors="coerce").fillna(0.0), unit="h"))
     )
+    bk["_li"] = np.rint(pd.to_numeric(bk["lead_hours"], errors="coerce").fillna(0.0)).astype(int)
 
-    match_rate = float(merged["snd_wspd_3850m"].notna().mean()) if "snd_wspd_3850m" in merged.columns else 0.0
-    if is_live and match_rate < 0.50:
-        bk["valid_time_utc"] = bk["init_time_utc"] + pd.to_timedelta(bk["lead_int"].astype(float), unit="h")
-        bk_valid = (
+    # Guardrail: drop any <36h HRRR cycles so truncated 18h runs never pollute the join
+    if model_key.lower() == "hrrr" and not bk.empty:
+        max_l = bk.groupby("init_time_utc")["_li"].transform("max")
+        bk = bk[max_l >= int(HRRR_MIN_EXTENDED_LEAD_H)].copy()
+        if bk.empty:
+            return nwp_df
+
+    scols = [c for c in BUFKIT_FEATURE_COLS if c in bk.columns]
+    work = work.drop(columns=[c for c in scols if c in work.columns], errors="ignore")
+    bk_dedup = bk[["init_time_utc", "valid_time_utc", "_li"] + scols].drop_duplicates(["init_time_utc", "_li"], keep="last")
+    merged = pd.merge(work, bk_dedup.drop(columns=["valid_time_utc"]), on=["init_time_utc", "_li"], how="left")
+
+    if is_live and float(merged[scols[0]].notna().mean()) < 0.50:
+        bkv = (
             bk.sort_values(["valid_time_utc", "init_time_utc"])
-            .drop_duplicates(subset=["valid_time_utc"], keep="last")
+            .drop_duplicates(["valid_time_utc"], keep="last")[["valid_time_utc"] + scols]
+            .sort_values("valid_time_utc")
+            .reset_index(drop=True)
         )
-        merged = out.merge(
-            bk_valid[["valid_time_utc"] + snd_cols],
-            on="valid_time_utc",
-            how="left",
-        )
+        bkv["valid_time_utc"] = _to_utc_ns(bkv["valid_time_utc"])
+        base = merged.drop(columns=scols, errors="ignore").sort_values("valid_time_utc").reset_index(drop=True)
+        base["valid_time_utc"] = _to_utc_ns(base["valid_time_utc"])
+        merged = pd.merge_asof(base, bkv, on="valid_time_utc", direction="nearest", tolerance=pd.Timedelta(hours=3))
 
+    # Interpolate ONLY short interior gaps (<= 3h); never forward-fill past the end of a sounding
     merged = merged.sort_values(["station_id", "init_time_utc", "lead_hours"]).reset_index(drop=True)
     grp = merged.groupby(["station_id", "init_time_utc"], sort=False)
-    for col in snd_cols:
-        merged[col] = grp[col].transform(
-            lambda s: s.interpolate(method="linear", limit=3, limit_area="inside")
+    upd = {
+        c: grp[c].transform(lambda s: s.interpolate(method="linear", limit=3, limit_area="inside") if s.notna().any() else s)
+        for c in scols if c != "snd_reverse_shear_flag"
+    }
+    if "snd_reverse_shear_flag" in scols:
+        upd["snd_reverse_shear_flag"] = grp["snd_reverse_shear_flag"].transform(
+            lambda s: s.interpolate(method="nearest", limit=3, limit_area="inside") if s.notna().any() else s
         )
+    merged = pd.concat([merged.drop(columns=list(upd.keys())), pd.DataFrame(upd, index=merged.index)], axis=1)
+    cov = float(merged["snd_wspd_3850m"].notna().mean()) * 100.0 if "snd_wspd_3850m" in merged.columns else 0.0
+    print(f"[{model_key.upper()}_BUFKIT_JOIN] is_live={is_live} | Sounding coverage={cov:.1f}%", flush=True)
+    return merged.drop(columns=["_li"], errors="ignore").copy()
 
-    merged["has_bufkit_sounding"] = (
-        merged["snd_wspd_3850m"].notna().astype(float)
-        if "snd_wspd_3850m" in merged.columns
-        else 0.0
-    )
-    final_cov = float(merged["has_bufkit_sounding"].mean()) * 100.0
-    print(f"[{model_key.upper()}_BUFKIT_JOIN] is_live={is_live} | Sounding coverage={final_cov:.1f}%", flush=True)
-    return merged.drop(columns=["lead_int"], errors="ignore")
+
+def sync_model_history(
+    model_key: str,
+    stations: list[dict],
+    days_back: int = 730,
+    replay_days: int = 14,
+    train_init_step: int = 12,
+    lead_stride: int = 3,
+    force_refresh: bool = False,
+) -> pd.DataFrame:
+    """Incrementally sync NWP core Zarr + KFLG BUFKIT history using warm Parquet caches."""
+    key = model_key.lower()
+    spec = MODEL_SPECS[key]
+    sids = [s["id"] for s in stations]
+    now_utc = pd.Timestamp(datetime.now(timezone.utc)).as_unit("ns")
+    start_utc = now_utc - pd.Timedelta(days=max(2, int(days_back)))
+    replay_cut = now_utc - pd.Timedelta(days=max(0, int(replay_days)))
+    ret_cut = now_utc - pd.Timedelta(days=max(int(days_back) + 5, 735))
+
+    raw_cache = load_cache(f"{key}_hist", force_refresh=force_refresh)
+    usable = pd.DataFrame()
+    cached_any, cached_hr = set(), set()
+    req_cols = {"station_id", "init_time_utc", "lead_hours", "nwp_has_raw_gust", "geo_wspd_mph", "nwp_dlwrf"}
+    if not raw_cache.empty and req_cols.issubset(set(raw_cache.columns)) and set(sids).issubset(set(raw_cache["station_id"].astype(str).unique())):
+        usable = raw_cache[raw_cache["station_id"].isin(sids)].copy()
+        per_st = usable.groupby(["init_time_utc", "station_id"])["lead_hours"].nunique().unstack(fill_value=0).min(axis=1)
+        cached_any = set(per_st[per_st >= 10].index)
+        cached_hr = set(per_st[per_st >= int(spec["min_hourly_replay_steps"])].index)
+
+    ds = _open_zarr(spec["core_dataset"])
+    inits_raw = ds.coords["init_time"].values
+    inits_pd = pd.to_datetime(inits_raw, utc=True).as_unit("ns")
+
+    m_old = (inits_pd >= start_utc) & (inits_pd < replay_cut) & ((inits_pd.hour % int(train_init_step)) == 0)
+    m_rec = (inits_pd >= replay_cut) & (inits_pd <= now_utc) & ((inits_pd.hour % 6) == 0)
+
+    old_miss = inits_raw[m_old][np.array([t not in cached_any for t in inits_pd[m_old]], dtype=bool)]
+    rec_miss = inits_raw[m_rec][np.array([t not in cached_hr for t in inits_pd[m_rec]], dtype=bool)]
+
+    new_parts = []
+    if len(old_miss) or len(rec_miss):
+        leads = _lead_hours(ds)
+        idx_1h = np.where((leads >= 0.0) & (leads <= float(spec["max_lead_hours"])))[0]
+        idx_st = np.where((leads >= 0.0) & (leads <= float(spec["max_lead_hours"])) & (np.rint(leads).astype(int) % int(lead_stride) == 0))[0]
+        bsz = int(spec["init_batch_core"])
+        tot_b = max(1, math.ceil(len(old_miss) / bsz) + math.ceil(len(rec_miss) / bsz))
+        tot_i = len(old_miss) + len(rec_miss)
+        print(f"[{key.upper()}_HIST] Delta fetching {tot_i} Zarr cycles (reusing {len(cached_any)} cached)...", flush=True)
+        prog = {"tag": f"{key.upper()}_HIST", "t0": time.monotonic(), "b": 0, "tot_b": tot_b, "i": 0, "tot_i": tot_i, "every": max(1, tot_b // 8)}
+        if len(old_miss):
+            p_old, _ = _extract_zarr_batches(ds, stations, key, old_miss, idx_st, bsz, prog=prog)
+            new_parts.append(p_old.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"]))
+        if len(rec_miss):
+            p_rec, _ = _extract_zarr_batches(ds, stations, key, rec_miss, idx_1h, bsz, prog=prog)
+            new_parts.append(p_rec.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"]))
+    else:
+        print(f"[{key.upper()}_HIST] 100% Zarr cache hit ({len(usable):,} rows).", flush=True)
+
+    full_nwp = merge_and_trim(raw_cache, new_parts, ["station_id", "init_time_utc", "lead_hours"], "init_time_utc", ret_cut, ["station_id", "init_time_utc", "lead_hours"])
+    if new_parts or force_refresh:
+        save_cache(f"{key}_hist", full_nwp)
+
+    win_nwp = full_nwp[(full_nwp["station_id"].isin(sids)) & (full_nwp["init_time_utc"] >= start_utc)].copy()
+
+    bk_name = f"bufkit_{key}_v5"
+    bk_cache = load_cache(bk_name, force_refresh=force_refresh)
+    purged_short = False
+    if key == "hrrr" and not bk_cache.empty and {"init_time_utc", "lead_hours"}.issubset(bk_cache.columns):
+        max_l_c = bk_cache.groupby("init_time_utc")["lead_hours"].transform("max")
+        short_mask = max_l_c < HRRR_MIN_EXTENDED_LEAD_H
+        if bool(short_mask.any()):
+            n_drop_c = int(bk_cache.loc[short_mask, "init_time_utc"].nunique())
+            print(f"[HRRR_BUFKIT] Purged {n_drop_c} short (<36h) cached HRRR cycle(s) for clean re-fetch.", flush=True)
+            bk_cache = bk_cache.loc[~short_mask].reset_index(drop=True)
+            purged_short = True
+
+    target_inits = sorted(_to_utc_ns(win_nwp["init_time_utc"]).dropna().unique())
+    if key == "hrrr":
+        target_inits = [t for t in target_inits if (pd.Timestamp(t).hour % 6) == 0]
+
+    if not bk_cache.empty and "init_time_utc" in bk_cache.columns:
+        c_set = set(_to_utc_ns(bk_cache["init_time_utc"]).dropna().unique())
+        c_min, c_max = min(c_set), max(c_set)
+        miss_bk = [t for t in target_inits if t not in c_set and (t >= c_max - pd.Timedelta(hours=12) or t <= c_min - pd.Timedelta(hours=12))]
+    else:
+        miss_bk = target_inits
+
+    new_bk = fetch_bufkit_inits(key, miss_bk, float(spec["max_lead_hours"]), workers=4, is_live=False) if miss_bk else pd.DataFrame()
+    full_bk = merge_and_trim(bk_cache, [new_bk] if not new_bk.empty else [], ["init_time_utc", "lead_hours"], "init_time_utc", ret_cut, ["init_time_utc", "lead_hours"])
+    if not new_bk.empty or purged_short or force_refresh:
+        save_cache(bk_name, full_bk)
+
+    return join_bufkit(win_nwp, full_bk, model_key=key, is_live=False)
+
+
+def fetch_live_model(model_key: str, stations: list[dict]) -> tuple[pd.DataFrame, dict]:
+    """Fetch the freshest complete operational HRRR (48h) or GFS (120h) run + live BUFKIT profile."""
+    key = model_key.lower()
+    spec = MODEL_SPECS[key]
+    min_steps = 24 if key == "hrrr" else 48
+
+    ds_core = _open_zarr(spec["core_dataset"])
+    canon_keys = set(_resolve_vars(ds_core, key).keys())
+    cands = []
+    try:
+        cands.append(("virtual", _open_zarr(spec["virtual_dataset"])))
+    except Exception:
+        pass
+    cands.append(("core", ds_core))
+
+    chosen_df, chosen_ts, chosen_tier, chosen_rv = pd.DataFrame(), None, "core", {}
+    for tier, ds in cands:
+        inits_raw = ds.coords["init_time"].values
+        inits_pd = pd.to_datetime(inits_raw, utc=True).as_unit("ns")
+        syn_raw = inits_raw[(inits_pd.hour % 6) == 0][-6:]
+        leads = _lead_hours(ds)
+        idx_1h = np.where((leads >= 0.0) & (leads <= float(spec["max_lead_hours"])))[0]
+        p_idx = int(np.argmin(np.abs(leads - float(spec["live_probe_lead_hours"]))))
+        rv = _resolve_vars(ds, key, canon_keys)
+        p_var = rv.get("gust_sfc") or rv.get("u10")
+
+        for raw_i in reversed(syn_raw):
+            try:
+                g0 = _station_geometry(ds, stations[:1], spec["projected_xy"], 0)
+                arr = ds[[p_var]].sel(init_time=np.asarray([raw_i])).isel(lead_time=[p_idx]).isel(**g0["pt"]).load()[p_var].to_numpy().astype(float)
+                if not bool(np.isfinite(arr).all()):
+                    continue
+                sub_df, res_v = _extract_zarr_batches(ds, stations, key, np.asarray([raw_i]), idx_1h, 1, allowed_keys=canon_keys)
+                valid_sub = sub_df.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"])
+                if not valid_sub.empty and int(valid_sub.groupby("station_id")["lead_hours"].count().min()) >= min_steps:
+                    ts = pd.Timestamp(pd.to_datetime(raw_i, utc=True)).as_unit("ns")
+                    if chosen_ts is None or ts > chosen_ts:
+                        chosen_ts, chosen_df, chosen_tier, chosen_rv = ts, valid_sub.copy(), tier, res_v
+                    break
+            except Exception:
+                continue
+        if chosen_ts is not None and tier == "virtual":
+            break
+
+    if chosen_df.empty or chosen_ts is None:
+        raise RuntimeError(f"No valid live {key.upper()} cycle found.")
+
+    bk_live = fetch_bufkit_inits(key, [chosen_ts], float(spec["max_lead_hours"]), workers=1, is_live=True)
+    if not bk_live.empty:
+        chosen_df = join_bufkit(chosen_df, bk_live, model_key=key, is_live=True)
+    bk_ok = bool("snd_wspd_3850m" in chosen_df.columns and float(chosen_df["snd_wspd_3850m"].notna().mean()) >= 0.50)
+
+    meta = {
+        "model_key": key,
+        "source_tier": chosen_tier,
+        "run_init_utc": chosen_ts.isoformat(),
+        "run_cycle_z": f"{chosen_ts:%H}Z",
+        "horizon_hours": int(chosen_df["lead_hours"].max()),
+        "raw_gust_is_real": bool("gust_sfc" in chosen_rv),
+        "bufkit_matched": bk_ok,
+    }
+    print(f"[{key.upper()}_LIVE] Ready: cycle={meta['run_cycle_z']} ({meta['run_init_utc']}) | bufkit={bk_ok}", flush=True)
+    return chosen_df.sort_values(["station_id", "lead_hours"]).reset_index(drop=True), meta
