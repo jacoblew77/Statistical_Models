@@ -1081,7 +1081,7 @@
         ctx.stroke();
 
         // Select well-spaced levels so vertical barbs never overlap
-        const barbIndices = [0, 2, 4, 5, 7, 9, 11, 13, 14, 16];
+        const barbIndices = [0, 3, 6, 9, 11, 14, 17, 19, 22, 25];
         for (const i of barbIndices) {
           if (i >= levels.length) continue;
           const dir = profile.d ? profile.d[i] : null;
