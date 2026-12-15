@@ -886,7 +886,7 @@
         const crestM = sndDoc.crest_elev_m || 3851;
         const stElevM = sndDoc.station_elev_m || 3522;
 
-        // Fit vertical range to actual sounding levels so top empty space is eliminated
+        // Fit vertical range to actual sounding levels
         const activeIndices = [];
         for (let i = 0; i < levels.length; i++) {
           const hasT = profile.t && Number.isFinite(profile.t[i]);
@@ -925,10 +925,76 @@
         ctx.lineWidth = 1;
         ctx.strokeRect(padL, padT, pW, pH);
 
+        // Compute layer-by-layer dry static stability (dTheta/dz in K/km)
+        const stabLayers = [];
+        for (let i = 0; i < levels.length - 1; i++) {
+          const p0 = profile.p ? profile.p[i] : null;
+          const p1 = profile.p ? profile.p[i + 1] : null;
+          const t0 = profile.t ? profile.t[i] : null;
+          const t1 = profile.t ? profile.t[i + 1] : null;
+          if (!Number.isFinite(p0) || !Number.isFinite(p1) || !Number.isFinite(t0) || !Number.isFinite(t1)) continue;
+          if (p0 <= 50 || p1 <= 50) continue;
+          const dz = levels[i + 1] - levels[i];
+          if (dz <= 0) continue;
+          const th0 = (t0 + 273.15) * Math.pow(1000 / p0, 0.2854);
+          const th1 = (t1 + 273.15) * Math.pow(1000 / p1, 0.2854);
+          const dth = th1 - th0;
+          const dthDz = (dth / dz) * 1000; // K per km
+          stabLayers.push({ z0: levels[i], z1: levels[i + 1], dth, dthDz });
+        }
+
+        // Identify primary stable layer (contiguous band with dTheta/dz >= 5.0 K/km)
+        const STABLE_THRESH = 5.0;
+        const stableBands = [];
+        let curBand = null;
+        for (const lyr of stabLayers) {
+          if (lyr.dthDz >= STABLE_THRESH) {
+            if (!curBand) {
+              curBand = { z0: lyr.z0, z1: lyr.z1, dth: lyr.dth, maxGrad: lyr.dthDz };
+            } else {
+              curBand.z1 = lyr.z1;
+              curBand.dth += lyr.dth;
+              if (lyr.dthDz > curBand.maxGrad) curBand.maxGrad = lyr.dthDz;
+            }
+          } else if (curBand) {
+            stableBands.push(curBand);
+            curBand = null;
+          }
+        }
+        if (curBand) stableBands.push(curBand);
+
+        let topStableBand = null;
+        if (stableBands.length) {
+          topStableBand = stableBands.reduce((best, b) => (b.dth > best.dth ? b : best), stableBands[0]);
+        } else {
+          const posLayers = stabLayers.filter((l) => l.dthDz > 0);
+          if (posLayers.length) {
+            const peak = posLayers.reduce((best, l) => (l.dthDz > best.dthDz ? l : best), posLayers[0]);
+            topStableBand = { z0: peak.z0, z1: peak.z1, dth: peak.dth, maxGrad: peak.dthDz };
+          }
+        }
+
         ctx.save();
         ctx.beginPath();
         ctx.rect(padL, padT, pW, pH);
         ctx.clip();
+
+        // Shade every layer with positive static stability (intensity scaled by dTheta/dz)
+        for (const lyr of stabLayers) {
+          if (lyr.dthDz <= 0) continue;
+          const yTop = yOfZ(lyr.z1);
+          const yBot = yOfZ(lyr.z0);
+          const h = Math.max(1, yBot - yTop);
+          // Subtle wash for weak stability (<5 K/km), stronger amber-gold for stable caps & inversions
+          const norm = Math.min(1, lyr.dthDz / 14.0);
+          const alpha = lyr.dthDz >= 9.8
+            ? 0.24 + 0.16 * Math.min(1, (lyr.dthDz - 9.8) / 8.0)
+            : 0.03 + 0.21 * Math.pow(norm, 1.35);
+          ctx.fillStyle = lyr.dthDz >= 9.8
+            ? `rgba(245, 158, 11, ${alpha.toFixed(3)})`
+            : `rgba(251, 191, 36, ${alpha.toFixed(3)})`;
+          ctx.fillRect(padL, yTop, pW, h + 0.5);
+        }
 
         // Dry adiabats (-9.8 °C/km)
         ctx.strokeStyle = "rgba(148, 163, 184, 0.11)";
@@ -954,23 +1020,38 @@
         }
         ctx.setLineDash([]);
 
-        // Inversion base marker
-        const invBase = profile.meta && Number.isFinite(profile.meta.inv_base) ? profile.meta.inv_base : null;
-        if (invBase !== null && invBase >= zMin + 100 && invBase <= zMax - 100) {
-          const yi = yOfZ(invBase);
-          ctx.beginPath();
+        // Highlight & label primary stable layer (replaces INV marker)
+        if (topStableBand) {
+          const yBot = yOfZ(topStableBand.z0);
+          const yTop = yOfZ(topStableBand.z1);
+          ctx.strokeStyle = "rgba(251, 191, 36, 0.78)";
+          ctx.lineWidth = 1.1;
           ctx.setLineDash([2, 3]);
-          ctx.strokeStyle = "rgba(251, 191, 36, 0.75)";
-          ctx.lineWidth = 1.2;
-          ctx.moveTo(padL, yi);
-          ctx.lineTo(padL + pW, yi);
+          ctx.beginPath();
+          ctx.moveTo(padL, yBot);
+          ctx.lineTo(padL + pW, yBot);
+          ctx.moveTo(padL, yTop);
+          ctx.lineTo(padL + pW, yTop);
           ctx.stroke();
           ctx.setLineDash([]);
+
+          // Right-edge vertical bracket spanning the stable band
+          ctx.strokeStyle = "#fbbf24";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(padL + pW - 2, yTop);
+          ctx.lineTo(padL + pW - 2, yBot);
+          ctx.stroke();
+
+          const z0k = ((topStableBand.z0 * M_TO_FT) / 1000).toFixed(1);
+          const z1k = ((topStableBand.z1 * M_TO_FT) / 1000).toFixed(1);
+          const lbl = `STABLE ${z0k}–${z1k}k (+${topStableBand.dth.toFixed(1)}K)`;
+          const lblY = Math.max(padT + 11, yTop - 2);
           ctx.fillStyle = "#fcd34d";
-          ctx.font = "600 8.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+          ctx.font = "700 8.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
           ctx.textAlign = "right";
           ctx.textBaseline = "bottom";
-          ctx.fillText(`INV ${(invBase * M_TO_FT / 1000).toFixed(1)}k`, padL + pW - 3, yi - 2);
+          ctx.fillText(lbl, padL + pW - 5, lblY);
         }
 
         // Humphreys Peak crest line
@@ -1093,7 +1174,6 @@
           `<span>Vosper Fi: <strong>${fi}</strong></span>` +
           `<span>Scorer: <strong>${sr}</strong></span>`;
       }
-
       
       // =========================================================================
       // 3. Forecast-Priority Hover Interaction Mode
