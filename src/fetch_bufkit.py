@@ -30,16 +30,34 @@ BUFKIT_FEATURE_COLS = [
     "snd_inv_max_dtdz_k_km",
     "snd_inv_max_n2",
     "snd_inv_at_crest_score",
+    # 500 m sliding-slab ridgetop stability/inversion cap (captures isothermal & frontal caps)
+    "snd_slab_base_msl_m",
+    "snd_slab_rel_crest_m",
+    "snd_slab_dtheta_500m_k",
+    "snd_slab_at_crest_score",
+    # Klemp & Lilly (1975) 3-layer stability sandwich around crest
+    "snd_n_below_crest",
+    "snd_n_at_crest",
+    "snd_n_above_crest",
+    "snd_stab_crest_to_below",
+    "snd_stab_crest_to_above",
+    # Crest-level & mid-tropospheric winds + 4-quadrant projections
     "snd_wspd_3500m",
     "snd_wspd_3850m",
     "snd_wspd_4200m",
     "snd_wspd_5500m",
+    "snd_max_wspd_3200_4400m",
     "snd_wdir_3850m_sin",
     "snd_wdir_3850m_cos",
+    "snd_crest_nne_mph",
+    "snd_crest_se_mph",
+    "snd_crest_sw_mph",
+    "snd_crest_nw_mph",
     "snd_u_ne_3500m",
     "snd_u_ne_3850m",
     "snd_u_ne_4200m",
     "snd_ne_flow_max_3200_4500m",
+    # Downslope windstorm nondimensional indices & wave amplification
     "snd_vosper_fi",
     "snd_nd_mtn_height",
     "snd_scorer_ratio",
@@ -50,6 +68,7 @@ BUFKIT_FEATURE_COLS = [
     "snd_cir",
     "snd_ne_wave_break_idx",
     "snd_ne_trapped_wave_idx",
+    "snd_any_wave_amp_idx",
 ]
 
 _THREAD_LOCAL = threading.local()
@@ -62,7 +81,7 @@ def _get_http_session() -> requests.Session:
     sess = getattr(_THREAD_LOCAL, "session", None)
     if sess is None:
         sess = requests.Session()
-        sess.headers.update({"User-Agent": "az-wind-mos/4.0 (Flagstaff wind research)"})
+        sess.headers.update({"User-Agent": "az-wind-mos/5.0 (Flagstaff wind research)"})
         _THREAD_LOCAL.session = sess
     return sess
 
@@ -89,8 +108,8 @@ def _compute_sounding_metrics(
     hght_m: np.ndarray,
 ) -> dict[str, float] | None:
     """
-    Compute mountain-wave, elevated ridgetop inversion, momentum-transfer gust, and crest-level
-    cross-barrier wind predictors from one forecast hour's native vertical profile.
+    Compute mountain-wave, 500 m slab inversion, Klemp-Lilly stability sandwich, 4-quadrant
+    crest winds, momentum-transfer gust, and wave-amplification predictors from one profile.
     """
     valid = (
         np.isfinite(pres_hpa)
@@ -119,7 +138,6 @@ def _compute_sounding_metrics(
     order = np.argsort(z)
     p, tc, wd, sk, z = p[order], tc[order], wd[order], sk[order], z[order]
 
-    # Deduplicate strictly increasing height levels
     keep = np.concatenate(([True], np.diff(z) > 5.0))
     p, tc, wd, sk, z = p[keep], tc[keep], wd[keep], sk[keep], z[keep]
     if len(z) < 8 or z[-1] < 5600.0:
@@ -134,10 +152,9 @@ def _compute_sounding_metrics(
     u_mps = -wspd_mps * np.sin(rad)
     v_mps = -wspd_mps * np.cos(rad)
 
-    # Positive cross-barrier component for NNE/NE (35°) flow blowing toward Snowbowl (215° SW)
     u_ne_mph = wspd_mph * np.cos(np.deg2rad(wd - NE_CROSS_BARRIER_AZ_DEG))
 
-    # 1. BUFKIT momentum-transfer wind gust (lowest mixed layer where theta <= theta_sfc + 1.5 K)
+    # 1. BUFKIT momentum-transfer wind gust
     z0 = float(z[0])
     th0 = float(theta[0])
     sfc_mph = float(wspd_mph[0])
@@ -162,7 +179,7 @@ def _compute_sounding_metrics(
     u_mid_mps = 0.5 * (wspd_mps[:-1] + wspd_mps[1:])
     l2_layer = n2_layer / np.maximum(4.0, u_mid_mps * u_mid_mps)
 
-    # 2. Elevated ridgetop inversion search strictly in [2,600 m .. 5,500 m MSL]
+    # 2. Elevated ridgetop inversion search in [2,600 m .. 5,500 m MSL]
     elev_mask = (z_mid >= 2600.0) & (z_mid <= 5500.0)
     elev_idx = np.where(elev_mask)[0]
     if len(elev_idx) == 0:
@@ -171,8 +188,7 @@ def _compute_sounding_metrics(
     max_dtdz = float(np.max(dtdz_k_km[elev_idx]))
     max_n2 = float(np.max(n2_layer[elev_idx]))
 
-    # First search for contiguous true thermal inversion layers (dT/dz > 0 K/km)
-    inv_layers: list[tuple[float, float, float]] = []  # (base_m, top_m, dtheta_k)
+    inv_layers: list[tuple[float, float, float]] = []
     i = 0
     while i < len(elev_idx):
         k = elev_idx[i]
@@ -191,13 +207,11 @@ def _compute_sounding_metrics(
             i += 1
 
     if inv_layers:
-        # Rank by strength weighted mildly toward ridgetop proximity so deep elevated inversions win
         best_base, best_top, best_dth = max(
             inv_layers,
             key=lambda item: item[2] * (0.6 + 0.4 * math.exp(-(((item[0] - HUMPHREYS_CREST_M) / 1000.0) ** 2))),
         )
     else:
-        # No strict dT/dz > 0 thermal inversion: take contiguous high-stability layer around peak N^2
         peak_rel = int(np.argmax(n2_layer[elev_idx]))
         k_pk = elev_idx[peak_rel]
         n2_cut = max(1.2e-4, 0.70 * float(n2_layer[k_pk]))
@@ -214,7 +228,31 @@ def _compute_sounding_metrics(
     inv_rel_crest = best_base - HUMPHREYS_CREST_M
     inv_at_crest_score = math.exp(-((inv_rel_crest / 650.0) ** 2)) * max(0.0, best_dth)
 
-    # 3. Interpolated crest-level & mid-tropospheric winds (vector u/v interpolation)
+    # 2b. Sliding 500 m slab potential-temperature jump across [2,800 m .. 5,200 m MSL]
+    slab_bases = np.arange(2800.0, 5001.0, 200.0)
+    th_slab_lo = np.interp(slab_bases, z, theta)
+    th_slab_hi = np.interp(slab_bases + 500.0, z, theta)
+    slab_dths = np.maximum(0.0, th_slab_hi - th_slab_lo)
+    best_slab_i = int(np.argmax(slab_dths))
+    slab_base_m = float(slab_bases[best_slab_i])
+    slab_rel_crest_m = slab_base_m - HUMPHREYS_CREST_M
+    slab_dtheta_500m = float(slab_dths[best_slab_i])
+    slab_at_crest_score = float(math.exp(-((slab_rel_crest_m / 600.0) ** 2)) * slab_dtheta_500m)
+
+    # 2c. Klemp & Lilly (1975) 3-layer Brunt-Vaisala stability sandwich around crest
+    def _mean_n_in_band(z_lo: float, z_hi: float) -> float:
+        m = (z_mid >= z_lo) & (z_mid <= z_hi)
+        if not np.any(m):
+            return 0.01
+        return float(np.clip(math.sqrt(max(1e-6, float(np.mean(n2_layer[m])))), 0.002, 0.05))
+
+    n_below = _mean_n_in_band(2400.0, 3300.0)
+    n_at_crest = _mean_n_in_band(3300.0, 4300.0)
+    n_above = _mean_n_in_band(4300.0, 5800.0)
+    stab_crest_to_below = float(np.clip(n_at_crest / max(0.003, n_below), 0.1, 8.0))
+    stab_crest_to_above = float(np.clip(n_at_crest / max(0.003, n_above), 0.1, 8.0))
+
+    # 3. Interpolated crest-level & mid-tropospheric winds + 4-quadrant crest projections
     def _wind_at(target_z: float) -> tuple[float, float, float]:
         u_i = float(np.interp(target_z, z, u_mps))
         v_i = float(np.interp(target_z, z, v_mps))
@@ -228,12 +266,18 @@ def _compute_sounding_metrics(
     w4200, _, une4200 = _wind_at(4200.0)
     w5500, d5500, une5500 = _wind_at(5500.0)
 
-    # Max NE cross-barrier flow across 3,200..4,500 m MSL
-    crest_grid_z = np.linspace(3200.0, 4500.0, 14)
+    # 4-quadrant non-negative projections of 3,850 m crest wind (NNE 35°, SE 125°, SW 215°, NW 305°)
+    crest_nne = float(max(0.0, w3850 * math.cos(math.radians(d3850 - 35.0))))
+    crest_se = float(max(0.0, w3850 * math.cos(math.radians(d3850 - 125.0))))
+    crest_sw = float(max(0.0, w3850 * math.cos(math.radians(d3850 - 215.0))))
+    crest_nw = float(max(0.0, w3850 * math.cos(math.radians(d3850 - 305.0))))
+
+    crest_grid_z = np.linspace(3200.0, 4400.0, 13)
     ug_c = np.interp(crest_grid_z, z, u_mps)
     vg_c = np.interp(crest_grid_z, z, v_mps)
     sp_c = np.hypot(ug_c, vg_c) * MPS_TO_MPH
     wd_c = (np.rad2deg(np.arctan2(-ug_c, -vg_c)) + 360.0) % 360.0
+    max_wspd_crest_layer = float(np.max(sp_c))
     ne_max_crest = float(np.max(sp_c * np.cos(np.deg2rad(wd_c - NE_CROSS_BARRIER_AZ_DEG))))
 
     # 4. Nondimensional downslope windstorm indices
@@ -243,10 +287,7 @@ def _compute_sounding_metrics(
     u_cross_mps = abs(une3850) / MPS_TO_MPH
 
     vosper_fi = float(np.clip(u_cross_mps / math.sqrt(max(1e-6, g_prime * h_inv_agl)), 0.0, 5.0))
-
-    crest_stab_mask = (z_mid >= 3000.0) & (z_mid <= 4500.0)
-    n_crest = float(np.sqrt(np.mean(n2_layer[crest_stab_mask]))) if np.any(crest_stab_mask) else 0.01
-    nd_mtn_height = float(np.clip((n_crest * MTN_PROMINENCE_M) / max(2.0, u_cross_mps), 0.0, 15.0))
+    nd_mtn_height = float(np.clip((n_at_crest * MTN_PROMINENCE_M) / max(2.0, u_cross_mps), 0.0, 15.0))
 
     low_sc_mask = (z_mid >= 2800.0) & (z_mid <= 4200.0)
     up_sc_mask = (z_mid >= 4500.0) & (z_mid <= 6500.0)
@@ -254,13 +295,11 @@ def _compute_sounding_metrics(
     l2_upper = float(np.median(l2_layer[up_sc_mask])) if np.any(up_sc_mask) else l2_lower
     scorer_ratio = float(np.clip(l2_upper / max(1e-8, l2_lower), 0.0, 10.0))
 
-    # Blumen Characteristic Impedance Ratio (mean N*U in upper vs lower layer)
     nu_layer = np.sqrt(n2_layer) * u_mid_mps
     nu_low = float(np.mean(nu_layer[low_sc_mask])) if np.any(low_sc_mask) else 0.05
     nu_up = float(np.mean(nu_layer[up_sc_mask])) if np.any(up_sc_mask) else nu_low
     cir = float(np.clip(nu_up / max(1e-4, nu_low), 0.0, 10.0))
 
-    # Critical layer / reverse vertical wind shear above crest (3,851..8,500 m MSL)
     crit_rel_crest = 6000.0
     rev_shear_flag = 0.0
     if abs(une3850) >= 4.0:
@@ -275,8 +314,10 @@ def _compute_sounding_metrics(
     ne_shear_5500_3850 = une5500 - une3850
     veer_5500_3500 = _circ_diff_deg(d5500, d3500)
 
-    ne_wave_break = max(0.0, une3850) * inv_at_crest_score
+    eff_cap_score = max(inv_at_crest_score, slab_at_crest_score)
+    ne_wave_break = max(0.0, une3850) * eff_cap_score
     ne_trapped_wave = ne_wave_break * (1.0 + rev_shear_flag + (1.0 if scorer_ratio < 0.8 else 0.0))
+    any_wave_amp = max_wspd_crest_layer * eff_cap_score * stab_crest_to_above
 
     return {
         "snd_bufkit_gust_mph": round(bufkit_gust_mph, 2),
@@ -287,12 +328,26 @@ def _compute_sounding_metrics(
         "snd_inv_max_dtdz_k_km": round(max_dtdz, 3),
         "snd_inv_max_n2": round(max_n2, 6),
         "snd_inv_at_crest_score": round(inv_at_crest_score, 3),
+        "snd_slab_base_msl_m": round(slab_base_m, 1),
+        "snd_slab_rel_crest_m": round(slab_rel_crest_m, 1),
+        "snd_slab_dtheta_500m_k": round(slab_dtheta_500m, 3),
+        "snd_slab_at_crest_score": round(slab_at_crest_score, 3),
+        "snd_n_below_crest": round(n_below, 5),
+        "snd_n_at_crest": round(n_at_crest, 5),
+        "snd_n_above_crest": round(n_above, 5),
+        "snd_stab_crest_to_below": round(stab_crest_to_below, 4),
+        "snd_stab_crest_to_above": round(stab_crest_to_above, 4),
         "snd_wspd_3500m": round(w3500, 2),
         "snd_wspd_3850m": round(w3850, 2),
         "snd_wspd_4200m": round(w4200, 2),
         "snd_wspd_5500m": round(w5500, 2),
+        "snd_max_wspd_3200_4400m": round(max_wspd_crest_layer, 2),
         "snd_wdir_3850m_sin": round(math.sin(math.radians(d3850)), 4),
         "snd_wdir_3850m_cos": round(math.cos(math.radians(d3850)), 4),
+        "snd_crest_nne_mph": round(crest_nne, 2),
+        "snd_crest_se_mph": round(crest_se, 2),
+        "snd_crest_sw_mph": round(crest_sw, 2),
+        "snd_crest_nw_mph": round(crest_nw, 2),
         "snd_u_ne_3500m": round(une3500, 2),
         "snd_u_ne_3850m": round(une3850, 2),
         "snd_u_ne_4200m": round(une4200, 2),
@@ -307,6 +362,7 @@ def _compute_sounding_metrics(
         "snd_cir": round(cir, 4),
         "snd_ne_wave_break_idx": round(ne_wave_break, 2),
         "snd_ne_trapped_wave_idx": round(ne_trapped_wave, 2),
+        "snd_any_wave_amp_idx": round(any_wave_amp, 2),
     }
 
 
@@ -314,10 +370,10 @@ def parse_bufkit_text(
     text: str,
     expected_init_utc: pd.Timestamp | None = None,
     max_lead_hours: float = 120.0,
+    strict_init_match: bool = True,
 ) -> tuple[pd.Timestamp | None, list[dict]]:
     """
     Parse a native-level BUFKIT `.buf` text payload dynamically using its `SNPARM` header.
-    Identical parser used for both historical MTArchive and live PSU/IEM runs (train-serve parity).
     """
     if not text or "SNPARM" not in text:
         return None, []
@@ -338,7 +394,6 @@ def parse_bufkit_text(
     idx_sknt = snparms.index("SKNT")
     idx_hght = snparms.index("HGHT")
 
-    # Truncate before surface timeseries table (starts after all STID = sounding blocks)
     lines = text.splitlines()
     blocks: list[tuple[pd.Timestamp, list[float]]] = []
 
@@ -382,9 +437,7 @@ def parse_bufkit_text(
         if in_table:
             if _ALPHA_OR_SLASH_RE.search(line):
                 if waiting_header_wrap and not line.startswith(("STID", "STN", "SELV", "SLAT")):
-                    # Wrapped column-name continuation line (e.g. "HGHT" or "CFRL HGHT")
                     continue
-                # Hit surface section or next non-numeric block
                 _flush_block()
                 in_table = False
                 waiting_header_wrap = False
@@ -402,7 +455,7 @@ def parse_bufkit_text(
         return None, []
 
     file_init_utc = blocks[0][0]
-    if expected_init_utc is not None:
+    if expected_init_utc is not None and strict_init_match:
         exp = pd.Timestamp(expected_init_utc)
         if exp.tzinfo is None:
             exp = exp.tz_localize("UTC")
@@ -431,6 +484,7 @@ def parse_bufkit_text(
             continue
         row = {
             "init_time_utc": file_init_utc,
+            "valid_time_utc": valid_utc,
             "lead_hours": float(round(lead_h)),
         }
         row.update(metrics)
@@ -457,9 +511,9 @@ def _candidate_archive_urls(model_key: str, init_utc: pd.Timestamp) -> list[str]
     ]
 
 
-def _candidate_live_urls(model_key: str, init_utc: pd.Timestamp) -> list[str]:
-    hh = init_utc.strftime("%H")
-    urls = _candidate_archive_urls(model_key, init_utc)
+def _candidate_live_urls(model_key: str, probe_init_utc: pd.Timestamp) -> list[str]:
+    hh = probe_init_utc.strftime("%H")
+    urls = _candidate_archive_urls(model_key, probe_init_utc)
     if model_key == "hrrr":
         urls.extend(
             [
@@ -514,14 +568,27 @@ def _fetch_one_cycle(
     max_lead_hours: float,
     allow_live_fallbacks: bool = False,
 ) -> list[dict]:
-    urls = _candidate_live_urls(model_key, init_utc) if allow_live_fallbacks else _candidate_archive_urls(model_key, init_utc)
-    for url in urls:
-        txt = _download_text(url, timeout=22, max_retries=3 if allow_live_fallbacks else 2)
-        if not txt:
-            continue
-        _, rows = parse_bufkit_text(txt, expected_init_utc=init_utc, max_lead_hours=max_lead_hours)
-        if rows:
-            return rows
+    if not allow_live_fallbacks:
+        for url in _candidate_archive_urls(model_key, init_utc):
+            txt = _download_text(url, timeout=22, max_retries=2)
+            if not txt:
+                continue
+            _, rows = parse_bufkit_text(txt, expected_init_utc=init_utc, max_lead_hours=max_lead_hours, strict_init_match=True)
+            if rows:
+                return rows
+        return []
+
+    # Live operational mode: probe [init_utc, init_utc - 1h, init_utc - 2h, init_utc - 6h]
+    # and accept rolling live files whose internal header lags by up to 6h
+    for lag_h in (0, 1, 2, 6):
+        probe_ts = init_utc - pd.Timedelta(hours=lag_h)
+        for url in _candidate_live_urls(model_key, probe_ts):
+            txt = _download_text(url, timeout=22, max_retries=3)
+            if not txt:
+                continue
+            _, rows = parse_bufkit_text(txt, expected_init_utc=init_utc, max_lead_hours=max_lead_hours + 6.0, strict_init_match=False)
+            if rows:
+                return rows
     return []
 
 
@@ -534,13 +601,17 @@ def fetch_bufkit_for_inits(
     label: str = "HIST",
 ) -> pd.DataFrame:
     """
-    Fetch & parse `KFLG` native-level BUFKIT forecast soundings for a list of init cycles
-    using polite threaded HTTP/FTP workers and newline progress bars.
+    Fetch & parse `KFLG` native-level BUFKIT forecast soundings for a list of init cycles.
     """
     key = model_key.strip().lower()
-    unique_inits = sorted({pd.Timestamp(t).tz_convert("UTC") if pd.Timestamp(t).tzinfo else pd.Timestamp(t, tz="UTC") for t in init_times_utc})
+    unique_inits = sorted(
+        {
+            pd.Timestamp(t).tz_convert("UTC") if pd.Timestamp(t).tzinfo else pd.Timestamp(t, tz="UTC")
+            for t in init_times_utc
+        }
+    )
     if not unique_inits:
-        return pd.DataFrame(columns=["init_time_utc", "lead_hours"] + BUFKIT_FEATURE_COLS)
+        return pd.DataFrame(columns=["init_time_utc", "valid_time_utc", "lead_hours"] + BUFKIT_FEATURE_COLS)
 
     t0 = time.monotonic()
     tag = f"{key.upper()}_BUFKIT_{label}"
@@ -578,7 +649,7 @@ def fetch_bufkit_for_inits(
     elapsed = time.monotonic() - t0
     if not all_rows:
         print(f"[{tag}] 0/{total} BUFKIT cycles matched in {elapsed:.1f}s.", flush=True)
-        return pd.DataFrame(columns=["init_time_utc", "lead_hours"] + BUFKIT_FEATURE_COLS)
+        return pd.DataFrame(columns=["init_time_utc", "valid_time_utc", "lead_hours"] + BUFKIT_FEATURE_COLS)
 
     out = (
         pd.DataFrame(all_rows)
@@ -594,63 +665,120 @@ def fetch_bufkit_for_inits(
     return out
 
 
-def join_bufkit_to_nwp(nwp_df: pd.DataFrame, bufkit_df: pd.DataFrame | None, model_key: str) -> pd.DataFrame:
+def join_bufkit_to_nwp(
+    nwp_df: pd.DataFrame,
+    bufkit_df: pd.DataFrame | None,
+    model_key: str,
+    is_live: bool = False,
+) -> pd.DataFrame:
     """
-    Merge `KFLG` BUFKIT vertical sounding features onto an NWP DataFrame by `(init_time_utc, lead_hours)`.
-    Interpolates smoothly along `lead_hours` strictly inside each `(station_id, init_time_utc)` trajectory
-    so any 3-hourly GFS BUFKIT steps fill hourly leads with zero future-init leakage.
+    Merge `KFLG` BUFKIT vertical sounding features onto an NWP DataFrame.
+    - Historical/replay runs join strictly by `(init_time_utc, lead_int)` and interpolate along lead_hours
+      within each `(station_id, init_time_utc)` trajectory.
+    - Live runs first try exact `(init_time_utc, lead_int)`; if lagging BUFKIT yields < 50% coverage,
+      aligns BUFKIT profiles onto live NWP rows by `valid_time_utc` (within ±3h) so live HRRR/GFS
+      still receive full vertical sounding physics.
     """
     if nwp_df is None or nwp_df.empty or bufkit_df is None or bufkit_df.empty:
         return nwp_df
 
     work = nwp_df.copy()
     work["init_time_utc"] = pd.to_datetime(work["init_time_utc"], utc=True)
-    work["_lead_int"] = np.rint(pd.to_numeric(work["lead_hours"], errors="coerce").fillna(0.0)).astype(int)
+    work["lead_hours"] = pd.to_numeric(work["lead_hours"], errors="coerce").fillna(0.0)
+    work["valid_time_utc"] = work["init_time_utc"] + pd.to_timedelta(work["lead_hours"], unit="h")
+    work["_lead_int"] = np.rint(work["lead_hours"]).astype(int)
 
     bk = bufkit_df.copy()
     bk["init_time_utc"] = pd.to_datetime(bk["init_time_utc"], utc=True)
+    if "valid_time_utc" in bk.columns:
+        bk["valid_time_utc"] = pd.to_datetime(bk["valid_time_utc"], utc=True)
+    else:
+        bk["valid_time_utc"] = bk["init_time_utc"] + pd.to_timedelta(pd.to_numeric(bk["lead_hours"], errors="coerce").fillna(0.0), unit="h")
     bk["_lead_int"] = np.rint(pd.to_numeric(bk["lead_hours"], errors="coerce").fillna(0.0)).astype(int)
+
     snd_cols = [c for c in BUFKIT_FEATURE_COLS if c in bk.columns]
     if not snd_cols:
         return nwp_df
 
-    bk = bk[["init_time_utc", "_lead_int"] + snd_cols].drop_duplicates(subset=["init_time_utc", "_lead_int"], keep="last")
-    # Drop any pre-existing snd_* columns before fresh join
     drop_existing = [c for c in snd_cols if c in work.columns]
     if drop_existing:
         work = work.drop(columns=drop_existing)
 
-    merged = pd.merge(work, bk, on=["init_time_utc", "_lead_int"], how="left")
+    bk_dedup = bk[["init_time_utc", "valid_time_utc", "_lead_int"] + snd_cols].drop_duplicates(
+        subset=["init_time_utc", "_lead_int"], keep="last"
+    )
+    merged = pd.merge(
+        work,
+        bk_dedup.drop(columns=["valid_time_utc"]),
+        on=["init_time_utc", "_lead_int"],
+        how="left",
+    )
+
+    exact_cov = float(merged[snd_cols[0]].notna().mean()) if snd_cols else 0.0
+    join_mode = "exact_init_lead"
+
+    # Live fallback: if rolling live BUFKIT init lags behind NWP init, align by `valid_time_utc`
+    if is_live and exact_cov < 0.50:
+        bk_valid = (
+            bk.sort_values(["valid_time_utc", "init_time_utc"])
+            .drop_duplicates(subset=["valid_time_utc"], keep="last")[["valid_time_utc"] + snd_cols]
+            .sort_values("valid_time_utc")
+            .reset_index(drop=True)
+        )
+        base_work = merged.drop(columns=snd_cols, errors="ignore").sort_values("valid_time_utc").reset_index(drop=True)
+        merged = pd.merge_asof(
+            base_work,
+            bk_valid,
+            on="valid_time_utc",
+            direction="nearest",
+            tolerance=pd.Timedelta(hours=3),
+        )
+        join_mode = "valid_time_nearest_3h"
+
     merged = merged.sort_values(["station_id", "init_time_utc", "lead_hours"]).reset_index(drop=True)
 
-    # Interpolate along lead_hours strictly inside each (station_id, init_time_utc) forecast run
     flag_cols = {"snd_reverse_shear_flag"}
     interp_cols = [c for c in snd_cols if c not in flag_cols]
     grp = merged.groupby(["station_id", "init_time_utc"], sort=False)
-    for col in interp_cols:
-        merged[col] = grp[col].transform(lambda s: s.interpolate(method="linear", limit_direction="both") if s.notna().any() else s)
 
+    interp_updates: dict[str, pd.Series] = {}
+    for col in interp_cols:
+        interp_updates[col] = grp[col].transform(
+            lambda s: s.interpolate(method="linear", limit_direction="both") if s.notna().any() else s
+        )
     if "snd_reverse_shear_flag" in merged.columns:
-        merged["snd_reverse_shear_flag"] = grp["snd_reverse_shear_flag"].transform(
+        interp_updates["snd_reverse_shear_flag"] = grp["snd_reverse_shear_flag"].transform(
             lambda s: s.ffill().bfill() if s.notna().any() else s
         )
+    if interp_updates:
+        merged = pd.concat(
+            [merged.drop(columns=list(interp_updates.keys())), pd.DataFrame(interp_updates, index=merged.index)],
+            axis=1,
+        )
 
-    # Re-normalize interpolated sin/cos unit vector
     if "snd_wdir_3850m_sin" in merged.columns and "snd_wdir_3850m_cos" in merged.columns:
         s_v = merged["snd_wdir_3850m_sin"].to_numpy(dtype=float)
         c_v = merged["snd_wdir_3850m_cos"].to_numpy(dtype=float)
         norm = np.hypot(s_v, c_v)
         good = np.isfinite(norm) & (norm > 1e-6)
-        merged.loc[good, "snd_wdir_3850m_sin"] = s_v[good] / norm[good]
-        merged.loc[good, "snd_wdir_3850m_cos"] = c_v[good] / norm[good]
+        s_clean = np.where(good, s_v / np.where(good, norm, 1.0), s_v)
+        c_clean = np.where(good, c_v / np.where(good, norm, 1.0), c_v)
+        merged = pd.concat(
+            [
+                merged.drop(columns=["snd_wdir_3850m_sin", "snd_wdir_3850m_cos"]),
+                pd.DataFrame({"snd_wdir_3850m_sin": s_clean, "snd_wdir_3850m_cos": c_clean}, index=merged.index),
+            ],
+            axis=1,
+        )
 
-    row_cov = 100.0 * float(merged["snd_wspd_3850m"].notna().mean()) if "snd_wspd_3850m" in merged.columns else 0.0
+    ref_col = "snd_wspd_3850m" if "snd_wspd_3850m" in merged.columns else snd_cols[0]
+    row_cov = 100.0 * float(merged[ref_col].notna().mean())
     inits_total = int(merged["init_time_utc"].nunique())
-    inits_cov = int(merged.loc[merged["snd_wspd_3850m"].notna(), "init_time_utc"].nunique()) if "snd_wspd_3850m" in merged.columns else 0
+    inits_cov = int(merged.loc[merged[ref_col].notna(), "init_time_utc"].nunique())
     print(
-        f"[{model_key.upper()}_BUFKIT_JOIN] Attached {len(snd_cols)} sounding features: "
+        f"[{model_key.upper()}_BUFKIT_JOIN] mode={join_mode} | Attached {len(snd_cols)} sounding features: "
         f"cycle_coverage={inits_cov}/{inits_total} ({100.0 * inits_cov / max(1, inits_total):.1f}%) | "
         f"row_coverage={row_cov:.1f}%",
         flush=True,
     )
-    return merged.drop(columns=["_lead_int"], errors="ignore")
+    return merged.drop(columns=["_lead_int"], errors="ignore").copy()

@@ -105,7 +105,7 @@ MODEL_ALLOWED_CORE_KEYS = {
         "rh2m",
         "mslp",
         "swrad",
-        "dlwrf",  # Present in noaa-gfs-forecast
+        "dlwrf",
         "tcc",
         "ceiling",
         "t80",
@@ -311,7 +311,10 @@ def _build_geo_stencil(ds: xr.Dataset, projected_xy: bool) -> dict:
         }
 
     dy_m = max(50_000.0, abs(actual_lats[0] - actual_lats[1]) * 111_320.0)
-    dx_m = max(50_000.0, abs(actual_lons[2] - actual_lons[3]) * 111_320.0 * math.cos(math.radians(GEO_CENTER_LAT)))
+    dx_m = max(
+        50_000.0,
+        abs(actual_lons[2] - actual_lons[3]) * 111_320.0 * math.cos(math.radians(GEO_CENTER_LAT)),
+    )
     return {"indexer": indexer, "dy_m": dy_m, "dx_m": dx_m}
 
 
@@ -496,7 +499,11 @@ def _extract_core_batches(
             if rel_lead_idx is not None and len(rel_lead_idx) != (slice_hi - slice_lo):
                 loaded = loaded.isel(lead_time=rel_lead_idx)
         else:
-            sub_box = ds_core[var_list].sel(init_time=b_inits).isel(lead_time=lead_indices, **geom["box_indexer"])
+            sub_box = (
+                ds_core[var_list]
+                .sel(init_time=b_inits)
+                .isel(lead_time=lead_indices, **geom["box_indexer"])
+            )
             loaded = _load_slice_with_retry(sub_box, label=f"{model_key.upper()}_CORE")
 
         loaded = loaded.transpose("init_time", "lead_time", row_dim, col_dim)
@@ -613,7 +620,9 @@ def _extract_core_batches(
         data["nwp_temp_2m"] = t2m_f
 
         if "rh2m" in resolved_vars:
-            rh_pt = _extract_points_from_box(loaded[resolved_vars["rh2m"]].to_numpy().astype(float), rel_rows, rel_cols)
+            rh_pt = _extract_points_from_box(
+                loaded[resolved_vars["rh2m"]].to_numpy().astype(float), rel_rows, rel_cols
+            )
             rh2m = _to_percent(rh_pt).reshape(-1)
             data["nwp_rh_2m"] = rh2m
         else:
@@ -637,24 +646,32 @@ def _extract_core_batches(
         data["nwp_dewpoint_2m"] = td2m_f
 
         if "mslp" in resolved_vars:
-            mslp_pt = _extract_points_from_box(loaded[resolved_vars["mslp"]].to_numpy().astype(float), rel_rows, rel_cols)
+            mslp_pt = _extract_points_from_box(
+                loaded[resolved_vars["mslp"]].to_numpy().astype(float), rel_rows, rel_cols
+            )
             mslp_hpa = np.where(mslp_pt > 2000.0, mslp_pt / 100.0, mslp_pt)
             data["nwp_mslp"] = mslp_hpa.reshape(-1)
         else:
             data["nwp_mslp"] = np.full(n_rows, 1013.25)
 
         if "swrad" in resolved_vars:
-            sw_pt = _extract_points_from_box(loaded[resolved_vars["swrad"]].to_numpy().astype(float), rel_rows, rel_cols)
+            sw_pt = _extract_points_from_box(
+                loaded[resolved_vars["swrad"]].to_numpy().astype(float), rel_rows, rel_cols
+            )
             data["nwp_swrad"] = np.clip(sw_pt, 0.0, 1365.0).reshape(-1)
         else:
             data["nwp_swrad"] = np.zeros(n_rows)
 
         if "dlwrf" in resolved_vars:
-            dlw_pt = _extract_points_from_box(loaded[resolved_vars["dlwrf"]].to_numpy().astype(float), rel_rows, rel_cols)
+            dlw_pt = _extract_points_from_box(
+                loaded[resolved_vars["dlwrf"]].to_numpy().astype(float), rel_rows, rel_cols
+            )
             data["nwp_dlwrf"] = np.clip(dlw_pt, 50.0, 650.0).reshape(-1)
 
         if "tcc" in resolved_vars:
-            tcc_pt = _extract_points_from_box(loaded[resolved_vars["tcc"]].to_numpy().astype(float), rel_rows, rel_cols)
+            tcc_pt = _extract_points_from_box(
+                loaded[resolved_vars["tcc"]].to_numpy().astype(float), rel_rows, rel_cols
+            )
             data["nwp_tcc"] = _to_percent(tcc_pt).reshape(-1)
 
         if "ceiling" in resolved_vars:
@@ -669,12 +686,16 @@ def _extract_core_batches(
             data["nwp_temp_80m"] = _to_fahrenheit(t80_pt, da_t80.attrs.get("units")).reshape(-1)
 
         if "p80" in resolved_vars:
-            p80_pt = _extract_points_from_box(loaded[resolved_vars["p80"]].to_numpy().astype(float), rel_rows, rel_cols)
+            p80_pt = _extract_points_from_box(
+                loaded[resolved_vars["p80"]].to_numpy().astype(float), rel_rows, rel_cols
+            )
             p80_hpa = np.where(p80_pt > 2000.0, p80_pt / 100.0, p80_pt)
             data["nwp_pres_80m"] = p80_hpa.reshape(-1)
 
         if "pwat" in resolved_vars:
-            pwat_pt = _extract_points_from_box(loaded[resolved_vars["pwat"]].to_numpy().astype(float), rel_rows, rel_cols)
+            pwat_pt = _extract_points_from_box(
+                loaded[resolved_vars["pwat"]].to_numpy().astype(float), rel_rows, rel_cols
+            )
             data["nwp_pwat"] = np.clip(pwat_pt, 0.0, 100.0).reshape(-1)
 
         if loaded_geo is not None and "mslp" in resolved_vars:
@@ -787,7 +808,9 @@ def _attach_virtual_upper_air(
         lead_all = _lead_coord_to_hours(ds_pl.coords["lead_time"])
         max_lead = float(spec["max_lead_hours"])
         stride = max(1, int(upper_air_stride_hours))
-        pl_lead_idx = np.where((lead_all >= 0.0) & (lead_all <= max_lead) & (np.rint(lead_all).astype(int) % stride == 0))[0]
+        pl_lead_idx = np.where(
+            (lead_all >= 0.0) & (lead_all <= max_lead) & (np.rint(lead_all).astype(int) % stride == 0)
+        )[0]
         pl_leads = lead_all[pl_lead_idx]
 
         geom_pl = _build_station_geometry(ds_pl, stations, projected_xy=spec["projected_xy"], nbhd_radius=0)
@@ -795,7 +818,9 @@ def _attach_virtual_upper_air(
         rot_angles = geom_pl["rot_angles"]
         sids = geom_pl["sids"]
         pl_vars = [
-            v for v in ("wind_u", "wind_v", "temperature", "geopotential_height", "relative_humidity") if v in ds_pl.data_vars
+            v
+            for v in ("wind_u", "wind_v", "temperature", "geopotential_height", "relative_humidity")
+            if v in ds_pl.data_vars
         ]
         if not pl_vars:
             return core_df, pulled_cols
@@ -824,7 +849,9 @@ def _attach_virtual_upper_air(
             done_inits += ni
             row_dict: dict[str, np.ndarray] = {
                 "station_id": np.tile(np.asarray(sids, dtype=object), ni * nl),
-                "init_time_utc": pd.to_datetime(np.repeat(pd.to_datetime(b_inits, utc=True).values, nl * ns), utc=True),
+                "init_time_utc": pd.to_datetime(
+                    np.repeat(pd.to_datetime(b_inits, utc=True).values, nl * ns), utc=True
+                ),
                 "lead_hours": np.tile(np.repeat(pl_leads, ns), ni).astype(float),
             }
 
@@ -909,7 +936,9 @@ def _log_nwp_diagnostics(
     fallback_vars: list[str] | None = None,
 ) -> None:
     feat_cols = sorted(
-        c for c in df.columns if (c.startswith("nwp_") or c.startswith("geo_")) and c not in {"nwp_model", "nwp_has_raw_gust"}
+        c
+        for c in df.columns
+        if (c.startswith("nwp_") or c.startswith("geo_")) and c not in {"nwp_model", "nwp_has_raw_gust"}
     )
     miss_summary = {
         c: f"{100.0 * float(df[c].isna().mean()):.1f}%"
@@ -984,19 +1013,26 @@ def fetch_historical_nwp(
     if init_step not in {6, 12, 24}:
         init_step = 12
 
-    # Inspect usable cached cycles (verify all stations & Iteration-4 columns exist in cache)
     usable_cache = pd.DataFrame()
     cached_any_inits: set[pd.Timestamp] = set()
     cached_hourly_inits: set[pd.Timestamp] = set()
 
-    required_cache_cols = {"station_id", "init_time_utc", "lead_hours", "nwp_has_raw_gust", "geo_wspd_mph", "nwp_dlwrf"}
+    required_cache_cols = {
+        "station_id",
+        "init_time_utc",
+        "lead_hours",
+        "nwp_has_raw_gust",
+        "geo_wspd_mph",
+        "nwp_dlwrf",
+    }
     if cached_df is not None and not cached_df.empty and required_cache_cols.issubset(set(cached_df.columns)):
         if set(sids).issubset(set(cached_df["station_id"].astype(str).unique())):
             usable_cache = cached_df[cached_df["station_id"].isin(sids)].copy()
             usable_cache["init_time_utc"] = pd.to_datetime(usable_cache["init_time_utc"], utc=True)
 
-            # Check per-init lead counts per station so partial/strided cycles get upgraded if inside replay window
-            per_st_counts = usable_cache.groupby(["init_time_utc", "station_id"])["lead_hours"].nunique().unstack(fill_value=0)
+            per_st_counts = (
+                usable_cache.groupby(["init_time_utc", "station_id"])["lead_hours"].nunique().unstack(fill_value=0)
+            )
             min_steps = per_st_counts.min(axis=1)
             cached_any_inits = set(min_steps[min_steps >= 10].index)
             cached_hourly_inits = set(min_steps[min_steps >= int(spec["min_hourly_replay_steps"])].index)
@@ -1016,7 +1052,6 @@ def fetch_historical_nwp(
     if len(target_older_raw) == 0 and len(target_recent_raw) == 0:
         raise RuntimeError(f"No {key.upper()} init cycles found between {start_utc} and {now_utc}.")
 
-    # Filter out cycles already satisfied in cache
     miss_older_mask = np.array([ts not in cached_any_inits for ts in target_older_pd], dtype=bool)
     miss_recent_mask = np.array([ts not in cached_hourly_inits for ts in target_recent_pd], dtype=bool)
 
@@ -1040,7 +1075,14 @@ def fetch_historical_nwp(
             f"{trimmed['init_time_utc'].nunique()} cycles (0 Zarr batches fetched).",
             flush=True,
         )
-        _log_nwp_diagnostics(trimmed, key, time.monotonic() - t0, label="HIST_CACHE", resolved_vars=resolved_vars, fallback_vars=fallback_vars)
+        _log_nwp_diagnostics(
+            trimmed,
+            key,
+            time.monotonic() - t0,
+            label="HIST_CACHE",
+            resolved_vars=resolved_vars,
+            fallback_vars=fallback_vars,
+        )
         return trimmed
 
     lead_all = _lead_coord_to_hours(ds_core.coords["lead_time"])
@@ -1118,7 +1160,14 @@ def fetch_historical_nwp(
         sort_cols=["station_id", "init_time_utc", "lead_hours"],
     )
 
-    _log_nwp_diagnostics(df, key, time.monotonic() - t0, label="HIST", resolved_vars=resolved_vars, fallback_vars=fallback_vars)
+    _log_nwp_diagnostics(
+        df,
+        key,
+        time.monotonic() - t0,
+        label="HIST",
+        resolved_vars=resolved_vars,
+        fallback_vars=fallback_vars,
+    )
     return df
 
 

@@ -2,7 +2,7 @@ from pathlib import Path
 import pandas as pd
 
 CACHE_DIR = Path("cache")
-CACHE_SCHEMA_VERSION = "v4_bufkit_gfs_fix"
+CACHE_SCHEMA_VERSION = "v5_wave_centerline"
 
 
 def get_cache_path(name: str) -> Path:
@@ -50,11 +50,7 @@ def compute_missing_date_ranges(
 ) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
     """
     Determine which `(start_utc, end_utc)` windows must be fetched to cover
-    `[target_start_utc, target_end_utc]` given an existing cached table:
-      - Empty cache -> full window.
-      - Requested `days` extended earlier -> prepend backfill window only.
-      - New cycles/obs available after cached max -> append incremental delta window only.
-      - Both ends already covered -> returns `[]` (100% cache hit).
+    `[target_start_utc, target_end_utc]` given an existing cached table.
     """
     t_start = pd.Timestamp(target_start_utc)
     t_end = pd.Timestamp(target_end_utc)

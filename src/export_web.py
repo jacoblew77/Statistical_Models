@@ -44,15 +44,22 @@ def _score_live_forecast(
     raw_src = _dominant_raw_source(feat_df, model_key)
     raw_lbl = _format_raw_gust_label(model_key, raw_src)
 
-    feat_df["mos_gust_mph"] = np.round(q50, 1)
-    feat_df["pred_q10_mph"] = np.round(q10, 1)
-    feat_df["pred_q90_mph"] = np.round(q90, 1)
-    feat_df["raw_nwp_gust_mph"] = np.round(feat_df["nwp_gust_10m"].to_numpy(dtype=float), 1)
+    scored = pd.DataFrame(
+        {
+            "station_id": feat_df["station_id"].to_numpy(),
+            "valid_time_utc": feat_df["valid_time_utc"].to_numpy(),
+            "lead_hours": feat_df["lead_hours"].to_numpy(dtype=float),
+            "mos_gust_mph": np.round(q50, 1),
+            "pred_q10_mph": np.round(q10, 1),
+            "pred_q90_mph": np.round(q90, 1),
+            "raw_nwp_gust_mph": np.round(feat_df["nwp_gust_10m"].to_numpy(dtype=float), 1),
+        }
+    )
 
     out_by_sid: dict[str, list[dict]] = {}
     for st in stations:
         sid = st["id"]
-        sub = feat_df[feat_df["station_id"] == sid].sort_values("valid_time_utc")
+        sub = scored[scored["station_id"] == sid].sort_values("valid_time_utc")
         out_by_sid[sid] = [
             {
                 "valid_utc": pd.Timestamp(r.valid_time_utc).isoformat(),
@@ -103,19 +110,23 @@ def _score_authentic_replays(
     raw_src = _dominant_raw_source(feat_df, model_key)
     raw_lbl = _format_raw_gust_label(model_key, raw_src)
 
-    feat_df["mos"] = np.round(q50, 1)
-    feat_df["q10"] = np.round(q10, 1)
-    feat_df["q90"] = np.round(q90, 1)
-    feat_df["raw"] = np.round(feat_df["nwp_gust_10m"].to_numpy(dtype=float), 1)
-    feat_df["lead_int"] = np.rint(feat_df["lead_hours"].to_numpy(dtype=float)).astype(int)
-
     epoch = pd.Timestamp("1970-01-01", tz="UTC")
-    feat_df["init_ms"] = ((feat_df["init_time_utc"] - epoch).dt.total_seconds().to_numpy(dtype=np.int64)) * 1000
+    init_ms_arr = ((feat_df["init_time_utc"] - epoch).dt.total_seconds().to_numpy(dtype=np.int64)) * 1000
+
+    scored = pd.DataFrame(
+        {
+            "station_id": feat_df["station_id"].to_numpy(),
+            "init_ms": init_ms_arr,
+            "lead_int": np.rint(feat_df["lead_hours"].to_numpy(dtype=float)).astype(int),
+            "mos": np.round(q50, 1),
+            "q10": np.round(q10, 1),
+            "q90": np.round(q90, 1),
+            "raw": np.round(feat_df["nwp_gust_10m"].to_numpy(dtype=float), 1),
+        }
+    ).sort_values(["station_id", "init_ms", "lead_int"])
 
     out_by_sid: dict[str, dict[str, list[list]]] = {st["id"]: {} for st in stations}
-    feat_df = feat_df.sort_values(["station_id", "init_ms", "lead_int"])
-
-    grouped = feat_df.groupby(["station_id", "init_ms"], sort=False)
+    grouped = scored.groupby(["station_id", "init_ms"], sort=False)
     total_groups = max(1, int(grouped.ngroups))
     log_every = max(1, total_groups // 4)
 
@@ -131,12 +142,12 @@ def _score_authentic_replays(
                 g_idx,
                 total_groups,
                 t_loop,
-                detail=f"{g_idx}/{total_groups} station-runs | {len(feat_df):,} rows",
+                detail=f"{g_idx}/{total_groups} station-runs | {len(scored):,} rows",
             )
 
-    n_inits = int(feat_df["init_ms"].nunique())
+    n_inits = int(scored["init_ms"].nunique())
     print(
-        f"[EXPORT_REPLAY] Scored {len(feat_df):,} authentic {model_key.upper()} rows across "
+        f"[EXPORT_REPLAY] Scored {len(scored):,} authentic {model_key.upper()} rows across "
         f"{n_inits} archived init runs in {time.monotonic() - t_total:.1f}s | raw_series='{raw_lbl}'.",
         flush=True,
     )

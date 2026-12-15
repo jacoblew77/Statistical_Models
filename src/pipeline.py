@@ -22,10 +22,10 @@ def _fetch_and_cache_bufkit_history(
     max_workers: int,
 ) -> pd.DataFrame:
     """
-    Incrementally fetch missing `KFLG` BUFKIT sounding cycles for `nwp_df` and persist to `cache/`.
-    Skips already-cached cycles and avoids endlessly retrying old archived 404s on warm dev runs.
+    Incrementally fetch missing `KFLG` BUFKIT sounding cycles (v5 slab-inversion + 4-quadrant schema)
+    and persist to `cache/bufkit_{model_key}_v5.parquet`, leaving Zarr/Obs caches untouched.
     """
-    cache_name = f"bufkit_{model_key}"
+    cache_name = f"bufkit_{model_key}_v5"
     bk_cache = load_cached_df(cache_name, force_refresh=force_refresh)
 
     target_inits = sorted(pd.to_datetime(nwp_df["init_time_utc"], utc=True).dropna().unique())
@@ -101,7 +101,6 @@ def _prepare_model_history(
         cached_df=nwp_cache,
     )
 
-    # Preserve full multi-month history in cache even during short 14-day cron refreshes
     full_nwp_cache = merge_and_trim_df(
         nwp_cache,
         [nwp_window],
@@ -119,7 +118,7 @@ def _prepare_model_history(
         force_refresh=force_refresh,
         max_workers=bufkit_workers,
     )
-    return join_bufkit_to_nwp(nwp_window, bk_df, model_key=model_key)
+    return join_bufkit_to_nwp(nwp_window, bk_df, model_key=model_key, is_live=False)
 
 
 def main() -> None:
@@ -207,7 +206,7 @@ def main() -> None:
                     include_pl,
                     bool(args.force_refresh_cache),
                     retention_cutoff_utc,
-                    4,  # 4 BUFKIT threads per model (<= 8 total concurrent)
+                    4,
                 )
                 for m in models_to_run
             }
@@ -258,8 +257,10 @@ def main() -> None:
             label="LIVE",
         )
         if not bk_live.empty:
-            fc_df = join_bufkit_to_nwp(fc_df, bk_live, model_key=m)
-            meta["bufkit_matched"] = True
+            fc_df = join_bufkit_to_nwp(fc_df, bk_live, model_key=m, is_live=True)
+            meta["bufkit_matched"] = bool(
+                "snd_wspd_3850m" in fc_df.columns and float(fc_df["snd_wspd_3850m"].notna().mean()) >= 0.50
+            )
         else:
             meta["bufkit_matched"] = False
         live_forecasts[m] = fc_df

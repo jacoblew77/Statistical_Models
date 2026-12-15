@@ -156,8 +156,16 @@ def fetch_historical_obs_range(
 ) -> pd.DataFrame:
     """Polite chunked Synoptic sub-hourly pull for an explicit `[start_utc, end_utc]` window."""
     token = _get_synoptic_token()
-    s_dt = pd.Timestamp(start_utc).tz_convert("UTC") if pd.Timestamp(start_utc).tzinfo else pd.Timestamp(start_utc, tz="UTC")
-    e_dt = pd.Timestamp(end_utc).tz_convert("UTC") if pd.Timestamp(end_utc).tzinfo else pd.Timestamp(end_utc, tz="UTC")
+    s_dt = (
+        pd.Timestamp(start_utc).tz_convert("UTC")
+        if pd.Timestamp(start_utc).tzinfo
+        else pd.Timestamp(start_utc, tz="UTC")
+    )
+    e_dt = (
+        pd.Timestamp(end_utc).tz_convert("UTC")
+        if pd.Timestamp(end_utc).tzinfo
+        else pd.Timestamp(end_utc, tz="UTC")
+    )
     if e_dt <= s_dt:
         return pd.DataFrame(columns=["station_id", "obs_time_utc", "hour_utc", "obs_gust_mph", "obs_speed_mph"])
 

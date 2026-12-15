@@ -10,6 +10,7 @@
     modelKey: "hrrr",
     liveCache: {},
     replayCache: {},
+    replayLockedMaxYByStation: {},
     replayInits: [],
     replayIdx: 0,
     liveChart: null,
@@ -126,14 +127,73 @@
     return state.liveCache[sid];
   }
 
+  /**
+   * Compute a single locked station-wide Y-axis ceiling across ALL 14-day observations and ALL
+   * archived HRRR + GFS runs (`mos`, `q90`, `raw`), rounded cleanly to the next 10 mph increment.
+   */
+  function computeReplayLockedMaxY(replayData) {
+    let maxVal = 35;
+
+    const obs = replayData.obs || [];
+    for (let i = 0; i < obs.length; i++) {
+      const g = obs[i][1];
+      if (Number.isFinite(g) && g > maxVal) maxVal = g;
+    }
+
+    const models = replayData.models || {};
+    for (const mKey of Object.keys(models)) {
+      const initsObj = (models[mKey] && models[mKey].inits) || {};
+      for (const initKey of Object.keys(initsObj)) {
+        const rows = initsObj[initKey] || [];
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i]; // [leadH, mos, q10, q90, raw]
+          if (Number.isFinite(r[1]) && r[1] > maxVal) maxVal = r[1];
+          if (Number.isFinite(r[3]) && r[3] > maxVal) maxVal = r[3];
+          if (Number.isFinite(r[4]) && r[4] > maxVal) maxVal = r[4];
+        }
+      }
+    }
+
+    // Add a small headroom buffer (5 mph) and round up to the next clean 10 mph ceiling
+    return Math.max(40, Math.ceil((maxVal + 5) / 10) * 10);
+  }
+
   async function loadStationReplay(sid) {
     if (!state.replayCache[sid]) {
-      state.replayCache[sid] = await fetchJson(`data/${sid}_replay.json`);
+      const data = await fetchJson(`data/${sid}_replay.json`);
+      state.replayCache[sid] = data;
+      state.replayLockedMaxYByStation[sid] = computeReplayLockedMaxY(data);
     }
     return state.replayCache[sid];
   }
 
-  function buildCommonChartOptions({ minX, maxX, maxY, vLineOpts, rawLabel }) {
+  function buildCommonChartOptions({ minX, maxX, maxY, lockY = false, vLineOpts, rawLabel }) {
+    const yScaleCfg = {
+      beginAtZero: true,
+      grid: { color: "rgba(148, 163, 184, 0.1)" },
+      ticks: {
+        color: "#94a3b8",
+        font: { size: 11 },
+        stepSize: maxY >= 80 ? 10 : undefined,
+        callback(val) {
+          return `${val}`;
+        },
+      },
+      title: {
+        display: true,
+        text: "Wind Gust (mph)",
+        color: "#94a3b8",
+        font: { size: 11, weight: "600" },
+      },
+    };
+
+    if (lockY) {
+      yScaleCfg.min = 0;
+      yScaleCfg.max = maxY;
+    } else {
+      yScaleCfg.suggestedMax = maxY;
+    }
+
     return {
       responsive: true,
       maintainAspectRatio: false,
@@ -194,24 +254,7 @@
             },
           },
         },
-        y: {
-          beginAtZero: true,
-          suggestedMax: maxY,
-          grid: { color: "rgba(148, 163, 184, 0.1)" },
-          ticks: {
-            color: "#94a3b8",
-            font: { size: 11 },
-            callback(val) {
-              return `${val}`;
-            },
-          },
-          title: {
-            display: true,
-            text: "Wind Gust (mph)",
-            color: "#94a3b8",
-            font: { size: 11, weight: "600" },
-          },
-        },
+        y: yScaleCfg,
       },
     };
   }
@@ -246,7 +289,6 @@
       bkPill.style.display = "none";
     }
 
-    // Build chart series
     const obsSeries = obsPts
       .map((p) => ({ x: Date.parse(p.timestamp_utc), y: p.obs_gust_mph }))
       .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
@@ -347,6 +389,7 @@
         minX,
         maxX,
         maxY,
+        lockY: false,
         rawLabel,
         vLineOpts: {
           xValue: nowMs,
@@ -357,7 +400,6 @@
       }),
     });
 
-    // Update live KPI cards
     const lastObs = obsSeries.length ? obsSeries[obsSeries.length - 1] : null;
     document.getElementById("kpi-latest-obs").textContent = lastObs ? `${lastObs.y.toFixed(1)} mph` : "—";
     document.getElementById("kpi-latest-obs-time").textContent = lastObs ? fmtMstFull(lastObs.x) : "No recent obs";
@@ -422,7 +464,6 @@
 
     if (bestIdx >= 0) return bestIdx;
 
-    // Fallback: closest init strictly before the peak (or earliest available init)
     for (let i = initsMs.length - 1; i >= 0; i--) {
       if (initsMs[i] <= peak.ms) return i;
     }
@@ -441,6 +482,7 @@
 
     const spanPill = document.getElementById("replay-span-pill");
     const peakNote = document.getElementById("replay-peak-note");
+    const yScalePill = document.getElementById("replay-yscale-pill");
     const slider = document.getElementById("replay-slider");
     const select = document.getElementById("replay-select");
     const prevBtn = document.getElementById("replay-prev");
@@ -450,9 +492,13 @@
 
     select.innerHTML = "";
 
+    const lockedMaxY = state.replayLockedMaxYByStation[state.stationId] || computeReplayLockedMaxY(replayData);
+    state.replayLockedMaxYByStation[state.stationId] = lockedMaxY;
+
     if (!initsMs.length) {
       spanPill.textContent = "0 archived runs";
       peakNote.style.display = "none";
+      yScalePill.style.display = "none";
       slider.min = "0";
       slider.max = "0";
       slider.value = "0";
@@ -468,6 +514,9 @@
     const firstMs = initsMs[0];
     const lastMs = initsMs[initsMs.length - 1];
     spanPill.textContent = `${initsMs.length} runs • ${fmtMstDateOnly(firstMs)} – ${fmtMstDateOnly(lastMs)} MST`;
+
+    yScalePill.textContent = `Y-Axis Locked: 0–${lockedMaxY} mph`;
+    yScalePill.style.display = "inline-flex";
 
     const peakInfo = findPeakObsInfo(replayData.obs || []);
     if (peakInfo) {
@@ -489,7 +538,6 @@
     peakBtn.disabled = !peakInfo;
     latestBtn.disabled = false;
 
-    // Default to a run ~24h before the latest archived init so verifying obs are immediately visible
     const defaultTarget = lastMs - 24 * HOUR_MS;
     let defIdx = initsMs.length - 1;
     for (let i = initsMs.length - 1; i >= 0; i--) {
@@ -577,7 +625,6 @@
       }
     }
 
-    // Compute live replay verification metrics over overlapping obs (lead >= 1h)
     let sumAbsMos = 0;
     let sumAbsRaw = 0;
     let sumBiasMos = 0;
@@ -601,12 +648,8 @@
     const peakMos = mosSeries.length ? Math.max(...mosSeries.map((p) => p.y)) : null;
     const peakRaw = rawSeries.length ? Math.max(...rawSeries.map((p) => p.y)) : null;
 
-    const allY = [
-      ...obsSeries.map((p) => p.y),
-      ...q90Series.map((p) => p.y),
-      ...rawSeries.map((p) => p.y),
-    ];
-    const maxY = Math.max(35, Math.ceil((allY.length ? Math.max(...allY) : 40) / 10) * 10 + 5);
+    // Locked station-wide vertical ceiling (hard min=0, max=lockedMaxY across all 55 runs & models)
+    const lockedMaxY = state.replayLockedMaxYByStation[state.stationId] || computeReplayLockedMaxY(replayData);
 
     state.replayChart = new Chart(canvas.getContext("2d"), {
       type: "line",
@@ -673,7 +716,8 @@
       options: buildCommonChartOptions({
         minX: winStartMs,
         maxX: winEndMs,
-        maxY,
+        maxY: lockedMaxY,
+        lockY: true,
         rawLabel,
         vLineOpts: {
           xValue: initMs,
@@ -684,7 +728,6 @@
       }),
     });
 
-    // Update replay KPI cards
     document.getElementById("rkpi-init").textContent = `${fmtMstShort(initMs)} (${fmtCycleZ(initMs)})`;
     document.getElementById("rkpi-horizon").textContent =
       `${mKey.toUpperCase()} • ${rows.length} hourly steps (0–${maxLeadH}h)`;
@@ -711,7 +754,7 @@
     document.getElementById("rkpi-raw-peak").textContent =
       peakRaw !== null ? `${rawLabel} peak: ${peakRaw.toFixed(1)} mph` : "—";
     document.getElementById("replay-status-note").textContent =
-      `Showing archived run ${state.replayIdx + 1} of ${state.replayInits.length} for ${state.stationId} (${mKey.toUpperCase()}).`;
+      `Showing archived run ${state.replayIdx + 1} of ${state.replayInits.length} for ${state.stationId} (${mKey.toUpperCase()}) • Y-axis locked 0–${lockedMaxY} mph.`;
   }
 
   async function refreshActiveStation() {

@@ -67,7 +67,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CACHE_SCHEMA_VERSION: v4_bufkit_gfs_fix
+  CACHE_SCHEMA_VERSION: v5_wave_centerline
 
 jobs:
   run-mos:
@@ -96,6 +96,7 @@ jobs:
           key: mos-data-${{ env.CACHE_SCHEMA_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             mos-data-${{ env.CACHE_SCHEMA_VERSION }}-
+            mos-data-v4_bufkit_gfs_fix-
 
       - name: Run NOAA Zarr + BUFKIT Wind MOS Pipeline
         env:
