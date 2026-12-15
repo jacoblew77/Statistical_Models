@@ -8,9 +8,8 @@ import numpy as np
 import pandas as pd
 from lightgbm import LGBMClassifier, LGBMRegressor
 from sklearn.isotonic import IsotonicRegression
-from sklearn.linear_model import HuberRegressor, LogisticRegression, Ridge
+from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.metrics import brier_score_loss, mean_absolute_error, root_mean_squared_error
-from sklearn.preprocessing import StandardScaler
 
 from features import build_features, select_active_feature_cols
 from progress import log_progress
@@ -23,7 +22,7 @@ CQR_STORM_WIND_THRESH = 30.0
 CQR_EXTREME_WIND_THRESH = 42.0
 CQR_MIN_SPREAD_MPH = 2.5
 CQR_MAX_MULT_LOW_HIGH = 1.25
-CQR_MAX_MULT_STORM_EXTREME = 1.50
+CQR_MAX_MULT_STORM_EXTREME = 1.75
 CQR_MAX_LEAD_EXTRA = 0.25
 
 LEAD_BUCKETS = (
@@ -46,7 +45,7 @@ ANCHOR_KEYS = (
     "b_wave_boost",
 )
 
-TAIL_HUBER_KEYS = (
+TAIL_POS_KEYS = (
     "b_gust",
     "b_nbhd",
     "b_spd80",
@@ -64,10 +63,10 @@ TAIL_HUBER_KEYS = (
 
 def _make_q_model(alpha: float, specialist: bool = False, is_extreme_site: bool = False) -> LGBMRegressor:
     if specialist and is_extreme_site:
-        n_est = 420
+        n_est = 440
         n_leaves = 79
         min_child = 10
-        reg_lam = 1.5
+        reg_lam = 1.2
     elif specialist:
         n_est = 380
         n_leaves = 63
@@ -147,7 +146,11 @@ def _extract_anchor_matrix(df: pd.DataFrame) -> np.ndarray:
 
 def _extract_tail_matrix(df: pd.DataFrame) -> np.ndarray:
     base = _extract_anchor_matrix(df)
-    slab_crest = np.clip(_safe_series(df, "snd_slab_at_crest_score", _safe_series(df, "snd_inv_at_crest_score", 0.0)), 0.0, 35.0)
+    slab_crest = np.clip(
+        _safe_series(df, "snd_slab_at_crest_score", _safe_series(df, "snd_inv_at_crest_score", 0.0)),
+        0.0,
+        35.0,
+    )
     post_frontal = np.clip(_safe_series(df, "post_frontal_wave_idx", 0.0) / 50.0, 0.0, 40.0)
     X = np.column_stack([base, slab_crest, post_frontal])
     return np.nan_to_num(X, nan=0.0, posinf=180.0, neginf=0.0)
@@ -162,7 +165,7 @@ def _regime_bin_weights(
 ) -> np.ndarray:
     """
     Compute regime-bin-equalized multipliers across observed gust bins so rare 60-85 mph storms
-    aren't drowned out by 15-30 mph breezes during anchor, specialist, and tail-corrector fits.
+    aren't drowned out by lower-wind breezes during anchor and specialist fits.
     """
     bins = np.digitize(y, bins=np.asarray(edges, dtype=float), right=False)
     n_bins = len(edges) + 1
@@ -189,8 +192,6 @@ def _regime_bin_weights(
 def _fit_wind_anchor(train_df: pd.DataFrame, is_extreme_site: bool) -> dict:
     """
     Fit a leak-free, non-negative-slope 10-predictor Ridge wind anchor strictly on `train_df`.
-    On extreme ridge sites (ASBTP), uses 15-mph bin-equalized weights (capped at 25x) so the
-    anchor slope tracks accurately into 60-85 mph storms instead of flattening out.
     """
     default_cfg = {"a": 0.0, **{k: (1.0 if k == "b_gust" else 0.0) for k in ANCHOR_KEYS}}
     if len(train_df) < 50:
@@ -227,9 +228,9 @@ def _apply_wind_anchor(df: pd.DataFrame, anchor_cfg: dict) -> np.ndarray:
 
 def _fit_tail_extrapolator(train_df: pd.DataFrame) -> dict | None:
     """
-    For extreme ridge stations (ASBTP), fit a symmetric median-like HuberRegressor (epsilon=1.35)
-    on the top 12% wind-gate rows (`sig >= q88`) using regime-balanced weights so `q50` extrapolates
-    cleanly to a 75-80 mph centerline during extreme mountain waves without one-sided upward bias.
+    For extreme ridge stations (ASBTP), fit a non-negative Ridge extrapolator on top
+    `wind_gate_signal_mph` rows (`sig >= q88`) so extreme gusts are not damped by
+    negative weights or clipped below tree/anchor guidance.
     """
     sig = train_df["wind_gate_signal_mph"].to_numpy(dtype=float)
     if len(sig) < 1000:
@@ -247,33 +248,25 @@ def _fit_tail_extrapolator(train_df: pd.DataFrame) -> dict | None:
     base_w = inv_cadence * inv_density
     y = sub["obs_gust_mph"].to_numpy(dtype=float)
 
-    bin_w = _regime_bin_weights(y, base_w, edges=(25.0, 40.0, 55.0, 70.0), power=0.75, max_ratio=18.0)
+    bin_w = _regime_bin_weights(y, base_w, edges=(30.0, 45.0, 60.0, 75.0), power=0.85, max_ratio=22.0)
     sw = base_w * bin_w
 
     X = _extract_tail_matrix(sub)
-    scaler = StandardScaler()
-    X_sc = scaler.fit_transform(X)
-    safe_scale = np.where(scaler.scale_ > 1e-8, scaler.scale_, 1.0)
-
-    huber = HuberRegressor(epsilon=1.35, alpha=15.0, max_iter=500)
-    huber.fit(X_sc, y, sample_weight=sw)
-
-    # Convert back to raw feature units so inference is pure matrix math and 100% JSON-serializable
-    raw_coefs = huber.coef_ / safe_scale
-    raw_intercept = float(huber.intercept_ - np.sum(huber.coef_ * scaler.mean_ / safe_scale))
+    reg = Ridge(alpha=250.0, positive=True, fit_intercept=True)
+    reg.fit(X, y, sample_weight=sw)
 
     scale = max(2.5, (q94_gate - q88_gate) * 0.85)
     cfg = {
-        "model_type": "huber_symmetric_centerline",
+        "model_type": "ridge_nonneg_high_tail",
         "gate_q88": round(q88_gate, 2),
         "blend_center": round(q94_gate, 2),
         "blend_scale": round(scale, 2),
         "max_weight": 0.55,
         "n_fit_rows": int(len(sub)),
-        "a": round(raw_intercept, 4),
+        "a": round(float(np.clip(reg.intercept_, -5.0, 25.0)), 4),
     }
-    for k, val in zip(TAIL_HUBER_KEYS, raw_coefs):
-        cfg[k] = round(float(val), 4)
+    for k, val in zip(TAIL_POS_KEYS, reg.coef_):
+        cfg[k] = round(float(max(0.0, val)), 4)
     return cfg
 
 
@@ -298,23 +291,20 @@ def _apply_tail_extrapolator(
     w = np.where(sig >= floor_gate, w, 0.0)
 
     X = _extract_tail_matrix(df)
-    coefs = np.array([float(tail_cfg.get(k, 0.0)) for k in TAIL_HUBER_KEYS], dtype=float)
+    coefs = np.array([max(0.0, float(tail_cfg.get(k, 0.0))) for k in TAIL_POS_KEYS], dtype=float)
     lin_pred = np.clip(float(tail_cfg["a"]) + X @ coefs, 0.0, 120.0)
 
-    # Symmetric centerline blend (no one-sided np.maximum bias); shift q10 & q90 with the centerline
-    q50_new = np.clip((1.0 - w) * q50 + w * lin_pred, 0.0, 120.0)
-    delta = q50_new - q50
-    q10_new = np.clip(q10 + delta, 0.0, q50_new)
-    q90_new = np.maximum(q50_new, q90 + delta)
+    upward_target = np.maximum(q50, lin_pred)
+    q50_new = np.clip((1.0 - w) * q50 + w * upward_target, 0.0, 120.0)
+    lift = np.maximum(0.0, q50_new - q50)
+    q10_new = np.clip(q10 + 0.5 * lift, 0.0, q50_new)
+    q90_new = np.maximum(q50_new, q90 + lift)
     return q50_new, q10_new, q90_new
 
 
 def _fit_hw_gate(train_df: pd.DataFrame) -> dict:
     """
-    Compute an adaptive High-Wind Specialist threshold strictly on `train_df`:
-      - `train_thresh`: 60th pct of `wind_gate_signal_mph` (top ~40% windy regime)
-      - `center`: 65th pct sigmoid blend midpoint
-      - `scale`: adaptive transition width
+    Compute an adaptive High-Wind Specialist threshold strictly on `train_df`.
     """
     sig = train_df["wind_gate_signal_mph"].to_numpy(dtype=float)
     if len(sig) < 50:
@@ -345,11 +335,7 @@ def _compute_weights(
     balance_stations: bool = False,
 ) -> np.ndarray:
     """
-    Station-climatology-adaptive sample weights:
-      - Extreme ridge sites (ASBTP): sqrt-inverse wind-bin balanced weights across
-        [<25, 25-40, 40-55, 55-70, >=70 mph] (up to 18x on specialist) so 70-85 mph
-        mountain-wave hours form pure high-wind leaves without diluting moderate regimes.
-      - Moderate/sheltered sites (ASBLS, KFLG): restrained tail weights keeping bias near zero.
+    Station-climatology-adaptive sample weights on the 3-hour rolling peak gust target.
     """
     inv_cadence = 1.0 / np.maximum(1.0, df["hour_obs_count"].to_numpy(dtype=float))
     inv_stride_density = 1.0 / np.maximum(1.0, df["init_lead_density"].to_numpy(dtype=float))
@@ -370,12 +356,12 @@ def _compute_weights(
     gust = df["obs_gust_mph"].to_numpy(dtype=float)
     if is_extreme_site:
         if specialist:
-            max_r = 22.0 if upper_tail else 18.0
-            pwr = 0.58 if upper_tail else 0.50
+            max_r = 25.0 if upper_tail else 20.0
+            pwr = 0.65 if upper_tail else 0.55
             tail_boost = _regime_bin_weights(
                 gust,
                 base_w * lead_boost,
-                edges=(25.0, 40.0, 55.0, 70.0),
+                edges=(30.0, 45.0, 60.0, 75.0),
                 power=pwr,
                 max_ratio=max_r,
             )
@@ -383,9 +369,9 @@ def _compute_weights(
             tail_boost = _regime_bin_weights(
                 gust,
                 base_w * lead_boost,
-                edges=(20.0, 35.0, 50.0, 65.0),
-                power=0.38,
-                max_ratio=8.0,
+                edges=(25.0, 40.0, 55.0, 70.0),
+                power=0.45,
+                max_ratio=10.0,
             )
     else:
         t20 = np.clip((gust - 20.0) / 20.0, 0.0, 2.0)
@@ -427,20 +413,23 @@ def _weighted_quantile(values: np.ndarray, q: float, weights: np.ndarray) -> flo
 def _fit_median_bias_offsets(cal_df: pd.DataFrame, q50_cal: np.ndarray) -> dict:
     """
     For moderate/sheltered stations (ASBLS, KFLG), fit a small regime-conditioned median bias
-    de-centering offset strictly on `cal_df` (`low < 20 mph` vs `high >= 20 mph`) so overall
-    bias stays centered near 0.0 mph instead of drifting +2.8 mph high.
+    de-centering offset strictly on `cal_df`.
     """
     y = cal_df["obs_gust_mph"].to_numpy(dtype=float)
     inv_cad = 1.0 / np.maximum(1.0, cal_df["hour_obs_count"].to_numpy(dtype=float))
     inv_den = 1.0 / np.maximum(1.0, cal_df["init_lead_density"].to_numpy(dtype=float))
     w = inv_cad * inv_den
-    err = y - q50_cal  # Positive => under-predicting, negative => over-predicting
+    err = y - q50_cal
 
     low_m = q50_cal < CQR_HIGH_WIND_THRESH
     high_m = ~low_m
 
     low_off = float(np.clip(_weighted_quantile(err[low_m], 0.50, w[low_m]), -4.5, 4.5)) if int(np.sum(low_m)) >= 100 else 0.0
-    high_off = float(np.clip(_weighted_quantile(err[high_m], 0.50, w[high_m]), -4.5, 4.5)) if int(np.sum(high_m)) >= 100 else low_off
+    high_off = (
+        float(np.clip(_weighted_quantile(err[high_m], 0.50, w[high_m]), -4.5, 4.5))
+        if int(np.sum(high_m)) >= 100
+        else low_off
+    )
     return {
         "low_offset_mph": round(low_off, 3),
         "high_offset_mph": round(high_off, 3),
@@ -504,12 +493,12 @@ def _predict_sub_raw_quantiles(sub_bundle: dict, feat_df: pd.DataFrame) -> tuple
 
 def _effective_cqr_spread(q50: np.ndarray, q10: np.ndarray, q90: np.ndarray, is_extreme_site: bool) -> np.ndarray:
     """
-    Ensure natural sub-hourly mountain-wave oscillation floor on ridge sites (`max(2.5, 0.22 * q50)`)
-    so `q10-q90` wraps the ±9 to ±12 mph intra-hour waviness around 60-85 mph centerlines.
+    Dynamic spread floor that scales up during strong ridge gusts so `PI80` wraps
+    multi-hour and sub-hourly gust variability around peak events.
     """
     raw_spread = np.maximum(0.0, q90 - q10)
     if is_extreme_site:
-        min_spread = np.maximum(CQR_MIN_SPREAD_MPH, 0.22 * q50)
+        min_spread = np.maximum(CQR_MIN_SPREAD_MPH, 0.25 * q50)
     else:
         min_spread = np.maximum(CQR_MIN_SPREAD_MPH, 0.10 * q50)
     return np.maximum(raw_spread, min_spread)
@@ -523,11 +512,7 @@ def _fit_4tier_regime_and_lead_cqr(
     is_extreme_site: bool = False,
 ) -> tuple[dict, dict]:
     """
-    Winter-weighted, regime-capped 4-tier CQR (`low < 20`, `high 20-30`, `storm 30-42`, `extreme >= 42`):
-      - Upweights Nov-Apr winter calibration blocks (1.6x) vs quiet Jul-Sep blocks (0.7x).
-      - Uses regime-aware target coverage (`alpha = 0.16` in storm/extreme, `0.18` in low/high).
-      - Dynamic spread floor (`0.22 * q50` on extreme ridge sites) + `1.50` cap in storm/extreme
-        (keeping `1.25` cap in low/high) so PI80 wraps turbulent mountain waves without quiet spikes.
+    Winter-weighted, regime-capped 4-tier CQR (`low < 20`, `high 20-30`, `storm 30-42`, `extreme >= 42`).
     """
     y = cal_df["obs_gust_mph"].to_numpy(dtype=float)
     leads = cal_df["lead_hours"].to_numpy(dtype=float)
@@ -634,7 +619,6 @@ def _fit_exceedance_classifier(
 ) -> dict | None:
     """
     Fit a calibrated LightGBM binary exceedance classifier `P(obs_gust >= threshold_mph)`.
-    Searches CSI-optimal alert threshold across [0.05 .. 0.75] so rare >= 60 mph events calibrate cleanly.
     """
     y_tr = (train_df["obs_gust_mph"].to_numpy(dtype=float) >= threshold_mph).astype(int)
     y_cal = (cal_df["obs_gust_mph"].to_numpy(dtype=float) >= threshold_mph).astype(int)
@@ -985,7 +969,7 @@ def _fit_single_sub_bundle(
     label: str,
     balance_stations: bool = False,
 ) -> tuple[dict, dict]:
-    """Fit one station-adaptive true-centerline General + Specialist + Huber Tail + CQR sub-bundle."""
+    """Fit one station-adaptive General + Specialist + Non-Neg Tail + CQR sub-bundle on 3h rolling peak target."""
     tr = train_df.copy()
     cal = cal_df.copy()
 
@@ -993,7 +977,7 @@ def _fit_single_sub_bundle(
     p98_obs = float(np.quantile(y_tr_all, 0.98)) if len(tr) else 30.0
     p99_obs = float(np.quantile(y_tr_all, 0.99)) if len(tr) else 35.0
     is_extreme_site = bool((p98_obs >= EXTREME_SITE_P98_MPH) or (p99_obs >= 45.0))
-    spec_alpha_mid = 0.50  # True sub-hourly centerline everywhere
+    spec_alpha_mid = 0.58 if is_extreme_site else 0.50
 
     anchor_cfg = _fit_wind_anchor(tr, is_extreme_site=is_extreme_site)
     hw_gate = _fit_hw_gate(tr)
@@ -1076,7 +1060,6 @@ def _fit_single_sub_bundle(
 
     q50_cal, q10_cal, q90_cal = _predict_sub_raw_quantiles(sub_bundle, cal)
 
-    # De-center moderate/sheltered stations (e.g., ASBLS) strictly on cal_df before CQR
     bias_offsets = None
     if not is_extreme_site:
         bias_offsets = _fit_median_bias_offsets(cal, q50_cal)
@@ -1142,6 +1125,46 @@ def _update_eval_report(model_dir: str, model_key: str, metrics: dict) -> None:
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def _build_rolling_3h_peak_obs(obs_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Build a per-(station_id, hour_utc) table whose target `obs_gust_mph` is the trailing
+    3-hour rolling peak gust (`[hour_utc - 2h, hour_utc]`), preserving sub-hourly `hour_obs_count`.
+    """
+    sub = obs_df.copy()
+    sub["hour_utc"] = pd.to_datetime(sub["obs_time_utc"], utc=True).dt.floor("h")
+    sub["hour_obs_count"] = sub.groupby(["station_id", "hour_utc"])["obs_gust_mph"].transform("count")
+
+    hourly = (
+        sub.groupby(["station_id", "hour_utc"], as_index=False)
+        .agg(
+            _hr_max_gust=("obs_gust_mph", "max"),
+            hour_obs_count=("hour_obs_count", "max"),
+        )
+        .sort_values(["station_id", "hour_utc"])
+    )
+
+    out_parts = []
+    for sid, grp in hourly.groupby("station_id", sort=False):
+        g = grp.sort_values("hour_utc").set_index("hour_utc")
+        full_idx = pd.date_range(g.index.min(), g.index.max(), freq="1h", tz="UTC")
+        re = g.reindex(full_idx)
+        roll3_max = re["_hr_max_gust"].rolling(3, min_periods=1).max()
+        keep = re["_hr_max_gust"].notna()
+        df_s = pd.DataFrame(
+            {
+                "station_id": sid,
+                "hour_utc": full_idx[keep],
+                "obs_gust_mph": roll3_max[keep].to_numpy(dtype=float),
+                "hour_obs_count": re.loc[keep, "hour_obs_count"].fillna(1).to_numpy(dtype=float),
+            }
+        )
+        out_parts.append(df_s)
+
+    if not out_parts:
+        return pd.DataFrame(columns=["station_id", "hour_utc", "obs_gust_mph", "hour_obs_count"])
+    return pd.concat(out_parts, ignore_index=True).sort_values(["station_id", "hour_utc"]).reset_index(drop=True)
+
+
 def train_mos_model(
     obs_df: pd.DataFrame,
     nwp_hist_df: pd.DataFrame,
@@ -1164,12 +1187,10 @@ def train_mos_model(
         axis=1,
     )
 
-    sub = obs_df.copy()
-    sub["hour_utc"] = pd.to_datetime(sub["obs_time_utc"], utc=True).dt.floor("h")
-    sub["hour_obs_count"] = sub.groupby(["station_id", "hour_utc"])["obs_gust_mph"].transform("count")
+    roll3_obs = _build_rolling_3h_peak_obs(obs_df)
 
     df = pd.merge(
-        sub[["station_id", "obs_time_utc", "hour_utc", "obs_gust_mph", "hour_obs_count"]],
+        roll3_obs,
         nwp_feat,
         left_on=["station_id", "hour_utc"],
         right_on=["station_id", "valid_time_utc"],
@@ -1190,7 +1211,7 @@ def train_mos_model(
         aloft_low = df["nwp_speed_80m"] < 40.0
     unphys_high = (df["obs_gust_mph"] >= 95.0) & (df["nwp_gust_10m"] < 35.0) & aloft_low
     n_low, n_high = int(frozen_low.sum()), int(unphys_high.sum())
-    df = df[~(frozen_low | unphys_high)].sort_values(["init_time_utc", "obs_time_utc"]).reset_index(drop=True)
+    df = df[~(frozen_low | unphys_high)].sort_values(["init_time_utc", "valid_time_utc"]).reset_index(drop=True)
 
     train_df, cal_df, test_df, split_meta = _all_season_embargoed_split(df, model_key=key)
 
@@ -1204,6 +1225,7 @@ def train_mos_model(
         "train_row_pct": _bk_pct(train_df),
         "cal_row_pct": _bk_pct(cal_df),
         "test_row_pct": _bk_pct(test_df),
+        "target_definition": "rolling_3h_max_gust",
         "raw_gust_sources": {str(k): int(v) for k, v in df["raw_gust_source"].value_counts().items()}
         if "raw_gust_source" in df.columns
         else {},
@@ -1226,7 +1248,7 @@ def train_mos_model(
         total_steps,
         t0,
         detail=(
-            f"split={split_meta['strategy']} ({split_meta['n_cal_blocks']} cal blocks) | "
+            f"target=roll3h_max | split={split_meta['strategy']} ({split_meta['n_cal_blocks']} cal blocks) | "
             f"train={len(train_df):,}, cal={len(cal_df):,}, test={len(test_df):,} | "
             f"bufkit={bufkit_diag['overall_row_pct']:.1f}% | qc_drop=({n_low},{n_high})"
         ),
@@ -1273,7 +1295,7 @@ def train_mos_model(
 
     bundle = {
         "model_key": key,
-        "version": "v10_wave_centerline_mos",
+        "version": "v11_roll3h_peak_mos",
         "models_by_station": models_by_station,
         "pooled_model": pooled_model,
     }
@@ -1322,7 +1344,7 @@ def train_mos_model(
 
     metrics = {
         "model_key": key,
-        "version": "v10_wave_centerline_mos",
+        "version": "v11_roll3h_peak_mos",
         "dedicated_stations": qualifying_sids,
         "has_pooled_fallback": bool(pooled_model is not None),
         "n_total_joined": int(len(df)),
