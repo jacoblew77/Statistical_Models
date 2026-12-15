@@ -1,0 +1,60 @@
+{
+  "model_updated_utc": "2026-12-15T05:17:27.051004+00:00",
+  "default_model_key": "hrrr",
+  "primary_target": "roll3h",
+  "available_targets": [
+    {
+      "key": "subhourly",
+      "label": "Sub-Hourly (Raw Dots)",
+      "window_hours": 0
+    },
+    {
+      "key": "roll1h",
+      "label": "1-Hour Peak Gust",
+      "window_hours": 1
+    },
+    {
+      "key": "roll3h",
+      "label": "3-Hour Rolling Peak",
+      "window_hours": 3
+    },
+    {
+      "key": "roll6h",
+      "label": "6-Hour Rolling Peak",
+      "window_hours": 6
+    }
+  ],
+  "model_runs": {
+    "hrrr": {
+      "model_key": "hrrr",
+      "source_tier": "virtual",
+      "run_init_utc": "2026-12-15T00:00:00+00:00",
+      "run_cycle_z": "00Z",
+      "horizon_hours": 48,
+      "raw_gust_is_real": true,
+      "bufkit_matched": true,
+      "raw_gust_label": "Raw HRRR Surface Gust"
+    },
+    "gfs": {
+      "model_key": "gfs",
+      "source_tier": "virtual",
+      "run_init_utc": "2026-12-15T00:00:00+00:00",
+      "run_cycle_z": "00Z",
+      "horizon_hours": 120,
+      "raw_gust_is_real": false,
+      "bufkit_matched": true,
+      "raw_gust_label": "Raw GFS Gust (BUFKIT)"
+    }
+  },
+  "stations": [
+    {
+      "station_id": "ASBTP",
+      "name": "Arizona Snowbowl \u2014 Top Patrol (11,555 ft)",
+      "elevation_m": 3522.0,
+      "network_group": "MOUNTAIN_MESONET",
+      "station_role": "summit_ridge",
+      "latest_obs_gust_mph": 51.0,
+      "peak_forecast_gust_mph": 63.6
+    }
+  ]
+}
