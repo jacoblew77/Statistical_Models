@@ -29,11 +29,11 @@
     }
 
     .app-shell {
-      max-width: 1210px;
+      max-width: 1440px;
       margin: 0 auto;
       padding: 18px 18px 42px;
       display: grid;
-      grid-template-columns: 280px minmax(0, 880px);
+      grid-template-columns: 260px minmax(0, 1140px);
       gap: 18px;
       align-items: start;
       justify-content: center;
@@ -49,29 +49,29 @@
       padding: 16px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 15px;
     }
 
     .brand h1 {
       margin: 0;
-      font-size: 1.06rem;
+      font-size: 1.04rem;
       font-weight: 700;
       letter-spacing: -0.01em;
     }
 
     .brand .sub {
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       color: var(--muted);
       margin-top: 3px;
     }
 
     .side-section {
       border-top: 1px solid var(--border);
-      padding-top: 13px;
+      padding-top: 12px;
     }
 
     .side-label {
-      font-size: 0.71rem;
+      font-size: 0.7rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.06em;
@@ -98,9 +98,7 @@
       transition: border-color 0.15s, background 0.15s;
     }
 
-    .station-card-btn:hover {
-      border-color: var(--accent);
-    }
+    .station-card-btn:hover { border-color: var(--accent); }
 
     .station-card-btn.active {
       background: rgba(29, 78, 216, 0.28);
@@ -112,23 +110,13 @@
       justify-content: space-between;
       align-items: center;
       font-weight: 700;
-      font-size: 0.86rem;
+      font-size: 0.85rem;
     }
 
-    .st-elev {
-      font-size: 0.73rem;
-      color: #93c5fd;
-      font-weight: 600;
-    }
-
-    .st-name {
-      font-size: 0.75rem;
-      color: var(--muted);
-      margin-top: 2px;
-    }
-
+    .st-elev { font-size: 0.72rem; color: #93c5fd; font-weight: 600; }
+    .st-name { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
     .st-stats {
-      font-size: 0.73rem;
+      font-size: 0.72rem;
       color: #cbd5e1;
       margin-top: 5px;
       display: flex;
@@ -145,9 +133,7 @@
       gap: 3px;
     }
 
-    .seg-row.cols-3 {
-      grid-template-columns: repeat(3, 1fr);
-    }
+    .seg-row.cols-3 { grid-template-columns: repeat(3, 1fr); }
 
     .seg-btn {
       appearance: none;
@@ -156,20 +142,14 @@
       color: var(--muted);
       padding: 6px 8px;
       border-radius: 6px;
-      font-size: 0.79rem;
+      font-size: 0.78rem;
       font-weight: 600;
       cursor: pointer;
       transition: background 0.15s, color 0.15s;
     }
 
-    .seg-btn:hover {
-      color: var(--text);
-    }
-
-    .seg-btn.active {
-      background: #1d4ed8;
-      color: #ffffff;
-    }
+    .seg-btn:hover { color: var(--text); }
+    .seg-btn.active { background: #1d4ed8; color: #ffffff; }
 
     .side-select {
       width: 100%;
@@ -178,30 +158,23 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 7px 9px;
-      font-size: 0.81rem;
+      font-size: 0.8rem;
       font-weight: 600;
     }
 
-    .overlay-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
+    .overlay-list { display: flex; flex-direction: column; gap: 6px; }
 
     .overlay-item {
       display: flex;
       align-items: center;
       gap: 8px;
-      font-size: 0.8rem;
+      font-size: 0.79rem;
       color: #dbe7fb;
       cursor: pointer;
       user-select: none;
     }
 
-    .overlay-item input {
-      accent-color: var(--accent);
-      cursor: pointer;
-    }
+    .overlay-item input { accent-color: var(--accent); cursor: pointer; }
 
     .swatch {
       width: 12px;
@@ -235,23 +208,9 @@
       margin-bottom: 10px;
     }
 
-    .card-title {
-      margin: 0;
-      font-size: 1.05rem;
-      font-weight: 700;
-    }
-
-    .card-meta {
-      margin-top: 2px;
-      font-size: 0.79rem;
-      color: var(--muted);
-    }
-
-    .badge-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
+    .card-title { margin: 0; font-size: 1.05rem; font-weight: 700; }
+    .card-meta { margin-top: 2px; font-size: 0.79rem; color: var(--muted); }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 6px; }
 
     .pill {
       display: inline-flex;
@@ -261,7 +220,7 @@
       color: #bae6fd;
       padding: 4px 10px;
       border-radius: 999px;
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       font-weight: 600;
       white-space: nowrap;
     }
@@ -276,23 +235,21 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 13px;
+      gap: 12px;
       margin: 4px 0 10px;
-      font-size: 0.77rem;
+      font-size: 0.76rem;
       color: var(--muted);
     }
 
-    .legend-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 
-    .dot {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      display: inline-block;
+    /* Chart + Docked Sounding Split */
+    .viz-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 280px;
+      gap: 12px;
+      align-items: stretch;
     }
 
     .chart-wrap {
@@ -303,6 +260,72 @@
       border: 1px solid #16223a;
       border-radius: 10px;
       padding: 8px 10px 4px;
+      min-width: 0;
+    }
+
+    /* Docked BUFKIT Sounding Panel */
+    .sounding-box {
+      height: 415px;
+      background: #091020;
+      border: 1px solid #16223a;
+      border-radius: 10px;
+      padding: 9px 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .snd-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .snd-title {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #e2e8f0;
+      letter-spacing: 0.02em;
+    }
+
+    .snd-time {
+      font-size: 0.7rem;
+      color: #7dd3fc;
+      font-weight: 600;
+      text-align: right;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .snd-canvas-wrap {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+    }
+
+    .snd-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .snd-metrics {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px 8px;
+      padding-top: 6px;
+      border-top: 1px solid #16223a;
+      font-size: 0.69rem;
+      color: var(--muted);
+    }
+
+    .snd-metrics span strong {
+      color: #e2e8f0;
+      font-weight: 700;
     }
 
     .kpi-grid {
@@ -328,17 +351,8 @@
       font-weight: 600;
     }
 
-    .kpi-val {
-      font-size: 1.02rem;
-      font-weight: 700;
-      color: var(--text);
-    }
-
-    .kpi-sub {
-      font-size: 0.73rem;
-      color: var(--muted);
-      margin-top: 2px;
-    }
+    .kpi-val { font-size: 1.02rem; font-weight: 700; color: var(--text); }
+    .kpi-sub { font-size: 0.73rem; color: var(--muted); margin-top: 2px; }
 
     .replay-toolbar {
       display: flex;
@@ -365,15 +379,8 @@
       white-space: nowrap;
     }
 
-    .action-btn:hover:not(:disabled) {
-      background: var(--btn-hover);
-      border-color: var(--accent);
-    }
-
-    .action-btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
+    .action-btn:hover:not(:disabled) { background: var(--btn-hover); border-color: var(--accent); }
+    .action-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
     .action-btn.peak-btn {
       background: rgba(245, 158, 11, 0.15);
@@ -381,11 +388,7 @@
       color: #fcd34d;
     }
 
-    .replay-slider {
-      flex: 1 1 160px;
-      accent-color: var(--accent);
-      cursor: pointer;
-    }
+    .replay-slider { flex: 1 1 160px; accent-color: var(--accent); cursor: pointer; }
 
     .replay-select {
       background: #091020;
@@ -397,11 +400,7 @@
       min-width: 205px;
     }
 
-    .status-note {
-      font-size: 0.77rem;
-      color: var(--muted);
-      margin-top: 7px;
-    }
+    .status-note { font-size: 0.77rem; color: var(--muted); margin-top: 7px; }
 
     .error-banner {
       display: none;
@@ -413,16 +412,19 @@
       font-size: 0.84rem;
     }
 
-    @media (max-width: 980px) {
-      .app-shell {
+    @media (max-width: 1180px) {
+      .viz-split {
         grid-template-columns: 1fr;
       }
-      .sidebar {
-        position: static;
+      .sounding-box {
+        height: 360px;
       }
-      .kpi-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
+    }
+
+    @media (max-width: 960px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { position: static; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
   </style>
 </head>
@@ -481,7 +483,7 @@
       </div>
     </aside>
 
-    <!-- Main Narrower Graph Column -->
+    <!-- Main Column -->
     <main class="main-col">
       <div id="error-banner" class="error-banner"></div>
 
@@ -500,8 +502,25 @@
 
         <div class="legend-bar" id="live-legend"></div>
 
-        <div class="chart-wrap">
-          <canvas id="live-chart"></canvas>
+        <div class="viz-split">
+          <div class="chart-wrap">
+            <canvas id="live-chart"></canvas>
+          </div>
+          <div class="sounding-box">
+            <div class="snd-head">
+              <div class="snd-title">KFLG BUFKIT Sounding</div>
+              <div class="snd-time" id="live-snd-time">Hover chart</div>
+            </div>
+            <div class="snd-canvas-wrap">
+              <canvas id="live-snd-canvas" class="snd-canvas"></canvas>
+            </div>
+            <div class="snd-metrics" id="live-snd-metrics">
+              <span>3850m: <strong>—</strong></span>
+              <span>Cap Δθ: <strong>—</strong></span>
+              <span>Vosper Fi: <strong>—</strong></span>
+              <span>Scorer: <strong>—</strong></span>
+            </div>
+          </div>
         </div>
 
         <div class="kpi-grid">
@@ -554,8 +573,25 @@
 
         <div class="legend-bar" id="replay-legend"></div>
 
-        <div class="chart-wrap">
-          <canvas id="replay-chart"></canvas>
+        <div class="viz-split">
+          <div class="chart-wrap">
+            <canvas id="replay-chart"></canvas>
+          </div>
+          <div class="sounding-box">
+            <div class="snd-head">
+              <div class="snd-title">KFLG BUFKIT Sounding</div>
+              <div class="snd-time" id="replay-snd-time">Hover chart</div>
+            </div>
+            <div class="snd-canvas-wrap">
+              <canvas id="replay-snd-canvas" class="snd-canvas"></canvas>
+            </div>
+            <div class="snd-metrics" id="replay-snd-metrics">
+              <span>3850m: <strong>—</strong></span>
+              <span>Cap Δθ: <strong>—</strong></span>
+              <span>Vosper Fi: <strong>—</strong></span>
+              <span>Scorer: <strong>—</strong></span>
+            </div>
+          </div>
         </div>
 
         <div class="kpi-grid">
@@ -593,11 +629,10 @@
       const TZ = "America/Phoenix";
       const HOUR_MS = 3600 * 1000;
       const MPH_TO_KT = 1 / 1.15077945;
+      const M_TO_FT = 3.28084;
       const COMPASS_16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 
-      // External context registry keyed by canvas ID so Chart.js v4 Config never strips or proxies it
       const FC_CTX_BY_CANVAS = Object.create(null);
-
       function getFcContext(chart) {
         return (chart && chart.canvas && FC_CTX_BY_CANVAS[chart.canvas.id]) || null;
       }
@@ -621,6 +656,8 @@
         xWindowHours: 96,
         liveCache: {},
         replayCache: {},
+        liveSndCache: {},
+        replaySndCache: {},
         replayInits: [],
         replayIdx: 0,
         liveChart: null,
@@ -682,9 +719,394 @@
       }
 
       // =========================================================================
-      // 1. Forecast-Priority Hover Interaction Mode
-      //    Snaps anywhere in the forecast range to the nearest forecast valid hour
-      //    so dense 10-minute observations never cloud or hijack forecast values.
+      // 1. Meteorological Wind Barb Renderer (Shared by Top Track & Sounding)
+      // =========================================================================
+      function drawWindBarb(ctx, x, y, dirDeg, speedKt, opts = {}) {
+        if (!Number.isFinite(dirDeg)) return;
+        const color = opts.color || "#94a3b8";
+        const lw = opts.lineWidth || 1.35;
+        const scale = opts.scale || 1.0;
+
+        const kt = Number.isFinite(speedKt) ? Math.max(0, speedKt) : 10;
+        let rem = Math.round(kt / 5) * 5;
+
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = lw;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        if (rem < 5) {
+          ctx.beginPath();
+          ctx.arc(x, y, 3.8 * scale, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(x, y, 1.2 * scale, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          return;
+        }
+
+        ctx.beginPath();
+        ctx.arc(x, y, 1.9 * scale, 0, Math.PI * 2);
+        ctx.fill();
+
+        const rad = (dirDeg * Math.PI) / 180;
+        const ux = Math.sin(rad);
+        const uy = -Math.cos(rad);
+        const px = -uy;
+        const py = ux;
+        const fx = px * 0.94 + ux * 0.34;
+        const fy = py * 0.94 + uy * 0.34;
+
+        const shaftLen = (rem >= 100 ? 19.0 : 16.0) * scale;
+        const barbLen = 7.6 * scale;
+        const step = 3.2 * scale;
+
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + ux * shaftLen, y + uy * shaftLen);
+        ctx.stroke();
+
+        let pos = rem === 5 ? shaftLen - 3.2 * scale : shaftLen;
+
+        while (rem >= 50) {
+          const p0x = x + ux * pos;
+          const p0y = y + uy * pos;
+          const p1x = x + ux * (pos - 2.1 * scale) + px * barbLen;
+          const p1y = y + uy * (pos - 2.1 * scale) + py * barbLen;
+          const p2x = x + ux * (pos - 4.5 * scale);
+          const p2y = y + uy * (pos - 4.5 * scale);
+          ctx.beginPath();
+          ctx.moveTo(p0x, p0y);
+          ctx.lineTo(p1x, p1y);
+          ctx.lineTo(p2x, p2y);
+          ctx.closePath();
+          ctx.fill();
+          rem -= 50;
+          pos -= 4.9 * scale;
+        }
+
+        while (rem >= 10) {
+          const sx = x + ux * pos;
+          const sy = y + uy * pos;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + fx * barbLen, sy + fy * barbLen);
+          ctx.stroke();
+          rem -= 10;
+          pos -= step;
+        }
+
+        if (rem >= 5) {
+          const sx = x + ux * pos;
+          const sy = y + uy * pos;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + fx * (barbLen * 0.52), sy + fy * (barbLen * 0.52));
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 2. KFLG Vertical BUFKIT Sounding Panel Renderer
+      //    Plots T (°C), Td (°C), dry adiabats, Humphreys Peak (12,633 ft),
+      //    ASBTP (11,555 ft), KFLG (7,011 ft), Inversion Base, & vertical barbs.
+      // =========================================================================
+      function lookupNearestKey(mapObj, targetNum, maxDelta) {
+        if (!mapObj) return null;
+        const exact = mapObj[String(Math.round(targetNum))];
+        if (exact) return exact;
+        let best = null;
+        let bestD = maxDelta;
+        for (const k of Object.keys(mapObj)) {
+          const kn = Number(k);
+          if (!Number.isFinite(kn)) continue;
+          const d = Math.abs(kn - targetNum);
+          if (d <= bestD) {
+            bestD = d;
+            best = mapObj[k];
+          }
+        }
+        return best;
+      }
+
+      function renderSoundingPanel(mode, snapInfo) {
+        const canvasId = mode === "live" ? "live-snd-canvas" : "replay-snd-canvas";
+        const timeEl = document.getElementById(mode === "live" ? "live-snd-time" : "replay-snd-time");
+        const metEl = document.getElementById(mode === "live" ? "live-snd-metrics" : "replay-snd-metrics");
+        const canvas = document.getElementById(canvasId);
+        if (!canvas) return;
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const rect = canvas.getBoundingClientRect();
+        const W = Math.max(180, Math.round(rect.width || 258));
+        const H = Math.max(200, Math.round(rect.height || 310));
+        if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+          canvas.width = Math.round(W * dpr);
+          canvas.height = Math.round(H * dpr);
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, W, H);
+
+        const sndDoc = mode === "live" ? state.liveSndCache[state.stationId] : state.replaySndCache[state.stationId];
+        let profile = null;
+        let timeLabel = "Hover chart";
+
+        if (sndDoc && snapInfo) {
+          const mData = sndDoc.models && sndDoc.models[state.modelKey];
+          if (mode === "live" && mData && mData.by_valid_ms) {
+            profile = lookupNearestKey(mData.by_valid_ms, snapInfo.ms, 3 * HOUR_MS);
+          } else if (mode === "replay" && mData && mData.inits && snapInfo.initMs != null && snapInfo.leadH != null) {
+            const initMap = mData.inits[String(snapInfo.initMs)];
+            profile = lookupNearestKey(initMap, snapInfo.leadH, 3);
+          }
+          if (Number.isFinite(snapInfo.ms)) {
+            const fStr = snapInfo.leadH != null ? `F+${snapInfo.leadH}h • ` : "";
+            const tag = snapInfo.isDefault ? "Peak " : "";
+            timeLabel = `${tag}${fStr}${fmtMstShort(snapInfo.ms)}`;
+          }
+        }
+        timeEl.textContent = timeLabel;
+
+        if (!sndDoc || !profile || !Array.isArray(sndDoc.levels_m)) {
+          ctx.fillStyle = "rgba(142, 161, 194, 0.72)";
+          ctx.font = "600 11px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          const msg = !sndDoc
+            ? "Run pipeline (retrain=false) to export soundings"
+            : "No BUFKIT sounding for this hour";
+          ctx.fillText(msg, W / 2, H / 2);
+          metEl.innerHTML = `<span>3850m: <strong>—</strong></span><span>Cap Δθ: <strong>—</strong></span><span>Vosper Fi: <strong>—</strong></span><span>Scorer: <strong>—</strong></span>`;
+          return;
+        }
+
+        const levels = sndDoc.levels_m;
+        const zMin = 2100;
+        const zMax = 7000;
+        const crestM = sndDoc.crest_elev_m || 3851;
+        const stElevM = sndDoc.station_elev_m || 3522;
+        const kflgM = sndDoc.kflg_elev_m || 2137;
+
+        const padL = 34;
+        const padR = 46; // Room for vertical wind barb staff
+        const padT = 10;
+        const padB = 22;
+        const pW = W - padL - padR;
+        const pH = H - padT - padB;
+
+        // Dynamic temperature bounds rounded to 10°C increments
+        const validT = (profile.t || []).filter(Number.isFinite);
+        const validTd = (profile.td || []).filter(Number.isFinite);
+        let tLo = validT.length ? Math.min(...validT) - 10 : -35;
+        let tHi = validT.length ? Math.max(...validT) + 6 : 15;
+        if (validTd.length) tLo = Math.min(tLo, Math.max(Math.min(...validTd) - 4, tLo - 12));
+        tLo = Math.floor(tLo / 10) * 10;
+        tHi = Math.ceil(tHi / 10) * 10;
+        if (tHi - tLo < 40) tLo = tHi - 40;
+
+        const xOfT = (tc) => padL + ((tc - tLo) / (tHi - tLo)) * pW;
+        const yOfZ = (zm) => padT + ((zMax - zm) / (zMax - zMin)) * pH;
+
+        // Plot frame
+        ctx.fillStyle = "#070d1a";
+        ctx.fillRect(padL, padT, pW, pH);
+        ctx.strokeStyle = "#1b2b4a";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(padL, padT, pW, pH);
+
+        // Clip interior grid, dry adiabats, and curves
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(padL, padT, pW, pH);
+        ctx.clip();
+
+        // Subtle dry adiabats (-9.8°C / km) to make inversions & stable caps immediately visible
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.11)";
+        ctx.lineWidth = 0.85;
+        for (let t0 = tLo - 10; t0 <= tHi + 55; t0 += 10) {
+          const tTop = t0 - 9.8 * ((zMax - zMin) / 1000);
+          ctx.beginPath();
+          ctx.moveTo(xOfT(t0), yOfZ(zMin));
+          ctx.lineTo(xOfT(tTop), yOfZ(zMax));
+          ctx.stroke();
+        }
+
+        // Vertical isotherms (every 10°C; highlight 0°C freezing line)
+        for (let tc = tLo; tc <= tHi; tc += 10) {
+          const x = xOfT(tc);
+          ctx.beginPath();
+          ctx.strokeStyle = tc === 0 ? "rgba(56, 189, 248, 0.42)" : "rgba(148, 163, 184, 0.08)";
+          ctx.lineWidth = tc === 0 ? 1.15 : 0.8;
+          if (tc === 0) ctx.setLineDash([3, 3]);
+          else ctx.setLineDash([]);
+          ctx.moveTo(x, padT);
+          ctx.lineTo(x, padT + pH);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
+        // Horizontal altitude gridlines (every 1,000 m)
+        for (let zm = 3000; zm <= 6000; zm += 1000) {
+          const y = yOfZ(zm);
+          ctx.beginPath();
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.09)";
+          ctx.lineWidth = 0.8;
+          ctx.moveTo(padL, y);
+          ctx.lineTo(padL + pW, y);
+          ctx.stroke();
+        }
+
+        // Inversion base marker from BUFKIT wave diagnostics
+        const invBase = profile.meta && Number.isFinite(profile.meta.inv_base) ? profile.meta.inv_base : null;
+        if (invBase !== null && invBase >= zMin + 150 && invBase <= zMax - 150) {
+          const yi = yOfZ(invBase);
+          ctx.beginPath();
+          ctx.setLineDash([2, 3]);
+          ctx.strokeStyle = "rgba(251, 191, 36, 0.72)";
+          ctx.lineWidth = 1.2;
+          ctx.moveTo(padL, yi);
+          ctx.lineTo(padL + pW, yi);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = "#fcd34d";
+          ctx.font = "600 8.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+          ctx.textAlign = "right";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(`INV ${Math.round(invBase * M_TO_FT / 100) / 10}k`, padL + pW - 3, yi - 2);
+        }
+
+        // Humphreys Peak Crest (12,633 ft / 3,851 m) marker
+        const yCrest = yOfZ(crestM);
+        ctx.beginPath();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.85)";
+        ctx.lineWidth = 1.3;
+        ctx.moveTo(padL, yCrest);
+        ctx.lineTo(padL + pW, yCrest);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Small peak triangle + label
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.moveTo(padL + 4, yCrest);
+        ctx.lineTo(padL + 8, yCrest - 5);
+        ctx.lineTo(padL + 12, yCrest);
+        ctx.closePath();
+        ctx.fill();
+        ctx.font = "700 8.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.fillText("Humphreys 12.6k", padL + 15, yCrest - 1);
+
+        // ASBTP Summit Station (11,555 ft / 3,522 m) marker
+        const ySt = yOfZ(stElevM);
+        ctx.beginPath();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = "rgba(34, 197, 94, 0.85)";
+        ctx.lineWidth = 1.2;
+        ctx.moveTo(padL, ySt);
+        ctx.lineTo(padL + pW, ySt);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#4ade80";
+        ctx.font = "700 8.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillText(`${state.stationId} ${(stElevM * M_TO_FT / 1000).toFixed(1)}k`, padL + 4, ySt + 2);
+
+        // Dewpoint curve (Td, green)
+        ctx.beginPath();
+        ctx.strokeStyle = "#4ade80";
+        ctx.lineWidth = 1.8;
+        let started = false;
+        for (let i = 0; i < levels.length; i++) {
+          const td = profile.td ? profile.td[i] : null;
+          if (!Number.isFinite(td)) continue;
+          const x = xOfT(td);
+          const y = yOfZ(levels[i]);
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Temperature curve (T, coral red)
+        ctx.beginPath();
+        ctx.strokeStyle = "#f87171";
+        ctx.lineWidth = 2.2;
+        started = false;
+        for (let i = 0; i < levels.length; i++) {
+          const tc = profile.t ? profile.t[i] : null;
+          if (!Number.isFinite(tc)) continue;
+          const x = xOfT(tc);
+          const y = yOfZ(levels[i]);
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        // Left Y-axis altitude labels (kft MSL)
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "600 9px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        const yTicksFt = [8, 10, 12, 14, 16, 18, 20, 22];
+        for (const kft of yTicksFt) {
+          const zm = (kft * 1000) / M_TO_FT;
+          if (zm < zMin + 80 || zm > zMax - 80) continue;
+          ctx.fillText(`${kft}k`, padL - 4, yOfZ(zm));
+        }
+
+        // Bottom X-axis temperature labels (°C)
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        const tStep = (tHi - tLo) > 50 ? 20 : 10;
+        for (let tc = tLo; tc <= tHi; tc += tStep) {
+          ctx.fillStyle = tc === 0 ? "#7dd3fc" : "#94a3b8";
+          ctx.fillText(`${tc}°`, xOfT(tc), padT + pH + 4);
+        }
+
+        // Vertical Wind Barb Staff along right side
+        const staffX = padL + pW + 22;
+        ctx.beginPath();
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
+        ctx.lineWidth = 1;
+        ctx.moveTo(staffX, padT + 4);
+        ctx.lineTo(staffX, padT + pH - 4);
+        ctx.stroke();
+
+        // Select well-spaced levels so vertical barbs never overlap
+        const barbIndices = [0, 2, 4, 5, 7, 9, 11, 13, 14, 16];
+        for (const i of barbIndices) {
+          if (i >= levels.length) continue;
+          const dir = profile.d ? profile.d[i] : null;
+          const kt = profile.kt ? profile.kt[i] : null;
+          if (!Number.isFinite(dir) || !Number.isFinite(kt)) continue;
+          const y = yOfZ(levels[i]);
+          const bCol = kt >= 50 ? "#fcd34d" : (kt >= 35 ? "#7dd3fc" : "#cbd5e1");
+          drawWindBarb(ctx, staffX, y, dir, kt, { color: bCol, lineWidth: 1.35, scale: 0.85 });
+        }
+
+        // Compact wave diagnostics footer
+        const m = profile.meta || {};
+        const w38 = Number.isFinite(m.w38) ? `${m.w38.toFixed(0)} mph` : "—";
+        const dth = Number.isFinite(m.dth) ? `${m.dth.toFixed(1)} K` : "—";
+        const fi = Number.isFinite(m.fi) ? m.fi.toFixed(2) : "—";
+        const sr = Number.isFinite(m.sr) ? m.sr.toFixed(2) : "—";
+        metEl.innerHTML =
+          `<span>3850m: <strong>${w38}</strong></span>` +
+          `<span>Cap Δθ: <strong>${dth}</strong></span>` +
+          `<span>Vosper Fi: <strong>${fi}</strong></span>` +
+          `<span>Scorer: <strong>${sr}</strong></span>`;
+      }
+
+      // =========================================================================
+      // 3. Forecast-Priority Hover Interaction Mode
       // =========================================================================
       Chart.Interaction.modes.forecastPriority = function (chart, event, options, useFinalPosition) {
         const xScale = chart.scales.x;
@@ -710,7 +1132,6 @@
         const firstMs = times[0];
         const lastMs = times[times.length - 1];
 
-        // Inside forecast span (with 35-min edge buffer): snap strictly to forecast curves
         if (cursorMs >= firstMs - 35 * 60 * 1000 && cursorMs <= lastMs + 35 * 60 * 1000) {
           let bestIdx = 0;
           let bestDist = Infinity;
@@ -725,9 +1146,11 @@
           chart._hoverSnap = {
             ms: snapMs,
             idx: bestIdx,
+            initMs: fcContext.initMs ?? null,
             wdir: fcContext.wdirByMs.get(snapMs) ?? null,
             speedMph: fcContext.priSpeedByMs.get(snapMs) ?? null,
             leadH: fcContext.leadByMs.get(snapMs) ?? null,
+            isDefault: false,
           };
 
           const items = [];
@@ -748,7 +1171,6 @@
           return items;
         }
 
-        // Pre-forecast history zone (left of INIT / F+00): show nearest observation dot
         chart._hoverSnap = null;
         let bestObs = null;
         let bestPxDist = 30;
@@ -768,110 +1190,22 @@
       };
 
       // =========================================================================
-      // 2. Meteorological Wind Barb Renderer & Top-of-Chart Barb Track Plugin
-      //    Northern Hemisphere WMO/NWS convention: shaft points INTO wind (from),
-      //    feathers cant clockwise (5 kt half, 10 kt full, 50 kt solid pennant).
+      // 4. Top-of-Chart Wind Barb Track & Sounding Hover Sync Plugin
       // =========================================================================
-      function drawWindBarb(ctx, x, y, dirDeg, speedMph, opts = {}) {
-        if (!Number.isFinite(dirDeg)) return;
-        const color = opts.color || "#94a3b8";
-        const lw = opts.lineWidth || 1.35;
-        const scale = opts.scale || 1.0;
-
-        const kt = Number.isFinite(speedMph) ? Math.max(0, speedMph * MPH_TO_KT) : 10;
-        let rem = Math.round(kt / 5) * 5;
-
-        ctx.save();
-        ctx.strokeStyle = color;
-        ctx.fillStyle = color;
-        ctx.lineWidth = lw;
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-
-        if (rem < 5) {
-          ctx.beginPath();
-          ctx.arc(x, y, 4.0 * scale, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(x, y, 1.3 * scale, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-          return;
-        }
-
-        ctx.beginPath();
-        ctx.arc(x, y, 2.0 * scale, 0, Math.PI * 2);
-        ctx.fill();
-
-        const rad = (dirDeg * Math.PI) / 180;
-        const ux = Math.sin(rad);
-        const uy = -Math.cos(rad);
-        const px = -uy;
-        const py = ux;
-        const fx = px * 0.94 + ux * 0.34;
-        const fy = py * 0.94 + uy * 0.34;
-
-        const shaftLen = (rem >= 100 ? 19.0 : 16.0) * scale;
-        const barbLen = 7.8 * scale;
-        const step = 3.3 * scale;
-
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + ux * shaftLen, y + uy * shaftLen);
-        ctx.stroke();
-
-        let pos = rem === 5 ? shaftLen - 3.2 * scale : shaftLen;
-
-        while (rem >= 50) {
-          const p0x = x + ux * pos;
-          const p0y = y + uy * pos;
-          const p1x = x + ux * (pos - 2.1 * scale) + px * barbLen;
-          const p1y = y + uy * (pos - 2.1 * scale) + py * barbLen;
-          const p2x = x + ux * (pos - 4.5 * scale);
-          const p2y = y + uy * (pos - 4.5 * scale);
-          ctx.beginPath();
-          ctx.moveTo(p0x, p0y);
-          ctx.lineTo(p1x, p1y);
-          ctx.lineTo(p2x, p2y);
-          ctx.closePath();
-          ctx.fill();
-          rem -= 50;
-          pos -= 5.0 * scale;
-        }
-
-        while (rem >= 10) {
-          const sx = x + ux * pos;
-          const sy = y + uy * pos;
-          ctx.beginPath();
-          ctx.moveTo(sx, sy);
-          ctx.lineTo(sx + fx * barbLen, sy + fy * barbLen);
-          ctx.stroke();
-          rem -= 10;
-          pos -= step;
-        }
-
-        if (rem >= 5) {
-          const sx = x + ux * pos;
-          const sy = y + uy * pos;
-          ctx.beginPath();
-          ctx.moveTo(sx, sy);
-          ctx.lineTo(sx + fx * (barbLen * 0.52), sy + fy * (barbLen * 0.52));
-          ctx.stroke();
-        }
-
-        ctx.restore();
-      }
-
       const chartOverlayPlugin = {
         id: "chartOverlayPlugin",
         afterEvent(chart, args) {
           const ev = args.event;
           if (!ev) return;
+          const fcContext = getFcContext(chart);
+          const mode = chart.canvas && chart.canvas.id === "live-chart" ? "live" : "replay";
+
           if (ev.type === "mouseout") {
             if (chart._hoverSnap || chart._lastDrawnSnapMs != null) {
               chart._hoverSnap = null;
               chart._lastDrawnSnapMs = null;
               args.changed = true;
+              if (fcContext) renderSoundingPanel(mode, fcContext.defaultSnap);
             }
             return;
           }
@@ -879,6 +1213,7 @@
           if (curMs !== chart._lastDrawnSnapMs) {
             chart._lastDrawnSnapMs = curMs;
             args.changed = true;
+            if (fcContext) renderSoundingPanel(mode, chart._hoverSnap || fcContext.defaultSnap);
           }
         },
         afterDatasetsDraw(chart, _args, opts) {
@@ -887,7 +1222,6 @@
           if (!xScale || !yScale) return;
           const ctx = chart.ctx;
 
-          // A. Vertical NOW / INIT reference marker
           if (opts && Number.isFinite(opts.xValue)) {
             const xPx = xScale.getPixelForValue(opts.xValue);
             if (xPx >= xScale.left && xPx <= xScale.right) {
@@ -921,7 +1255,6 @@
           const hoverSnap = chart._hoverSnap;
           const hoverPx = hoverSnap && Number.isFinite(hoverSnap.ms) ? xScale.getPixelForValue(hoverSnap.ms) : null;
 
-          // Subtle vertical cursor guide on active forecast hour even before wdir is exported
           if (hoverSnap && hoverPx !== null && hoverPx >= xScale.left && hoverPx <= xScale.right) {
             ctx.save();
             ctx.beginPath();
@@ -933,7 +1266,6 @@
             ctx.restore();
           }
 
-          // B. Top-of-Chart Meteorological Wind Barb Strip
           if (!fcContext || !fcContext.hasWdir) return;
 
           const trackY = Math.max(22, yScale.top - 25);
@@ -941,7 +1273,6 @@
           const stepHours = spanHours <= 64 ? 3 : 6;
 
           ctx.save();
-          // Subtle divider separating top wind-barb lane from plot grid
           ctx.beginPath();
           ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
           ctx.lineWidth = 1;
@@ -971,11 +1302,10 @@
             if (!Number.isFinite(wdir)) continue;
 
             const barbColor = spd >= 58 ? "#fcd34d" : (spd >= 40 ? "#7dd3fc" : "#94a3b8");
-            drawWindBarb(ctx, px, trackY, wdir, spd, { color: barbColor, lineWidth: 1.35, scale: 0.92 });
+            drawWindBarb(ctx, px, trackY, wdir, spd * MPH_TO_KT, { color: barbColor, lineWidth: 1.35, scale: 0.92 });
             lastDrawnPx = px;
           }
 
-          // C. Highlighted Live Readout Wind Barb Pill Following Cursor at Top of Chart
           if (hoverSnap && hoverPx !== null && hoverPx >= xScale.left && hoverPx <= xScale.right && Number.isFinite(hoverSnap.wdir)) {
             ctx.save();
             const pillW = 118;
@@ -990,26 +1320,23 @@
             ctx.fill();
             ctx.stroke();
 
-            drawWindBarb(ctx, pillX + 22, pillY + pillH / 2, hoverSnap.wdir, hoverSnap.speedMph, {
+            const spdMph = Number.isFinite(hoverSnap.speedMph) ? hoverSnap.speedMph : 0;
+            drawWindBarb(ctx, pillX + 22, pillY + pillH / 2, hoverSnap.wdir, spdMph * MPH_TO_KT, {
               color: "#38bdf8",
               lineWidth: 1.65,
               scale: 0.88,
             });
 
             const normDeg = Math.round(((hoverSnap.wdir % 360) + 360) % 360);
-            const line1 = `${degToCardinal(normDeg)} ${String(normDeg).padStart(3, "0")}°`;
-            const spdMph = Number.isFinite(hoverSnap.speedMph) ? hoverSnap.speedMph : 0;
-            const line2 = `${spdMph.toFixed(0)} mph (${Math.round(spdMph * MPH_TO_KT)} kt)`;
-
             ctx.textAlign = "left";
             ctx.textBaseline = "middle";
             ctx.fillStyle = "#f8fafc";
             ctx.font = "700 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-            ctx.fillText(line1, pillX + 44, pillY + 13);
+            ctx.fillText(`${degToCardinal(normDeg)} ${String(normDeg).padStart(3, "0")}°`, pillX + 44, pillY + 13);
 
             ctx.fillStyle = "#93c5fd";
             ctx.font = "600 9.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-            ctx.fillText(line2, pillX + 44, pillY + 26.5);
+            ctx.fillText(`${spdMph.toFixed(0)} mph (${Math.round(spdMph * MPH_TO_KT)} kt)`, pillX + 44, pillY + 26.5);
             ctx.restore();
           }
         },
@@ -1028,6 +1355,15 @@
         return resp.json();
       }
 
+      async function fetchJsonOptional(url) {
+        try {
+          const resp = await fetch(`${url}?t=${Date.now()}`);
+          return resp.ok ? await resp.json() : null;
+        } catch (_err) {
+          return null;
+        }
+      }
+
       async function getLive(sid) {
         if (!state.liveCache[sid]) state.liveCache[sid] = await fetchJson(`data/${sid}.json`);
         return state.liveCache[sid];
@@ -1036,6 +1372,16 @@
       async function getReplay(sid) {
         if (!state.replayCache[sid]) state.replayCache[sid] = await fetchJson(`data/${sid}_replay.json`);
         return state.replayCache[sid];
+      }
+
+      async function getLiveSoundings(sid) {
+        if (!(sid in state.liveSndCache)) state.liveSndCache[sid] = await fetchJsonOptional(`data/${sid}_soundings_live.json`);
+        return state.liveSndCache[sid];
+      }
+
+      async function getReplaySoundings(sid) {
+        if (!(sid in state.replaySndCache)) state.replaySndCache[sid] = await fetchJsonOptional(`data/${sid}_soundings_replay.json`);
+        return state.replaySndCache[sid];
       }
 
       function buildLegendHtml(rawLabel, includeTargetObs, hasWdir) {
@@ -1052,8 +1398,6 @@
         items.push(`<span class="legend-item"><span class="swatch" style="border-top:2px dashed #38bdf8;background:transparent;"></span>${rawLabel}</span>`);
         if (hasWdir) {
           items.push(`<span class="legend-item"><strong style="color:#7dd3fc;font-size:0.84rem;">⚐</strong>Top Wind Barbs (kt)</span>`);
-        } else {
-          items.push(`<span class="legend-item" style="color:#fcd34d;">⚐ Wind Barbs (run pipeline w/ retrain=false to export)</span>`);
         }
         items.push(`<span class="legend-item"><span class="dot" style="background:#f59e0b;"></span>Sub-Hourly Obs</span>`);
         if (includeTargetObs && state.showTargetObs && state.primaryTarget !== "subhourly") {
@@ -1068,10 +1412,7 @@
         let bestD = maxTolMs;
         for (let i = 0; i < obsPts.length; i++) {
           const d = Math.abs(obsPts[i].x - targetMs);
-          if (d <= bestD) {
-            bestD = d;
-            best = obsPts[i];
-          }
+          if (d <= bestD) { bestD = d; best = obsPts[i]; }
         }
         return best;
       }
@@ -1095,11 +1436,7 @@
               borderColor: "#2b4570",
               borderWidth: 1,
               padding: 10,
-              itemSort(a, b) {
-                const pa = a.dataset._tooltipRank ?? 50;
-                const pb = b.dataset._tooltipRank ?? 50;
-                return pa - pb;
-              },
+              itemSort(a, b) { return (a.dataset._tooltipRank ?? 50) - (b.dataset._tooltipRank ?? 50); },
               callbacks: {
                 title(items) {
                   if (!items.length) return "";
@@ -1110,11 +1447,9 @@
                 beforeBody(items) {
                   if (!items.length || !fcContext || !fcContext.wdirByMs) return [];
                   const ms = items[0].parsed.x;
-                  const wdir = fcContext.wdirByMs.get(ms);
-                  const dirTxt = fmtDirReadout(wdir);
+                  const dirTxt = fmtDirReadout(fcContext.wdirByMs.get(ms));
                   if (!dirTxt) return [];
-                  const dirSrc = state.modelKey === "gfs" ? "Crest Wind From" : "Wind From";
-                  return [`${dirSrc}: ${dirTxt}`];
+                  return [`${state.modelKey === "gfs" ? "Crest Wind From" : "Wind From"}: ${dirTxt}`];
                 },
                 label(ctx) {
                   const ds = ctx.dataset;
@@ -1132,7 +1467,6 @@
                   const lines = [];
                   const tObs = fcContext.targetObsByHour ? fcContext.targetObsByHour.get(Math.floor(ms / HOUR_MS)) : null;
                   const nearSub = findNearestObs(fcContext.subObsPts, ms, 30 * 60 * 1000);
-
                   if (tObs != null || nearSub != null) {
                     lines.push("────────────────────────");
                     if (tObs != null) {
@@ -1167,32 +1501,28 @@
               min: 0,
               max: yMax,
               grid: { color: "rgba(148, 163, 184, 0.1)" },
-              ticks: {
-                color: "#94a3b8",
-                stepSize: 10,
-                font: { size: 10.5 },
-              },
-              title: {
-                display: true,
-                text: "Wind Gust (mph)",
-                color: "#94a3b8",
-                font: { size: 10.5, weight: "600" },
-              },
+              ticks: { color: "#94a3b8", stepSize: 10, font: { size: 10.5 } },
+              title: { display: true, text: "Wind Gust (mph)", color: "#94a3b8", font: { size: 10.5, weight: "600" } },
             },
           },
         };
       }
 
-      function buildForecastContext({ timesMs, leads, wdirs, priSpeeds, subObsPts, targetObsPts }) {
+      function buildForecastContext({ timesMs, leads, wdirs, priSpeeds, subObsPts, targetObsPts, initMs = null }) {
         const wdirByMs = new Map();
         const priSpeedByMs = new Map();
         const leadByMs = new Map();
         let hasWdir = false;
+        let peakIdx = 0;
+        let peakSpd = -1;
 
         for (let i = 0; i < timesMs.length; i++) {
           const ms = timesMs[i];
           if (leads && Number.isFinite(leads[i])) leadByMs.set(ms, leads[i]);
-          if (priSpeeds && Number.isFinite(priSpeeds[i])) priSpeedByMs.set(ms, priSpeeds[i]);
+          if (priSpeeds && Number.isFinite(priSpeeds[i])) {
+            priSpeedByMs.set(ms, priSpeeds[i]);
+            if (priSpeeds[i] > peakSpd) { peakSpd = priSpeeds[i]; peakIdx = i; }
+          }
           if (wdirs && Number.isFinite(wdirs[i])) {
             wdirByMs.set(ms, wdirs[i]);
             hasWdir = true;
@@ -1204,7 +1534,17 @@
           for (const p of targetObsPts) targetObsByHour.set(Math.floor(p.x / HOUR_MS), p.y);
         }
 
-        return { timesMs, wdirByMs, priSpeedByMs, leadByMs, hasWdir, subObsPts: subObsPts || [], targetObsByHour };
+        const defMs = timesMs.length ? timesMs[peakIdx] : null;
+        const defaultSnap = defMs !== null ? {
+          ms: defMs,
+          initMs,
+          leadH: leadByMs.get(defMs) ?? null,
+          wdir: wdirByMs.get(defMs) ?? null,
+          speedMph: priSpeedByMs.get(defMs) ?? null,
+          isDefault: true,
+        } : null;
+
+        return { timesMs, initMs, wdirByMs, priSpeedByMs, leadByMs, hasWdir, subObsPts: subObsPts || [], targetObsByHour, defaultSnap };
       }
 
       function renderLive(liveData) {
@@ -1337,6 +1677,7 @@
             fcContext,
           }),
         });
+        renderSoundingPanel("live", fcContext.defaultSnap);
 
         const lastObs = obsPts.length ? obsPts[obsPts.length - 1] : null;
         document.getElementById("kpi-latest-obs").textContent = lastObs ? `${lastObs.y.toFixed(1)} mph` : "—";
@@ -1441,6 +1782,7 @@
         if (!state.replayInits.length) {
           FC_CTX_BY_CANVAS["replay-chart"] = null;
           document.getElementById("replay-legend").innerHTML = buildLegendHtml(rawLabel, true, false);
+          renderSoundingPanel("replay", null);
           return;
         }
 
@@ -1479,6 +1821,7 @@
           priSpeeds: keepIdx.map((i) => (priArr ? priArr[i][0] : rawAll[i])),
           subObsPts: subObs,
           targetObsPts: state.primaryTarget !== "subhourly" ? targetObsPts : [],
+          initMs,
         });
 
         document.getElementById("replay-legend").innerHTML = buildLegendHtml(rawLabel, true, fcContext.hasWdir);
@@ -1591,8 +1934,8 @@
             fcContext,
           }),
         });
+        renderSoundingPanel("replay", fcContext.defaultSnap);
 
-        // Verify KPIs against the active target's true observation series
         const verifPts = (state.primaryTarget !== "subhourly" && targetObsPts.length) ? targetObsPts : subObs;
         let sumMos = 0, sumRaw = 0, sumBias = 0, inside = 0, nV = 0, pkObs = null;
         for (const p of verifPts) {
@@ -1636,11 +1979,7 @@
 
       function renderSidebarTargets(availTargets, primaryKey) {
         state.availableTargets = availTargets.length ? availTargets : [{ key: "roll3h", label: "3-Hour Rolling Peak" }];
-        if (state.availableTargets.some((t) => t.key === primaryKey)) {
-          state.primaryTarget = primaryKey;
-        } else {
-          state.primaryTarget = state.availableTargets[0].key;
-        }
+        state.primaryTarget = state.availableTargets.some((t) => t.key === primaryKey) ? primaryKey : state.availableTargets[0].key;
 
         const priSel = document.getElementById("primary-target-select");
         priSel.innerHTML = "";
@@ -1678,7 +2017,7 @@
         for (const st of stations) {
           const btn = document.createElement("button");
           btn.className = `station-card-btn${st.station_id === state.stationId ? " active" : ""}`;
-          const ft = Math.round((st.elevation_m || 0) * 3.28084).toLocaleString();
+          const ft = Math.round((st.elevation_m || 0) * M_TO_FT).toLocaleString();
           const obsStr = st.latest_obs_gust_mph != null ? `Now: ${st.latest_obs_gust_mph.toFixed(0)} mph` : "Now: —";
           const pkStr = st.peak_forecast_gust_mph != null ? `Pk: ${st.peak_forecast_gust_mph.toFixed(0)} mph` : "Pk: —";
           btn.innerHTML = `
@@ -1706,7 +2045,12 @@
       async function refreshStation(preserveInitMs = null) {
         showError(null);
         try {
-          const [live, rep] = await Promise.all([getLive(state.stationId), getReplay(state.stationId)]);
+          const [live, rep] = await Promise.all([
+            getLive(state.stationId),
+            getReplay(state.stationId),
+            getLiveSoundings(state.stationId),
+            getReplaySoundings(state.stationId),
+          ]);
           renderLive(live);
           setupReplayControls(rep, preserveInitMs);
         } catch (err) {
@@ -1797,6 +2141,13 @@
         document.getElementById("replay-latest-btn").addEventListener("click", () => {
           state.replayIdx = Math.max(0, state.replayInits.length - 1);
           syncReplayUI(state.replayCache[state.stationId]);
+        });
+
+        window.addEventListener("resize", () => {
+          const liveCtx = FC_CTX_BY_CANVAS["live-chart"];
+          const repCtx = FC_CTX_BY_CANVAS["replay-chart"];
+          if (liveCtx) renderSoundingPanel("live", liveCtx.defaultSnap);
+          if (repCtx) renderSoundingPanel("replay", repCtx.defaultSnap);
         });
       }
 
