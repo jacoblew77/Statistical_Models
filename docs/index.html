@@ -297,12 +297,12 @@
 
     .chart-wrap {
       position: relative;
-      height: 375px;
+      height: 410px;
       width: 100%;
       background: #091020;
       border: 1px solid #16223a;
       border-radius: 10px;
-      padding: 10px 10px 4px;
+      padding: 8px 10px 4px;
     }
 
     .kpi-grid {
@@ -592,6 +592,8 @@
 
       const TZ = "America/Phoenix";
       const HOUR_MS = 3600 * 1000;
+      const MPH_TO_KT = 1 / 1.15077945;
+      const COMPASS_16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 
       const TARGET_STYLE = {
         roll3h:    { color: "#22c55e", fill: "rgba(34, 197, 94, 0.16)",  short: "3h Peak" },
@@ -608,8 +610,8 @@
         availableTargets: [],
         enabledTargets: new Set(["subhourly", "roll1h", "roll3h", "roll6h"]),
         showTargetObs: true,
-        lockedYMax: 100, // Locked 0-100 mph by default
-        xWindowHours: 96, // Squishes 120h GFS x-axis cleanly to 96h by default (48h / 96h / 120h)
+        lockedYMax: 100,
+        xWindowHours: 96,
         liveCache: {},
         replayCache: {},
         replayInits: [],
@@ -618,38 +620,17 @@
         replayChart: null,
       };
 
-      const verticalLinePlugin = {
-        id: "verticalLinePlugin",
-        afterDatasetsDraw(chart, _args, opts) {
-          if (!opts || !Number.isFinite(opts.xValue)) return;
-          const xScale = chart.scales.x;
-          const yScale = chart.scales.y;
-          if (!xScale || !yScale) return;
-          const xPx = xScale.getPixelForValue(opts.xValue);
-          if (xPx < xScale.left || xPx > xScale.right) return;
+      function degToCardinal(deg) {
+        if (!Number.isFinite(deg)) return "";
+        const norm = ((deg % 360) + 360) % 360;
+        return COMPASS_16[Math.round(norm / 22.5) % 16];
+      }
 
-          const ctx = chart.ctx;
-          ctx.save();
-          ctx.beginPath();
-          ctx.setLineDash([5, 5]);
-          ctx.lineWidth = 1.4;
-          ctx.strokeStyle = opts.color || "rgba(147, 197, 253, 0.85)";
-          ctx.moveTo(xPx, yScale.top);
-          ctx.lineTo(xPx, yScale.bottom);
-          ctx.stroke();
-
-          if (opts.label) {
-            ctx.setLineDash([]);
-            ctx.font = "600 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-            ctx.fillStyle = opts.labelColor || "#dbeafe";
-            ctx.textAlign = "center";
-            ctx.textBaseline = "bottom";
-            ctx.fillText(opts.label, xPx, Math.max(11, yScale.top - 3));
-          }
-          ctx.restore();
-        },
-      };
-      Chart.register(verticalLinePlugin);
+      function fmtDirReadout(deg) {
+        if (!Number.isFinite(deg)) return null;
+        const norm = Math.round(((deg % 360) + 360) % 360);
+        return `${degToCardinal(norm)} (${String(norm).padStart(3, "0")}°)`;
+      }
 
       function fmtMstShort(ms) {
         const parts = new Intl.DateTimeFormat("en-US", {
@@ -665,6 +646,12 @@
         }).format(new Date(ms))} MST`;
       }
 
+      function fmtMstMinuteOnly(ms) {
+        return new Intl.DateTimeFormat("en-US", {
+          timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true,
+        }).format(new Date(ms));
+      }
+
       function fmtMstDate(ms) {
         return new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short", day: "numeric" }).format(new Date(ms));
       }
@@ -672,6 +659,320 @@
       function fmtCycleZ(ms) {
         return `${String(new Date(ms).getUTCHours()).padStart(2, "0")}Z`;
       }
+
+      // =========================================================================
+      // 1. Forecast-Priority Hover Interaction Mode
+      //    Snaps anywhere in the forecast range to the nearest forecast valid hour
+      //    so dense 10-minute observations never hijack or cloud the readout.
+      // =========================================================================
+      Chart.Interaction.modes.forecastPriority = function (chart, event) {
+        const xScale = chart.scales.x;
+        const yScale = chart.scales.y;
+        if (!xScale || !yScale || !Number.isFinite(event.x) || !Number.isFinite(event.y)) {
+          chart._hoverSnap = null;
+          return [];
+        }
+
+        if (event.x < xScale.left - 4 || event.x > xScale.right + 4 || event.y < 0 || event.y > yScale.bottom + 14) {
+          chart._hoverSnap = null;
+          return [];
+        }
+
+        const cursorMs = xScale.getValueForPixel(event.x);
+        const fcContext = chart.config._fcContext || null;
+
+        if (fcContext && fcContext.timesMs && fcContext.timesMs.length) {
+          const times = fcContext.timesMs;
+          const firstMs = times[0];
+          const lastMs = times[times.length - 1];
+
+          // Inside forecast span (with 35-min buffer on edges): snap cleanly to nearest forecast hour
+          if (cursorMs >= firstMs - 35 * 60 * 1000 && cursorMs <= lastMs + 35 * 60 * 1000) {
+            let bestIdx = 0;
+            let bestDist = Infinity;
+            for (let i = 0; i < times.length; i++) {
+              const d = Math.abs(times[i] - cursorMs);
+              if (d < bestDist) {
+                bestDist = d;
+                bestIdx = i;
+              }
+            }
+            const snapMs = times[bestIdx];
+            chart._hoverSnap = {
+              ms: snapMs,
+              idx: bestIdx,
+              wdir: fcContext.wdirByMs.get(snapMs) ?? null,
+              speedMph: fcContext.priSpeedByMs.get(snapMs) ?? null,
+              leadH: fcContext.leadByMs.get(snapMs) ?? null,
+            };
+
+            const items = [];
+            chart.data.datasets.forEach((ds, dsIdx) => {
+              if (!ds._isForecastLine || !chart.isDatasetVisible(dsIdx)) return;
+              const meta = chart.getDatasetMeta(dsIdx);
+              for (let j = 0; j < ds.data.length; j++) {
+                if (Math.abs(ds.data[j].x - snapMs) <= 60 * 1000) {
+                  if (meta.data[j]) items.push({ datasetIndex: dsIdx, index: j, element: meta.data[j] });
+                  break;
+                }
+              }
+            });
+            return items;
+          }
+        }
+
+        // Pre-forecast history zone (left of INIT / NOW): fall back cleanly to nearest observation dot
+        chart._hoverSnap = null;
+        let bestObs = null;
+        let bestPxDist = 28;
+        chart.data.datasets.forEach((ds, dsIdx) => {
+          if (!ds._isObsScatter || !chart.isDatasetVisible(dsIdx)) return;
+          const meta = chart.getDatasetMeta(dsIdx);
+          for (let j = 0; j < meta.data.length; j++) {
+            const el = meta.data[j];
+            const dx = Math.abs(el.x - event.x);
+            if (dx <= bestPxDist) {
+              bestPxDist = dx;
+              bestObs = { datasetIndex: dsIdx, index: j, element: el };
+            }
+          }
+        });
+        return bestObs ? [bestObs] : [];
+      };
+
+      // =========================================================================
+      // 2. Meteorological Wind Barb Renderer & Top-of-Chart Barb Track Plugin
+      //    Northern Hemisphere WMO/NWS convention: shaft points INTO wind (from),
+      //    feathers cant clockwise (5 kt half, 10 kt full, 50 kt solid pennant).
+      // =========================================================================
+      function drawWindBarb(ctx, x, y, dirDeg, speedMph, opts = {}) {
+        if (!Number.isFinite(dirDeg)) return;
+        const color = opts.color || "#94a3b8";
+        const lw = opts.lineWidth || 1.35;
+        const scale = opts.scale || 1.0;
+
+        const kt = Number.isFinite(speedMph) ? Math.max(0, speedMph * MPH_TO_KT) : 10;
+        let rem = Math.round(kt / 5) * 5;
+
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = lw;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+
+        if (rem < 5) {
+          ctx.beginPath();
+          ctx.arc(x, y, 4.0 * scale, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(x, y, 1.3 * scale, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          return;
+        }
+
+        // Base station dot
+        ctx.beginPath();
+        ctx.arc(x, y, 2.0 * scale, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Unit vector pointing INTO the wind (toward dirDeg on canvas where +Y is down)
+        const rad = (dirDeg * Math.PI) / 180;
+        const ux = Math.sin(rad);
+        const uy = -Math.cos(rad);
+        // Clockwise perpendicular (Northern Hemisphere feather side)
+        const px = -uy;
+        const py = ux;
+        const fx = px * 0.94 + ux * 0.34;
+        const fy = py * 0.94 + uy * 0.34;
+
+        const shaftLen = (rem >= 100 ? 19.5 : 16.5) * scale;
+        const barbLen = 8.0 * scale;
+        const step = 3.4 * scale;
+
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + ux * shaftLen, y + uy * shaftLen);
+        ctx.stroke();
+
+        let pos = rem === 5 ? shaftLen - 3.2 * scale : shaftLen;
+
+        while (rem >= 50) {
+          const p0x = x + ux * pos;
+          const p0y = y + uy * pos;
+          const p1x = x + ux * (pos - 2.1 * scale) + px * barbLen;
+          const p1y = y + uy * (pos - 2.1 * scale) + py * barbLen;
+          const p2x = x + ux * (pos - 4.6 * scale);
+          const p2y = y + uy * (pos - 4.6 * scale);
+          ctx.beginPath();
+          ctx.moveTo(p0x, p0y);
+          ctx.lineTo(p1x, p1y);
+          ctx.lineTo(p2x, p2y);
+          ctx.closePath();
+          ctx.fill();
+          rem -= 50;
+          pos -= 5.1 * scale;
+        }
+
+        while (rem >= 10) {
+          const sx = x + ux * pos;
+          const sy = y + uy * pos;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + fx * barbLen, sy + fy * barbLen);
+          ctx.stroke();
+          rem -= 10;
+          pos -= step;
+        }
+
+        if (rem >= 5) {
+          const sx = x + ux * pos;
+          const sy = y + uy * pos;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + fx * (barbLen * 0.52), sy + fy * (barbLen * 0.52));
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      const chartOverlayPlugin = {
+        id: "chartOverlayPlugin",
+        afterEvent(chart, args) {
+          if (args.event && args.event.type === "mouseout") {
+            if (chart._hoverSnap) {
+              chart._hoverSnap = null;
+              args.changed = true;
+            }
+          }
+        },
+        afterDatasetsDraw(chart, _args, opts) {
+          const xScale = chart.scales.x;
+          const yScale = chart.scales.y;
+          if (!xScale || !yScale) return;
+          const ctx = chart.ctx;
+
+          // A. Vertical NOW / INIT reference marker
+          if (opts && Number.isFinite(opts.xValue)) {
+            const xPx = xScale.getPixelForValue(opts.xValue);
+            if (xPx >= xScale.left && xPx <= xScale.right) {
+              ctx.save();
+              ctx.beginPath();
+              ctx.setLineDash([5, 5]);
+              ctx.lineWidth = 1.35;
+              ctx.strokeStyle = opts.color || "rgba(147, 197, 253, 0.8)";
+              ctx.moveTo(xPx, yScale.top);
+              ctx.lineTo(xPx, yScale.bottom);
+              ctx.stroke();
+
+              if (opts.label) {
+                ctx.setLineDash([]);
+                ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+                const tw = ctx.measureText(opts.label).width;
+                const bx = Math.min(Math.max(xPx - tw / 2 - 5, xScale.left + 2), xScale.right - tw - 12);
+                const by = yScale.top + 5;
+                ctx.fillStyle = "rgba(14, 22, 39, 0.88)";
+                ctx.fillRect(bx, by, tw + 10, 15);
+                ctx.fillStyle = opts.labelColor || "#dbeafe";
+                ctx.textAlign = "left";
+                ctx.textBaseline = "middle";
+                ctx.fillText(opts.label, bx + 5, by + 7.5);
+              }
+              ctx.restore();
+            }
+          }
+
+          // B. Top-of-Chart Meteorological Wind Barb Strip
+          const fcContext = chart.config._fcContext;
+          if (!fcContext || !fcContext.hasWdir) return;
+
+          const trackY = yScale.top - 23;
+          const spanHours = Math.max(12, (xScale.max - xScale.min) / HOUR_MS);
+          const stepHours = spanHours <= 64 ? 3 : 6;
+          const hoverSnap = chart._hoverSnap;
+          const hoverPx = hoverSnap && Number.isFinite(hoverSnap.ms) ? xScale.getPixelForValue(hoverSnap.ms) : null;
+
+          // Subtle top wind-barb lane label
+          ctx.save();
+          ctx.font = "600 9.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+          ctx.fillStyle = "rgba(142, 161, 194, 0.65)";
+          ctx.textAlign = "right";
+          ctx.textBaseline = "middle";
+          ctx.fillText("DIR", xScale.left - 7, trackY);
+          ctx.restore();
+
+          let lastDrawnPx = -999;
+          for (let i = 0; i < fcContext.timesMs.length; i++) {
+            const ms = fcContext.timesMs[i];
+            const lead = fcContext.leadByMs.get(ms) ?? i;
+            if (lead % stepHours !== 0) continue;
+            const px = xScale.getPixelForValue(ms);
+            if (px < xScale.left + 8 || px > xScale.right - 8) continue;
+            if (px - lastDrawnPx < 25) continue;
+            // Clear room around the active hover barb HUD pill so barbs never collide
+            if (hoverPx !== null && Math.abs(px - hoverPx) < 62) continue;
+
+            const wdir = fcContext.wdirByMs.get(ms);
+            const spd = fcContext.priSpeedByMs.get(ms);
+            if (!Number.isFinite(wdir)) continue;
+
+            const barbColor = spd >= 58 ? "#fcd34d" : (spd >= 40 ? "#7dd3fc" : "#8ea1c2");
+            drawWindBarb(ctx, px, trackY, wdir, spd, { color: barbColor, lineWidth: 1.3, scale: 0.92 });
+            lastDrawnPx = px;
+          }
+
+          // C. Active Hover Crosshair + Highlighted Readout Wind Barb Pill at Top of Chart
+          if (hoverSnap && hoverPx !== null && hoverPx >= xScale.left && hoverPx <= xScale.right) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.strokeStyle = "rgba(56, 189, 248, 0.38)";
+            ctx.lineWidth = 1.2;
+            ctx.moveTo(hoverPx, yScale.top);
+            ctx.lineTo(hoverPx, yScale.bottom);
+            ctx.stroke();
+
+            if (Number.isFinite(hoverSnap.wdir)) {
+              const pillW = 114;
+              const pillH = 38;
+              const pillX = Math.min(Math.max(hoverPx - pillW / 2, xScale.left + 2), xScale.right - pillW - 2);
+              const pillY = Math.max(2, trackY - pillH / 2);
+
+              ctx.fillStyle = "rgba(13, 24, 46, 0.96)";
+              ctx.strokeStyle = "#38bdf8";
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              ctx.roundRect(pillX, pillY, pillW, pillH, 7);
+              ctx.fill();
+              ctx.stroke();
+
+              drawWindBarb(ctx, pillX + 22, pillY + pillH / 2, hoverSnap.wdir, hoverSnap.speedMph, {
+                color: "#38bdf8",
+                lineWidth: 1.65,
+                scale: 0.88,
+              });
+
+              const normDeg = Math.round(((hoverSnap.wdir % 360) + 360) % 360);
+              const line1 = `${degToCardinal(normDeg)} ${String(normDeg).padStart(3, "0")}°`;
+              const spdMph = Number.isFinite(hoverSnap.speedMph) ? hoverSnap.speedMph : 0;
+              const line2 = `${spdMph.toFixed(0)} mph (${Math.round(spdMph * MPH_TO_KT)} kt)`;
+
+              ctx.textAlign = "left";
+              ctx.textBaseline = "middle";
+              ctx.fillStyle = "#f8fafc";
+              ctx.font = "700 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+              ctx.fillText(line1, pillX + 43, pillY + 13);
+
+              ctx.fillStyle = "#93c5fd";
+              ctx.font = "600 9.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+              ctx.fillText(line2, pillX + 43, pillY + 26.5);
+            }
+            ctx.restore();
+          }
+        },
+      };
+      Chart.register(chartOverlayPlugin);
 
       function showError(msg) {
         const el = document.getElementById("error-banner");
@@ -695,11 +996,8 @@
         return state.replayCache[sid];
       }
 
-      function buildLegendHtml(rawLabel, includeTargetObs) {
-        const items = [`<span class="legend-item"><span class="dot" style="background:#f59e0b;"></span>Sub-Hourly Obs</span>`];
-        if (includeTargetObs && state.showTargetObs && state.primaryTarget !== "subhourly") {
-          items.push(`<span class="legend-item"><strong style="color:#f8fafc;font-size:0.85rem;">×</strong>Obs ${(TARGET_STYLE[state.primaryTarget] || {}).short || "Peak"}</span>`);
-        }
+      function buildLegendHtml(rawLabel, includeTargetObs, hasWdir) {
+        const items = [];
         for (const t of state.availableTargets) {
           if (!state.enabledTargets.has(t.key)) continue;
           const st = TARGET_STYLE[t.key] || { color: "#22c55e", short: t.key };
@@ -709,38 +1007,100 @@
             `${st.short}${isPri ? " + PI80" : ""}</span>`
           );
         }
-        items.push(`<span class="legend-item"><span class="swatch" style="background:#38bdf8;border-top:2px dashed #38bdf8;background:transparent;"></span>${rawLabel}</span>`);
+        items.push(`<span class="legend-item"><span class="swatch" style="border-top:2px dashed #38bdf8;background:transparent;"></span>${rawLabel}</span>`);
+        if (hasWdir) {
+          items.push(`<span class="legend-item"><strong style="color:#7dd3fc;font-size:0.82rem;">⚐</strong>Top Wind Barbs (kt)</span>`);
+        }
+        items.push(`<span class="legend-item"><span class="dot" style="background:#f59e0b;"></span>Sub-Hourly Obs</span>`);
+        if (includeTargetObs && state.showTargetObs && state.primaryTarget !== "subhourly") {
+          items.push(`<span class="legend-item"><strong style="color:#f8fafc;font-size:0.85rem;">×</strong>Obs ${(TARGET_STYLE[state.primaryTarget] || {}).short || "Peak"}</span>`);
+        }
         return items.join("");
       }
 
-      function chartOptions({ minX, maxX, autoMaxY, vLineOpts }) {
+      function findNearestObs(obsPts, targetMs, maxTolMs = 30 * 60 * 1000) {
+        if (!obsPts || !obsPts.length) return null;
+        let best = null;
+        let bestD = maxTolMs;
+        for (let i = 0; i < obsPts.length; i++) {
+          const d = Math.abs(obsPts[i].x - targetMs);
+          if (d <= bestD) {
+            bestD = d;
+            best = obsPts[i];
+          }
+        }
+        return best;
+      }
+
+      function chartOptions({ minX, maxX, autoMaxY, vLineOpts, fcContext }) {
         const locked = state.lockedYMax > 0;
         const yMax = locked ? state.lockedYMax : autoMaxY;
+        const topPad = fcContext && fcContext.hasWdir ? 50 : 20;
+
         return {
           responsive: true,
           maintainAspectRatio: false,
           animation: false,
-          layout: { padding: { top: 16, right: 10, bottom: 2, left: 2 } },
-          interaction: { mode: "nearest", axis: "x", intersect: false },
+          layout: { padding: { top: topPad, right: 10, bottom: 2, left: 4 } },
+          interaction: { mode: "forecastPriority", intersect: false },
           plugins: {
             legend: { display: false },
-            verticalLinePlugin: vLineOpts,
+            chartOverlayPlugin: vLineOpts,
             tooltip: {
               backgroundColor: "rgba(9, 16, 32, 0.96)",
               borderColor: "#2b4570",
               borderWidth: 1,
-              padding: 9,
+              padding: 10,
+              itemSort(a, b) {
+                const pa = a.dataset._tooltipRank ?? 50;
+                const pb = b.dataset._tooltipRank ?? 50;
+                return pa - pb;
+              },
               callbacks: {
-                title(items) { return items.length ? fmtMstFull(items[0].parsed.x) : ""; },
+                title(items) {
+                  if (!items.length) return "";
+                  const ms = items[0].parsed.x;
+                  const lead = fcContext && fcContext.leadByMs ? fcContext.leadByMs.get(ms) : null;
+                  return lead != null ? `${fmtMstFull(ms)}  •  F+${lead}h` : fmtMstFull(ms);
+                },
+                beforeBody(items) {
+                  if (!items.length || !fcContext || !fcContext.wdirByMs) return [];
+                  const ms = items[0].parsed.x;
+                  const wdir = fcContext.wdirByMs.get(ms);
+                  const dirTxt = fmtDirReadout(wdir);
+                  if (!dirTxt) return [];
+                  const dirSrc = state.modelKey === "gfs" ? "Crest Wind From" : "Wind From";
+                  return [`${dirSrc}: ${dirTxt}`];
+                },
                 label(ctx) {
                   const ds = ctx.dataset;
                   if (ds._hideTooltip) return null;
                   const y = ctx.parsed.y;
                   if (!Number.isFinite(y)) return null;
                   if (ds._isPrimary && ctx.raw && Number.isFinite(ctx.raw.q10)) {
-                    return `${ds.label}: ${y.toFixed(1)} mph (PI80: ${ctx.raw.q10.toFixed(1)}–${ctx.raw.q90.toFixed(1)})`;
+                    return ` ★ ${ds.label}: ${y.toFixed(1)} mph (PI80: ${ctx.raw.q10.toFixed(1)}–${ctx.raw.q90.toFixed(1)})`;
                   }
-                  return `${ds.label}: ${y.toFixed(1)} mph`;
+                  return ` ${ds.label}: ${y.toFixed(1)} mph`;
+                },
+                afterBody(items) {
+                  // Append nearby verification obs cleanly at the bottom when hovering forecast hours
+                  if (!items.length || !fcContext || !items[0].dataset._isForecastLine) return [];
+                  const ms = items[0].parsed.x;
+                  const lines = [];
+                  const tObs = fcContext.targetObsByHour ? fcContext.targetObsByHour.get(Math.floor(ms / HOUR_MS)) : null;
+                  const nearSub = findNearestObs(fcContext.subObsPts, ms, 30 * 60 * 1000);
+
+                  if (tObs != null || nearSub != null) {
+                    lines.push("────────────────────────");
+                    if (tObs != null) {
+                      const st = TARGET_STYLE[state.primaryTarget] || { short: "Peak" };
+                      lines.push(`Obs ${st.short} (×): ${tObs.toFixed(1)} mph`);
+                    }
+                    if (nearSub != null) {
+                      lines.push(`Sub-Hourly Obs: ${nearSub.y.toFixed(1)} mph (${fmtMstMinuteOnly(nearSub.x)})`);
+                    }
+                  }
+                  return lines;
                 },
               },
             },
@@ -780,27 +1140,39 @@
         };
       }
 
+      function buildForecastContext({ timesMs, leads, wdirs, priSpeeds, subObsPts, targetObsPts }) {
+        const wdirByMs = new Map();
+        const priSpeedByMs = new Map();
+        const leadByMs = new Map();
+        let hasWdir = false;
+
+        for (let i = 0; i < timesMs.length; i++) {
+          const ms = timesMs[i];
+          if (leads && Number.isFinite(leads[i])) leadByMs.set(ms, leads[i]);
+          if (priSpeeds && Number.isFinite(priSpeeds[i])) priSpeedByMs.set(ms, priSpeeds[i]);
+          if (wdirs && Number.isFinite(wdirs[i])) {
+            wdirByMs.set(ms, wdirs[i]);
+            hasWdir = true;
+          }
+        }
+
+        const targetObsByHour = new Map();
+        if (targetObsPts && targetObsPts.length) {
+          for (const p of targetObsPts) targetObsByHour.set(Math.floor(p.x / HOUR_MS), p.y);
+        }
+
+        return { timesMs, wdirByMs, priSpeedByMs, leadByMs, hasWdir, subObsPts: subObsPts || [], targetObsByHour };
+      }
+
       function renderLive(liveData) {
         const mk = state.modelKey;
         const mBlock = (liveData.models && liveData.models[mk]) || {};
         const runMeta = (liveData.model_runs && liveData.model_runs[mk]) || {};
         const rawLabel = mBlock.raw_gust_label || runMeta.raw_gust_label || `Raw ${mk.toUpperCase()} Gust`;
 
-        document.getElementById("live-title").textContent = `${liveData.station_id} — ${liveData.name}`;
-        document.getElementById("live-meta").textContent =
-          `Elev: ${liveData.elevation_m} m | Role: ${liveData.station_role} | Primary: ${(TARGET_STYLE[state.primaryTarget] || {}).short || state.primaryTarget}`;
-        document.getElementById("live-legend").innerHTML = buildLegendHtml(rawLabel, false);
-
-        const initMs = runMeta.run_init_utc ? Date.parse(runMeta.run_init_utc) : null;
-        const runStr = initMs ? `${mk.toUpperCase()} ${runMeta.run_cycle_z || fmtCycleZ(initMs)} • ${fmtMstShort(initMs)}` : `${mk.toUpperCase()}`;
-        document.getElementById("live-run-pill").textContent = runStr;
-
-        const bkPill = document.getElementById("live-bufkit-pill");
-        bkPill.style.display = "inline-flex";
-        bkPill.textContent = runMeta.bufkit_matched ? "BUFKIT Sounding Active" : "Core Zarr Active";
-
         const validMs = (mBlock.valid_utc || []).map((u) => Date.parse(u));
         const leads = mBlock.lead_hours || [];
+        const wdirsAll = mBlock.wdir || [];
         const maxLeadAllowed = mk === "hrrr" ? 48 : state.xWindowHours;
 
         const keepIdx = [];
@@ -812,13 +1184,35 @@
           .map((p) => ({ x: Date.parse(p.timestamp_utc), y: p.obs_gust_mph }))
           .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
 
+        const priObj = (mBlock.targets && mBlock.targets[state.primaryTarget]) || null;
+        const priStyle = TARGET_STYLE[state.primaryTarget] || TARGET_STYLE.roll3h;
+
+        const fcContext = buildForecastContext({
+          timesMs: keepIdx.map((i) => validMs[i]),
+          leads: keepIdx.map((i) => leads[i]),
+          wdirs: keepIdx.map((i) => wdirsAll[i]),
+          priSpeeds: keepIdx.map((i) => (priObj ? priObj.mos[i] : (mBlock.raw || [])[i])),
+          subObsPts: obsPts,
+          targetObsPts: [],
+        });
+
+        document.getElementById("live-title").textContent = `${liveData.station_id} — ${liveData.name}`;
+        document.getElementById("live-meta").textContent =
+          `Elev: ${liveData.elevation_m} m | Role: ${liveData.station_role} | Primary: ${priStyle.short}`;
+        document.getElementById("live-legend").innerHTML = buildLegendHtml(rawLabel, false, fcContext.hasWdir);
+
+        const initMs = runMeta.run_init_utc ? Date.parse(runMeta.run_init_utc) : null;
+        const runStr = initMs ? `${mk.toUpperCase()} ${runMeta.run_cycle_z || fmtCycleZ(initMs)} • ${fmtMstShort(initMs)}` : `${mk.toUpperCase()}`;
+        document.getElementById("live-run-pill").textContent = runStr;
+
+        const bkPill = document.getElementById("live-bufkit-pill");
+        bkPill.style.display = "inline-flex";
+        bkPill.textContent = runMeta.bufkit_matched ? "BUFKIT Sounding Active" : "Core Zarr Active";
+
         const rawSeries = keepIdx.map((i) => ({ x: validMs[i], y: (mBlock.raw || [])[i] }));
         const datasets = [];
         let autoMax = 40;
 
-        // Primary PI80 band first
-        const priObj = (mBlock.targets && mBlock.targets[state.primaryTarget]) || null;
-        const priStyle = TARGET_STYLE[state.primaryTarget] || TARGET_STYLE.roll3h;
         if (priObj) {
           const q90S = keepIdx.map((i) => ({ x: validMs[i], y: priObj.q90[i] }));
           const q10S = keepIdx.map((i) => ({ x: validMs[i], y: priObj.q10[i] }));
@@ -829,20 +1223,8 @@
           );
         }
 
-        // Raw NWP dashed curve
-        datasets.push({
-          label: rawLabel,
-          data: rawSeries,
-          borderColor: "#38bdf8",
-          borderWidth: 1.5,
-          borderDash: [5, 4],
-          pointRadius: 0,
-          fill: false,
-          tension: 0.12,
-          order: 6,
-        });
-
-        // All enabled target window MOS curves
+        // Enabled MOS target window curves (Primary = rank 1, Secondary = rank 10..15)
+        let secRank = 10;
         for (const t of state.availableTargets) {
           if (!state.enabledTargets.has(t.key)) continue;
           const tobj = mBlock.targets && mBlock.targets[t.key];
@@ -855,15 +1237,32 @@
             label: `MOS ${st.short}`,
             data: pts,
             borderColor: st.color,
-            borderWidth: isPri ? 2.6 : 1.5,
+            borderWidth: isPri ? 2.7 : 1.5,
             pointRadius: 0,
-            pointHoverRadius: 4,
+            pointHoverRadius: isPri ? 4.5 : 3.5,
             fill: false,
             tension: 0.12,
-            order: isPri ? 2 : 4,
+            order: isPri ? 1 : 3,
             _isPrimary: isPri,
+            _isForecastLine: true,
+            _tooltipRank: isPri ? 1 : secRank++,
           });
         }
+
+        datasets.push({
+          label: rawLabel,
+          data: rawSeries,
+          borderColor: "#38bdf8",
+          borderWidth: 1.5,
+          borderDash: [5, 4],
+          pointRadius: 0,
+          pointHoverRadius: 3.5,
+          fill: false,
+          tension: 0.12,
+          order: 5,
+          _isForecastLine: true,
+          _tooltipRank: 30,
+        });
 
         obsPts.forEach((p) => { if (p.y > autoMax) autoMax = p.y; });
         datasets.push({
@@ -872,8 +1271,11 @@
           data: obsPts,
           backgroundColor: "#f59e0b",
           borderColor: "#f59e0b",
-          pointRadius: 2.5,
-          order: 1,
+          pointRadius: 2.4,
+          pointHoverRadius: 4,
+          order: 2,
+          _isObsScatter: true,
+          _tooltipRank: 40,
         });
 
         const nowMs = obsPts.length ? obsPts[obsPts.length - 1].x : Date.now();
@@ -881,7 +1283,7 @@
         const maxX = keepIdx.length ? validMs[keepIdx[keepIdx.length - 1]] + HOUR_MS : nowMs + 48 * HOUR_MS;
 
         if (state.liveChart) state.liveChart.destroy();
-        state.liveChart = new Chart(document.getElementById("live-chart").getContext("2d"), {
+        const cfg = {
           type: "line",
           data: { datasets },
           options: chartOptions({
@@ -889,8 +1291,11 @@
             maxX,
             autoMaxY: Math.ceil((autoMax + 5) / 10) * 10,
             vLineOpts: { xValue: nowMs, label: "NOW", color: "rgba(226, 232, 240, 0.55)" },
+            fcContext,
           }),
-        });
+        };
+        cfg._fcContext = fcContext;
+        state.liveChart = new Chart(document.getElementById("live-chart").getContext("2d"), cfg);
 
         const lastObs = obsPts.length ? obsPts[obsPts.length - 1] : null;
         document.getElementById("kpi-latest-obs").textContent = lastObs ? `${lastObs.y.toFixed(1)} mph` : "—";
@@ -900,14 +1305,15 @@
         if (priObj) {
           for (const i of keepIdx) {
             if (!peakPri || priObj.mos[i] > peakPri.mos) {
-              peakPri = { mos: priObj.mos[i], q90: priObj.q90[i], x: validMs[i] };
+              peakPri = { mos: priObj.mos[i], q90: priObj.q90[i], x: validMs[i], wdir: wdirsAll[i] };
             }
           }
         }
         const rawPk = rawSeries.length ? Math.max(...rawSeries.map((p) => p.y || 0)) : null;
+        const pkDirStr = peakPri && Number.isFinite(peakPri.wdir) ? ` • ${degToCardinal(peakPri.wdir)}` : "";
         document.getElementById("kpi-peak-label").textContent = `Peak ${priStyle.short} MOS`;
         document.getElementById("kpi-peak-mos").textContent = peakPri ? `${peakPri.mos.toFixed(1)} mph` : "—";
-        document.getElementById("kpi-peak-mos-sub").textContent = peakPri ? `PI80 to ${peakPri.q90.toFixed(1)} • ${fmtMstShort(peakPri.x)}` : "—";
+        document.getElementById("kpi-peak-mos-sub").textContent = peakPri ? `PI80 to ${peakPri.q90.toFixed(1)}${pkDirStr} • ${fmtMstShort(peakPri.x)}` : "—";
         document.getElementById("kpi-active-run").textContent = runMeta.run_cycle_z ? `${mk.toUpperCase()} ${runMeta.run_cycle_z}` : mk.toUpperCase();
         document.getElementById("kpi-active-run-sub").textContent = `Showing 0–${Math.min(runMeta.horizon_hours || maxLeadAllowed, maxLeadAllowed)}h`;
         document.getElementById("kpi-raw-peak").textContent = rawPk !== null ? `${rawPk.toFixed(1)} mph` : "—";
@@ -986,18 +1392,21 @@
         const mk = state.modelKey;
         const mBlock = (replayData.models && replayData.models[mk]) || {};
         const rawLabel = mBlock.raw_gust_label || `Raw ${mk.toUpperCase()} Gust`;
-        document.getElementById("replay-legend").innerHTML = buildLegendHtml(rawLabel, true);
 
         if (state.replayChart) {
           state.replayChart.destroy();
           state.replayChart = null;
         }
-        if (!state.replayInits.length) return;
+        if (!state.replayInits.length) {
+          document.getElementById("replay-legend").innerHTML = buildLegendHtml(rawLabel, true, false);
+          return;
+        }
 
         const initMs = state.replayInits[state.replayIdx];
         const runObj = (mBlock.inits && mBlock.inits[String(initMs)]) || {};
         const leadsAll = runObj.leads || [];
         const rawAll = runObj.raw || [];
+        const wdirAll = runObj.wdir || [];
         const maxLeadAllowed = mk === "hrrr" ? 48 : state.xWindowHours;
 
         const keepIdx = [];
@@ -1018,11 +1427,22 @@
           ? targetObsRaw.filter((p) => p[0] >= winStart && p[0] <= winEnd).map((p) => ({ x: p[0], y: p[1] }))
           : [];
 
-        const datasets = [];
-        let autoMax = 45;
-
         const priArr = (runObj.targets && runObj.targets[state.primaryTarget]) || null;
         const priStyle = TARGET_STYLE[state.primaryTarget] || TARGET_STYLE.roll3h;
+
+        const fcContext = buildForecastContext({
+          timesMs: keepIdx.map((i) => initMs + leadsAll[i] * HOUR_MS),
+          leads: keepIdx.map((i) => leadsAll[i]),
+          wdirs: keepIdx.map((i) => wdirAll[i]),
+          priSpeeds: keepIdx.map((i) => (priArr ? priArr[i][0] : rawAll[i])),
+          subObsPts: subObs,
+          targetObsPts: state.primaryTarget !== "subhourly" ? targetObsPts : [],
+        });
+
+        document.getElementById("replay-legend").innerHTML = buildLegendHtml(rawLabel, true, fcContext.hasWdir);
+
+        const datasets = [];
+        let autoMax = 45;
         const priByHour = new Map();
 
         if (priArr) {
@@ -1041,19 +1461,7 @@
           }
         }
 
-        const rawSeries = keepIdx.map((i) => ({ x: initMs + leadsAll[i] * HOUR_MS, y: rawAll[i] }));
-        datasets.push({
-          label: rawLabel,
-          data: rawSeries,
-          borderColor: "#38bdf8",
-          borderWidth: 1.5,
-          borderDash: [5, 4],
-          pointRadius: 0,
-          fill: false,
-          tension: 0.12,
-          order: 6,
-        });
-
+        let secRank = 10;
         for (const t of state.availableTargets) {
           if (!state.enabledTargets.has(t.key)) continue;
           const tArr = runObj.targets && runObj.targets[t.key];
@@ -1071,15 +1479,33 @@
             label: `MOS ${st.short}`,
             data: pts,
             borderColor: st.color,
-            borderWidth: isPri ? 2.6 : 1.5,
+            borderWidth: isPri ? 2.7 : 1.5,
             pointRadius: 0,
-            pointHoverRadius: 4,
+            pointHoverRadius: isPri ? 4.5 : 3.5,
             fill: false,
             tension: 0.12,
-            order: isPri ? 2 : 4,
+            order: isPri ? 1 : 3,
             _isPrimary: isPri,
+            _isForecastLine: true,
+            _tooltipRank: isPri ? 1 : secRank++,
           });
         }
+
+        const rawSeries = keepIdx.map((i) => ({ x: initMs + leadsAll[i] * HOUR_MS, y: rawAll[i] }));
+        datasets.push({
+          label: rawLabel,
+          data: rawSeries,
+          borderColor: "#38bdf8",
+          borderWidth: 1.5,
+          borderDash: [5, 4],
+          pointRadius: 0,
+          pointHoverRadius: 3.5,
+          fill: false,
+          tension: 0.12,
+          order: 5,
+          _isForecastLine: true,
+          _tooltipRank: 30,
+        });
 
         if (state.showTargetObs && state.primaryTarget !== "subhourly" && targetObsPts.length) {
           datasets.push({
@@ -1090,8 +1516,10 @@
             borderColor: "#f8fafc",
             backgroundColor: "#f8fafc",
             borderWidth: 1.6,
-            pointRadius: 4.2,
-            order: 1,
+            pointRadius: 4.0,
+            order: 2,
+            _isObsScatter: true,
+            _tooltipRank: 39,
           });
         }
 
@@ -1102,11 +1530,14 @@
           data: subObs,
           backgroundColor: "#f59e0b",
           borderColor: "#f59e0b",
-          pointRadius: 2.4,
-          order: 1,
+          pointRadius: 2.3,
+          pointHoverRadius: 4,
+          order: 2,
+          _isObsScatter: true,
+          _tooltipRank: 40,
         });
 
-        state.replayChart = new Chart(document.getElementById("replay-chart").getContext("2d"), {
+        const cfg = {
           type: "line",
           data: { datasets },
           options: chartOptions({
@@ -1114,8 +1545,11 @@
             maxX: winEnd,
             autoMaxY: Math.ceil((autoMax + 5) / 10) * 10,
             vLineOpts: { xValue: initMs, label: `INIT ${fmtCycleZ(initMs)}` },
+            fcContext,
           }),
-        });
+        };
+        cfg._fcContext = fcContext;
+        state.replayChart = new Chart(document.getElementById("replay-chart").getContext("2d"), cfg);
 
         // Verify KPIs against the active target's true observation series
         const verifPts = (state.primaryTarget !== "subhourly" && targetObsPts.length) ? targetObsPts : subObs;
@@ -1190,7 +1624,7 @@
           lbl.querySelector("input").addEventListener("change", (e) => {
             if (e.target.checked) state.enabledTargets.add(t.key);
             else if (t.key !== state.primaryTarget) state.enabledTargets.delete(t.key);
-            else e.target.checked = true; // Keep primary curve visible
+            else e.target.checked = true;
             rerenderChartsOnly();
           });
           ovHost.appendChild(lbl);
