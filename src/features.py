@@ -50,6 +50,8 @@ BASE_CORE_FEATURES = [
     "nwp_cloud_ceiling_m",
     "ceiling_above_station_m",
     "nwp_swrad",
+    "nwp_dlwrf",
+    "dlwrf_tendency_3h",
     "temp_tendency_3h",
     "cooling_3h_proxy_f",
     "nwp_mslp",
@@ -75,9 +77,41 @@ BASE_CORE_FEATURES = [
     "network_group_code",
 ]
 
-HRRR_EXTRA_FEATURES = [
-    "nwp_dlwrf",
-    "dlwrf_tendency_3h",
+BUFKIT_SOUNDING_FEATURES = [
+    "has_bufkit_sounding",
+    "snd_bufkit_gust_mph",
+    "snd_inv_base_msl_m",
+    "snd_inv_top_msl_m",
+    "snd_inv_rel_crest_m",
+    "snd_inv_rel_station_m",
+    "snd_inv_strength_dtheta_k",
+    "snd_inv_max_dtdz_k_km",
+    "snd_inv_max_n2",
+    "snd_inv_at_crest_score",
+    "snd_wspd_3500m",
+    "snd_wspd_3850m",
+    "snd_wspd_4200m",
+    "snd_wspd_5500m",
+    "snd_wspd_3850m_win6_max",
+    "snd_wspd_3850m_delta_6h",
+    "snd_wdir_3850m_sin",
+    "snd_wdir_3850m_cos",
+    "snd_u_ne_3500m",
+    "snd_u_ne_3850m",
+    "snd_u_ne_3850m_pos",
+    "snd_u_ne_3850m_delta_6h",
+    "snd_u_ne_4200m",
+    "snd_ne_flow_max_3200_4500m",
+    "snd_vosper_fi",
+    "snd_nd_mtn_height",
+    "snd_scorer_ratio",
+    "snd_crit_layer_rel_crest_m",
+    "snd_reverse_shear_flag",
+    "snd_ne_shear_5500_3850",
+    "snd_veer_5500_3500_deg",
+    "snd_cir",
+    "snd_ne_wave_break_idx",
+    "snd_ne_trapped_wave_idx",
 ]
 
 GFS_EXTRA_FEATURES = [
@@ -126,7 +160,7 @@ UPPER_AIR_FEATURES = [
 ]
 
 ALL_CANDIDATE_FEATURES = (
-    BASE_CORE_FEATURES + HRRR_EXTRA_FEATURES + GFS_EXTRA_FEATURES + UPPER_AIR_FEATURES
+    BASE_CORE_FEATURES + BUFKIT_SOUNDING_FEATURES + GFS_EXTRA_FEATURES + UPPER_AIR_FEATURES
 )
 
 
@@ -303,7 +337,8 @@ def build_features(
 ) -> pd.DataFrame:
     """
     Build clean, stride-invariant `(station_id, init_time_utc, lead_hours)` physics features from
-    real NOAA core Zarr fields, local spatial neighborhoods, and 4-point regional geostrophic forcing.
+    NOAA core Zarr fields, local spatial neighborhoods, 4-point regional geostrophic forcing, and
+    native-level `KFLG` BUFKIT vertical soundings.
     """
     meta = {s["id"]: s for s in stations}
     sorted_sids = sorted(meta.keys())
@@ -333,10 +368,39 @@ def build_features(
     # Core surface, 80m, & local neighborhood variables
     spd10 = _num_col(out, "nwp_speed_10m", 0.0)
     gust_col = "nwp_gust_surface" if "nwp_gust_surface" in out.columns else "nwp_gust_10m"
-    gust10 = np.maximum(_num_col(out, gust_col, spd10), spd10)
+    gust_zarr = np.maximum(_num_col(out, gust_col, spd10), spd10)
     spd80 = _num_col(out, "nwp_speed_80m", spd10 * 1.15)
-    gust_nbhd_max = np.maximum(_num_col(out, "nwp_gust_nbhd_max", gust10), gust10)
-    gust_nbhd_spread = np.maximum(0.0, _num_col(out, "nwp_gust_nbhd_spread", gust_nbhd_max - gust10))
+
+    has_raw_gust_arr = (
+        pd.to_numeric(out["nwp_has_raw_gust"], errors="coerce").fillna(1).to_numpy(dtype=float) > 0.5
+        if "nwp_has_raw_gust" in out.columns
+        else np.ones(len(out), dtype=bool)
+    )
+
+    # Detect whether BUFKIT native soundings were matched
+    has_bufkit_dataset = _has_real_col(out, "snd_wspd_3850m", min_valid_frac=0.05)
+    bk_gust_raw = (
+        pd.to_numeric(out["snd_bufkit_gust_mph"], errors="coerce")
+        if "snd_bufkit_gust_mph" in out.columns
+        else pd.Series(np.nan, index=out.index, dtype=float)
+    )
+    use_bufkit_as_gust = (~has_raw_gust_arr) & bk_gust_raw.notna().to_numpy()
+
+    # On HRRR: real Zarr wind_gust_surface. On GFS core: upgrade to BUFKIT momentum-transfer gust when available.
+    gust10 = pd.Series(
+        np.where(use_bufkit_as_gust, np.maximum(bk_gust_raw.fillna(0.0).to_numpy(dtype=float), spd10.to_numpy(dtype=float)), gust_zarr.to_numpy(dtype=float)),
+        index=out.index,
+        dtype=float,
+    )
+    out["raw_gust_source"] = np.where(
+        has_raw_gust_arr,
+        "zarr_gust",
+        np.where(use_bufkit_as_gust, "bufkit_gust", "zarr_10m_wind"),
+    )
+
+    gust_nbhd_raw = _num_col(out, "nwp_gust_nbhd_max", gust_zarr)
+    gust_nbhd_max = np.maximum(gust_nbhd_raw, gust_zarr)
+    gust_nbhd_spread = np.maximum(0.0, _num_col(out, "nwp_gust_nbhd_spread", gust_nbhd_max - gust_zarr))
     spd80_nbhd_max = np.maximum(_num_col(out, "nwp_spd80_nbhd_max", spd80), spd80)
 
     t2m = _num_col(out, "nwp_temp_2m", 45.0)
@@ -368,7 +432,7 @@ def build_features(
     out["geo_wspd_mph"] = geo_wspd
     out["geo_wdir_sin"] = np.sin(np.deg2rad(geo_wdir))
     out["geo_wdir_cos"] = np.cos(np.deg2rad(geo_wdir))
-    geo_ne_cos = np.cos(np.deg2rad(_circ_diff_deg(geo_wdir, 45.0)))
+    geo_ne_cos = np.cos(np.deg2rad(_circ_diff_deg(geo_wdir, 35.0)))
     out["geo_ne_flow_mph"] = geo_ne_cos * geo_wspd
     out["geo_cross_barrier_abs"] = np.abs(geo_ne_cos) * geo_wspd
     out["geo_to_sfc_ratio"] = geo_wspd / (spd10 + 2.0)
@@ -386,11 +450,12 @@ def build_features(
         out["nwp_cloud_ceiling_m"] = 15000.0
         out["ceiling_above_station_m"] = 15000.0 - out["elev_m"]
 
-    # Model-specific real extra core fields (only populated when truly present in dataset)
+    # Downward longwave radiation (now pulled on both HRRR and GFS core)
     has_dlwrf = _has_real_col(out, "nwp_dlwrf")
     if has_dlwrf:
         out["nwp_dlwrf"] = _num_col(out, "nwp_dlwrf", 280.0)
 
+    # GFS-specific real extra core fields
     has_t80 = _has_real_col(out, "nwp_temp_80m")
     if has_t80:
         t80 = _num_col(out, "nwp_temp_80m", t2m)
@@ -409,6 +474,45 @@ def build_features(
     if _has_real_col(out, "nwp_pwat"):
         out["nwp_pwat"] = _num_col(out, "nwp_pwat", 10.0)
 
+    # Native-level BUFKIT vertical sounding features (graceful physical fallbacks for any unmatched cycles)
+    if has_bufkit_dataset:
+        has_bk_row = pd.to_numeric(out["snd_wspd_3850m"], errors="coerce").notna().astype(float)
+        out["has_bufkit_sounding"] = has_bk_row
+        crest_fallback = np.maximum(spd80, geo_wspd)
+        out["snd_bufkit_gust_mph"] = _num_col(out, "snd_bufkit_gust_mph", gust10).clip(0.0, 140.0)
+        out["snd_inv_base_msl_m"] = _num_col(out, "snd_inv_base_msl_m", 4500.0).clip(2200.0, 7000.0)
+        out["snd_inv_top_msl_m"] = _num_col(out, "snd_inv_top_msl_m", out["snd_inv_base_msl_m"] + 300.0).clip(2200.0, 8000.0)
+        out["snd_inv_rel_crest_m"] = _num_col(out, "snd_inv_rel_crest_m", out["snd_inv_base_msl_m"] - 3851.0)
+        out["snd_inv_rel_station_m"] = out["snd_inv_base_msl_m"] - out["elev_m"]
+        out["snd_inv_strength_dtheta_k"] = _num_col(out, "snd_inv_strength_dtheta_k", 1.5).clip(0.0, 35.0)
+        out["snd_inv_max_dtdz_k_km"] = _num_col(out, "snd_inv_max_dtdz_k_km", -5.0).clip(-15.0, 50.0)
+        out["snd_inv_max_n2"] = _num_col(out, "snd_inv_max_n2", 1.5e-4).clip(0.0, 0.005)
+        out["snd_inv_at_crest_score"] = _num_col(out, "snd_inv_at_crest_score", 0.5).clip(0.0, 35.0)
+
+        out["snd_wspd_3500m"] = _num_col(out, "snd_wspd_3500m", crest_fallback).clip(0.0, 160.0)
+        out["snd_wspd_3850m"] = _num_col(out, "snd_wspd_3850m", crest_fallback).clip(0.0, 160.0)
+        out["snd_wspd_4200m"] = _num_col(out, "snd_wspd_4200m", out["snd_wspd_3850m"]).clip(0.0, 160.0)
+        out["snd_wspd_5500m"] = _num_col(out, "snd_wspd_5500m", out["snd_wspd_4200m"]).clip(0.0, 180.0)
+        out["snd_wdir_3850m_sin"] = _num_col(out, "snd_wdir_3850m_sin", out["geo_wdir_sin"]).clip(-1.0, 1.0)
+        out["snd_wdir_3850m_cos"] = _num_col(out, "snd_wdir_3850m_cos", out["geo_wdir_cos"]).clip(-1.0, 1.0)
+
+        out["snd_u_ne_3500m"] = _num_col(out, "snd_u_ne_3500m", out["geo_ne_flow_mph"]).clip(-160.0, 160.0)
+        out["snd_u_ne_3850m"] = _num_col(out, "snd_u_ne_3850m", out["geo_ne_flow_mph"]).clip(-160.0, 160.0)
+        out["snd_u_ne_3850m_pos"] = np.maximum(0.0, out["snd_u_ne_3850m"])
+        out["snd_u_ne_4200m"] = _num_col(out, "snd_u_ne_4200m", out["snd_u_ne_3850m"]).clip(-160.0, 160.0)
+        out["snd_ne_flow_max_3200_4500m"] = _num_col(out, "snd_ne_flow_max_3200_4500m", out["snd_u_ne_3850m"]).clip(-160.0, 160.0)
+
+        out["snd_vosper_fi"] = _num_col(out, "snd_vosper_fi", 0.5).clip(0.0, 5.0)
+        out["snd_nd_mtn_height"] = _num_col(out, "snd_nd_mtn_height", 2.0).clip(0.0, 15.0)
+        out["snd_scorer_ratio"] = _num_col(out, "snd_scorer_ratio", 1.0).clip(0.0, 10.0)
+        out["snd_crit_layer_rel_crest_m"] = _num_col(out, "snd_crit_layer_rel_crest_m", 6000.0).clip(0.0, 6000.0)
+        out["snd_reverse_shear_flag"] = _num_col(out, "snd_reverse_shear_flag", 0.0).clip(0.0, 1.0)
+        out["snd_ne_shear_5500_3850"] = _num_col(out, "snd_ne_shear_5500_3850", 0.0).clip(-160.0, 160.0)
+        out["snd_veer_5500_3500_deg"] = _num_col(out, "snd_veer_5500_3500_deg", 0.0).clip(-180.0, 180.0)
+        out["snd_cir"] = _num_col(out, "snd_cir", 1.0).clip(0.0, 10.0)
+        out["snd_ne_wave_break_idx"] = _num_col(out, "snd_ne_wave_break_idx", 0.0).clip(0.0, 2000.0)
+        out["snd_ne_trapped_wave_idx"] = _num_col(out, "snd_ne_trapped_wave_idx", 0.0).clip(0.0, 5000.0)
+
     # Step-normalized 1-step ramp rates within each (station_id, init_time_utc) trajectory
     traj_grp = out.groupby(["station_id", "init_time_utc"], sort=False)
     dt_prev = (out["lead_hours"] - traj_grp["lead_hours"].shift(1)).fillna(1.0).clip(lower=1.0)
@@ -424,14 +528,20 @@ def build_features(
     cols_m3 = ["nwp_gust_10m", "nwp_temp_2m", "nwp_mslp", "geo_wspd_mph"]
     if has_dlwrf:
         cols_m3.append("nwp_dlwrf")
+    if has_bufkit_dataset:
+        cols_m3.append("snd_wspd_3850m")
     if has_upper_air:
         cols_m3.append("nwp_wspd_700")
 
     cols_p3 = ["nwp_gust_10m", "geo_wspd_mph"]
+    if has_bufkit_dataset:
+        cols_p3.append("snd_wspd_3850m")
     if has_upper_air:
         cols_p3.append("nwp_wspd_700")
 
     cols_m6 = ["nwp_mslp", "geo_wspd_mph"]
+    if has_bufkit_dataset:
+        cols_m6.extend(["snd_wspd_3850m", "snd_u_ne_3850m"])
     if has_upper_air and _has_real_col(out, "nwp_gph_700", min_valid_frac=0.50):
         cols_m6.append("nwp_gph_700")
     if has_upper_air and _has_real_col(out, "nwp_gph_500", min_valid_frac=0.50):
@@ -460,7 +570,15 @@ def build_features(
     if has_dlwrf:
         out["dlwrf_tendency_3h"] = out["nwp_dlwrf"] - off_m3["nwp_dlwrf_off-3"].fillna(out["nwp_dlwrf"])
 
-    # Surface shear, direction, & San Francisco Peaks NE lee-side terrain interactions
+    if has_bufkit_dataset:
+        w3850 = out["snd_wspd_3850m"]
+        w3850_m3 = off_m3["snd_wspd_3850m_off-3"].fillna(w3850)
+        w3850_p3 = off_p3["snd_wspd_3850m_off+3"].fillna(w3850)
+        out["snd_wspd_3850m_win6_max"] = np.maximum(np.maximum(w3850_m3, w3850), w3850_p3)
+        out["snd_wspd_3850m_delta_6h"] = w3850 - off_m6["snd_wspd_3850m_off-6"].fillna(w3850)
+        out["snd_u_ne_3850m_delta_6h"] = out["snd_u_ne_3850m"] - off_m6["snd_u_ne_3850m_off-6"].fillna(out["snd_u_ne_3850m"])
+
+    # Surface shear, direction, & San Francisco Peaks NNE/NE lee-side terrain interactions
     out["gust_factor_nwp"] = gust10 / (spd10 + 1.0)
     out["wind_shear_80_10"] = spd80 - spd10
     out["ratio_80_10"] = spd80 / np.maximum(spd10, 0.5)
@@ -469,7 +587,7 @@ def build_features(
     out["dir_sin"] = np.sin(rad10)
     out["dir_cos"] = np.cos(rad10)
 
-    ne_rad = np.deg2rad(_circ_diff_deg(dir_deg, 45.0))
+    ne_rad = np.deg2rad(_circ_diff_deg(dir_deg, 35.0))
     out["ne_flow_alignment"] = np.cos(ne_rad)
     out["ne_lee_mask"] = np.clip(out["ne_flow_alignment"], 0.0, 1.0)
     out["ne_lee_gust_potential"] = out["ne_lee_mask"] * gust10
@@ -493,13 +611,15 @@ def build_features(
     # Default wind anchor (overwritten by leak-free trained multi-predictor anchor in train.py)
     out["wind_anchor_mph"] = gust10.copy()
 
-    # Upgraded High-Wind Specialist gate signal combining local ridge peak & regional synoptic forcing
+    # Upgraded High-Wind Specialist gate signal combining surface, neighborhood, synoptic, & BUFKIT crest forcing
     gate_sig = np.maximum(np.maximum(gust10, gust_nbhd_max), np.maximum(spd80, 0.75 * geo_wspd))
     if has_spd100:
         gate_sig = np.maximum(gate_sig, out["nwp_speed_100m"])
+    if has_bufkit_dataset:
+        gate_sig = np.maximum(gate_sig, np.maximum(0.90 * out["snd_wspd_3850m"], out["snd_bufkit_gust_mph"]))
     out["wind_gate_signal_mph"] = gate_sig
 
-    # Optional real upper-air physics (only built when genuine pressure_level data was pulled)
+    # Optional virtual upper-air physics (only built when explicitly opted into --upper-air)
     if has_upper_air:
         w700 = _num_col(out, "nwp_wspd_700", spd80)
         w850 = _num_col(out, "nwp_wspd_850", w700)
@@ -527,8 +647,8 @@ def build_features(
         out["wdir_600_sin"] = np.sin(np.deg2rad(d600))
         out["wdir_600_cos"] = np.cos(np.deg2rad(d600))
 
-        ne_cos_700 = np.cos(np.deg2rad(_circ_diff_deg(d700, 45.0)))
-        ne_cos_600 = np.cos(np.deg2rad(_circ_diff_deg(d600, 45.0)))
+        ne_cos_700 = np.cos(np.deg2rad(_circ_diff_deg(d700, 35.0)))
+        ne_cos_600 = np.cos(np.deg2rad(_circ_diff_deg(d600, 35.0)))
         out["ne_flow_700_mph"] = ne_cos_700 * w700
         out["ne_flow_600_mph"] = ne_cos_600 * w600
         out["cross_barrier_700_abs"] = np.abs(ne_cos_700) * w700

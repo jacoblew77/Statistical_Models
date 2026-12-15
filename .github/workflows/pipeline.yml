@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       retrain:
-        description: "Train models from scratch on NOAA AWS Zarr"
+        description: "Train models from scratch on NOAA AWS Zarr + BUFKIT"
         required: false
         default: true
         type: boolean
@@ -44,9 +44,19 @@ on:
           - hrrr
           - gfs
       no_upper_air:
-        description: "Skip virtual pressure-level pull (fast core-only parity path)"
+        description: "Skip slow virtual Zarr pressure-level pull (BUFKIT soundings always active)"
         required: false
         default: true
+        type: boolean
+      force_refresh_cache:
+        description: "Ignore restored Parquet cache and rebuild historical datasets from scratch"
+        required: false
+        default: false
+        type: boolean
+      dev_skip_live:
+        description: "Fast dev mode: skip live forecast & replay export (~2-3 min warm cache runs)"
+        required: false
+        default: false
         type: boolean
 
 permissions:
@@ -55,6 +65,9 @@ permissions:
 concurrency:
   group: az-wind-mos-pipeline
   cancel-in-progress: false
+
+env:
+  CACHE_SCHEMA_VERSION: v4_bufkit_gfs_fix
 
 jobs:
   run-mos:
@@ -75,7 +88,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run NOAA Zarr Wind MOS Pipeline
+      - name: Restore incremental Parquet data cache
+        if: ${{ inputs.force_refresh_cache != true }}
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: mos-data-${{ env.CACHE_SCHEMA_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mos-data-${{ env.CACHE_SCHEMA_VERSION }}-
+
+      - name: Run NOAA Zarr + BUFKIT Wind MOS Pipeline
         env:
           SYNOPTIC_TOKEN: ${{ secrets.SYNOPTIC_TOKEN }}
           LGBM_N_JOBS: "4"
@@ -95,7 +117,20 @@ jobs:
           else
             ARGS+=("--no-upper-air")
           fi
+          if [[ "${{ inputs.force_refresh_cache }}" == "true" ]]; then
+            ARGS+=("--force-refresh-cache")
+          fi
+          if [[ "${{ inputs.dev_skip_live }}" == "true" ]]; then
+            ARGS+=("--dev-skip-live")
+          fi
           python src/pipeline.py "${ARGS[@]}"
+
+      - name: Save updated incremental Parquet data cache
+        if: ${{ success() }}
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: mos-data-${{ env.CACHE_SCHEMA_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload evaluation report artifact
         if: always()
@@ -114,7 +149,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "Update NOAA Zarr MOS forecasts & metrics [skip ci]"
+            git commit -m "Update NOAA Zarr + BUFKIT MOS forecasts & metrics [skip ci]"
             git pull --rebase origin main
             git push origin main
           fi

@@ -8,6 +8,7 @@ import xarray as xr
 import zarr
 from pyproj import CRS, Transformer
 
+from cache_utils import merge_and_trim_df
 from progress import log_progress
 
 MPS_TO_MPH = 2.23693629
@@ -33,6 +34,7 @@ MODEL_SPECS = {
         "virtual_dataset": "noaa-hrrr-forecast-48-hour-virtual",
         "max_lead_hours": 48,
         "live_probe_lead_hours": 24,
+        "min_hourly_replay_steps": 36,
         "projected_xy": True,
         "nbhd_radius": 2,  # 5x5 grid cells (~15x15 km)
         "single_lead_chunk": True,  # HRRR core chunks all 49 lead hours together
@@ -44,6 +46,7 @@ MODEL_SPECS = {
         "virtual_dataset": "noaa-gfs-forecast-virtual",
         "max_lead_hours": 120,  # Purely hourly 0..120h (5 days)
         "live_probe_lead_hours": 48,
+        "min_hourly_replay_steps": 90,
         "projected_xy": False,
         "nbhd_radius": 1,  # 3x3 grid cells (~75x75 km)
         "single_lead_chunk": False,
@@ -102,6 +105,7 @@ MODEL_ALLOWED_CORE_KEYS = {
         "rh2m",
         "mslp",
         "swrad",
+        "dlwrf",  # Present in noaa-gfs-forecast
         "tcc",
         "ceiling",
         "t80",
@@ -377,7 +381,6 @@ def _nanmax_last2(arr_4d: np.ndarray) -> np.ndarray:
 
 
 def _extract_points_from_box(arr_4d: np.ndarray, rel_rows: list[int], rel_cols: list[int]) -> np.ndarray:
-    """Extract `(init_time, lead_time, station)` exact station cells from `(init_time, lead_time, nr, nc)`."""
     return arr_4d[:, :, rel_rows, rel_cols]
 
 
@@ -387,7 +390,6 @@ def _extract_nbhd_max_from_box(
     rel_cols: list[int],
     radius: int,
 ) -> np.ndarray:
-    """Compute local `(2r+1)x(2r+1)` neighborhood max for each station inside the loaded bounding box."""
     ni, nl, nr, nc = arr_4d.shape
     ns = len(rel_rows)
     out = np.full((ni, nl, ns), np.nan, dtype=float)
@@ -415,6 +417,26 @@ def _resolve_core_vars(
     return resolved
 
 
+def _summarize_fallbacks(model_key: str, resolved_vars: dict[str, str]) -> list[str]:
+    fallbacks: list[str] = []
+    if "gust_sfc" not in resolved_vars:
+        fallbacks.append("gust_sfc->nwp_speed_10m")
+    if "u80" not in resolved_vars or "v80" not in resolved_vars:
+        if "u100" in resolved_vars and "v100" in resolved_vars:
+            fallbacks.append("wind_80m->wind_100m")
+        else:
+            fallbacks.append("wind_80m->wind_10m")
+    if model_key == "gfs" or "td2m" not in resolved_vars:
+        if "rh2m" in resolved_vars:
+            fallbacks.append("td2m->magnus(t2m,rh2m)")
+        else:
+            fallbacks.append("td2m->NaN")
+    missing_allowed = sorted(MODEL_ALLOWED_CORE_KEYS[model_key] - set(resolved_vars.keys()) - {"gust_sfc", "td2m"})
+    for mk in missing_allowed:
+        fallbacks.append(f"{mk}->absent")
+    return fallbacks
+
+
 def _extract_core_batches(
     ds_core: xr.Dataset,
     stations: list[dict],
@@ -424,7 +446,7 @@ def _extract_core_batches(
     batch_size: int,
     allowed_logical_keys: set[str] | None = None,
     progress_ctx: dict | None = None,
-) -> tuple[pd.DataFrame, dict[str, str]]:
+) -> tuple[pd.DataFrame, dict[str, str], list[str]]:
     spec = MODEL_SPECS[model_key]
     geom = _build_station_geometry(
         ds_core,
@@ -443,6 +465,7 @@ def _extract_core_batches(
     rot_angles = geom["rot_angles"]
 
     resolved_vars = _resolve_core_vars(ds_core, model_key, allowed_logical_keys=allowed_logical_keys)
+    fallback_vars = _summarize_fallbacks(model_key, resolved_vars)
     var_list = sorted(set(resolved_vars.values()))
     geo_var_list = sorted({resolved_vars[k] for k in ("mslp", "t2m") if k in resolved_vars})
 
@@ -458,11 +481,11 @@ def _extract_core_batches(
         rel_lead_idx = None
         lead_hours_sel = lead_all[lead_indices]
 
+    has_real_gust_flag = 1 if "gust_sfc" in resolved_vars else 0
     frames = []
     for b_start in range(0, len(init_values), batch_size):
         b_inits = init_values[b_start : b_start + batch_size]
 
-        # 1. Single contiguous bounding-box read for station points + local 5x5 / 3x3 neighborhoods
         if use_contiguous_slice:
             sub_box = (
                 ds_core[var_list]
@@ -478,7 +501,6 @@ def _extract_core_batches(
 
         loaded = loaded.transpose("init_time", "lead_time", row_dim, col_dim)
 
-        # 2. Regional 4-point cross-stencil read for synoptic geostrophic wind & thermal gradient
         loaded_geo = None
         if geo_var_list:
             if use_contiguous_slice:
@@ -502,6 +524,7 @@ def _extract_core_batches(
             loaded_geo = loaded_geo.transpose("init_time", "lead_time", "stencil")
 
         ni, nl, ns = len(b_inits), len(lead_hours_sel), len(sids)
+        n_rows = ni * nl * ns
 
         init_utc = pd.to_datetime(b_inits, utc=True)
         init_grid = np.repeat(init_utc.values, nl * ns)
@@ -513,9 +536,9 @@ def _extract_core_batches(
             "nwp_model": model_key,
             "init_time_utc": pd.to_datetime(init_grid, utc=True),
             "lead_hours": lead_grid.astype(float),
+            "nwp_has_raw_gust": np.full(n_rows, has_real_gust_flag, dtype=np.int8),
         }
 
-        # 10m winds (box -> exact station points)
         if "u10" in resolved_vars and "v10" in resolved_vars:
             u10_box = loaded[resolved_vars["u10"]].to_numpy().astype(float)
             v10_box = loaded[resolved_vars["v10"]].to_numpy().astype(float)
@@ -531,7 +554,6 @@ def _extract_core_batches(
         data["nwp_speed_10m"] = spd10.reshape(-1)
         data["nwp_dir_10m"] = dir10.reshape(-1)
 
-        # Surface gust + local neighborhood max & spread
         if "gust_sfc" in resolved_vars:
             gust_box_mph = loaded[resolved_vars["gust_sfc"]].to_numpy().astype(float) * MPS_TO_MPH
             gust_pt = _extract_points_from_box(gust_box_mph, rel_rows, rel_cols)
@@ -549,7 +571,6 @@ def _extract_core_batches(
         data["nwp_gust_nbhd_max"] = gust_nbhd_max.reshape(-1)
         data["nwp_gust_nbhd_spread"] = gust_nbhd_spread.reshape(-1)
 
-        # 100m & 80m winds + 80m local neighborhood max
         spd100 = None
         spd100_box_mph = None
         if "u100" in resolved_vars and "v100" in resolved_vars:
@@ -583,13 +604,12 @@ def _extract_core_batches(
         data["nwp_speed_80m"] = spd80.reshape(-1)
         data["nwp_spd80_nbhd_max"] = spd80_nbhd_max.reshape(-1)
 
-        # Surface thermodynamics, moisture, clouds, radiation, & pressure
         if "t2m" in resolved_vars:
             da_t = loaded[resolved_vars["t2m"]]
             t2m_pt = _extract_points_from_box(da_t.to_numpy().astype(float), rel_rows, rel_cols)
             t2m_f = _to_fahrenheit(t2m_pt, da_t.attrs.get("units")).reshape(-1)
         else:
-            t2m_f = np.full(ni * nl * ns, np.nan)
+            t2m_f = np.full(n_rows, np.nan)
         data["nwp_temp_2m"] = t2m_f
 
         if "rh2m" in resolved_vars:
@@ -613,7 +633,7 @@ def _extract_core_batches(
             td_mag = _magnus_dewpoint_f(t2m_f, rh2m)
             td2m_f = np.where(np.isfinite(td2m_f), td2m_f, td_mag)
         elif td2m_f is None:
-            td2m_f = np.full(ni * nl * ns, np.nan)
+            td2m_f = np.full(n_rows, np.nan)
         data["nwp_dewpoint_2m"] = td2m_f
 
         if "mslp" in resolved_vars:
@@ -621,13 +641,13 @@ def _extract_core_batches(
             mslp_hpa = np.where(mslp_pt > 2000.0, mslp_pt / 100.0, mslp_pt)
             data["nwp_mslp"] = mslp_hpa.reshape(-1)
         else:
-            data["nwp_mslp"] = np.full(ni * nl * ns, 1013.25)
+            data["nwp_mslp"] = np.full(n_rows, 1013.25)
 
         if "swrad" in resolved_vars:
             sw_pt = _extract_points_from_box(loaded[resolved_vars["swrad"]].to_numpy().astype(float), rel_rows, rel_cols)
             data["nwp_swrad"] = np.clip(sw_pt, 0.0, 1365.0).reshape(-1)
         else:
-            data["nwp_swrad"] = np.zeros(ni * nl * ns)
+            data["nwp_swrad"] = np.zeros(n_rows)
 
         if "dlwrf" in resolved_vars:
             dlw_pt = _extract_points_from_box(loaded[resolved_vars["dlwrf"]].to_numpy().astype(float), rel_rows, rel_cols)
@@ -657,9 +677,8 @@ def _extract_core_batches(
             pwat_pt = _extract_points_from_box(loaded[resolved_vars["pwat"]].to_numpy().astype(float), rel_rows, rel_cols)
             data["nwp_pwat"] = np.clip(pwat_pt, 0.0, 100.0).reshape(-1)
 
-        # Synoptic geostrophic wind & horizontal thermal gradient (broadcast across all stations)
         if loaded_geo is not None and "mslp" in resolved_vars:
-            p_raw = loaded_geo[resolved_vars["mslp"]].to_numpy().astype(float)  # (ni, nl, 4) -> [N, S, E, W]
+            p_raw = loaded_geo[resolved_vars["mslp"]].to_numpy().astype(float)
             p_pa = np.where(p_raw > 2000.0, p_raw, p_raw * 100.0)
             p_n, p_s, p_e, p_w = p_pa[..., 0], p_pa[..., 1], p_pa[..., 2], p_pa[..., 3]
             ug_mps = -(p_n - p_s) / (GEO_RHO * GEO_F * geo_stencil["dy_m"])
@@ -675,10 +694,10 @@ def _extract_core_batches(
             data["geo_wspd_mph"] = np.repeat(geo_wspd_mph.reshape(-1), ns)
             data["geo_wdir_deg"] = np.repeat(geo_wdir_deg.reshape(-1), ns)
         else:
-            data["geo_u_mph"] = np.full(ni * nl * ns, np.nan)
-            data["geo_v_mph"] = np.full(ni * nl * ns, np.nan)
-            data["geo_wspd_mph"] = np.full(ni * nl * ns, np.nan)
-            data["geo_wdir_deg"] = np.full(ni * nl * ns, np.nan)
+            data["geo_u_mph"] = np.full(n_rows, np.nan)
+            data["geo_v_mph"] = np.full(n_rows, np.nan)
+            data["geo_wspd_mph"] = np.full(n_rows, np.nan)
+            data["geo_wdir_deg"] = np.full(n_rows, np.nan)
 
         if loaded_geo is not None and "t2m" in resolved_vars:
             da_gt = loaded_geo[resolved_vars["t2m"]]
@@ -688,7 +707,7 @@ def _extract_core_batches(
             grad_t = np.clip(np.hypot(dt_dx, dt_dy), 0.0, 40.0)
             data["geo_grad_t2m_f_per_100km"] = np.repeat(grad_t.reshape(-1), ns)
         else:
-            data["geo_grad_t2m_f_per_100km"] = np.full(ni * nl * ns, np.nan)
+            data["geo_grad_t2m_f_per_100km"] = np.full(n_rows, np.nan)
 
         frames.append(pd.DataFrame(data))
 
@@ -712,7 +731,7 @@ def _extract_core_batches(
 
     out = pd.concat(frames, ignore_index=True)
     out["valid_time_utc"] = out["init_time_utc"] + pd.to_timedelta(out["lead_hours"], unit="h")
-    return out, resolved_vars
+    return out, resolved_vars, fallback_vars
 
 
 def _attach_virtual_upper_air(
@@ -723,8 +742,8 @@ def _attach_virtual_upper_air(
     upper_air_stride_hours: int = 6,
 ) -> tuple[pd.DataFrame, list[str]]:
     """
-    Optional virtual pressure_level pull (850/700/600/500 hPa). Skipped by default during the
-    no-cache phase because virtual reads hit raw full-grid GRIB2 messages on S3.
+    Optional virtual pressure_level pull (850/700/600/500 hPa). Skipped by default because native-level
+    BUFKIT soundings provide higher vertical resolution at a tiny fraction of the download cost.
     """
     spec = MODEL_SPECS[model_key]
     v_id = spec["virtual_dataset"]
@@ -881,9 +900,16 @@ def _attach_virtual_upper_air(
         return core_df, []
 
 
-def _log_nwp_diagnostics(df: pd.DataFrame, model_key: str, elapsed_s: float, label: str) -> None:
+def _log_nwp_diagnostics(
+    df: pd.DataFrame,
+    model_key: str,
+    elapsed_s: float,
+    label: str,
+    resolved_vars: dict[str, str] | None = None,
+    fallback_vars: list[str] | None = None,
+) -> None:
     feat_cols = sorted(
-        c for c in df.columns if (c.startswith("nwp_") or c.startswith("geo_")) and c != "nwp_model"
+        c for c in df.columns if (c.startswith("nwp_") or c.startswith("geo_")) and c not in {"nwp_model", "nwp_has_raw_gust"}
     )
     miss_summary = {
         c: f"{100.0 * float(df[c].isna().mean()):.1f}%"
@@ -891,9 +917,11 @@ def _log_nwp_diagnostics(df: pd.DataFrame, model_key: str, elapsed_s: float, lab
         if df[c].isna().any()
     }
     n_inits = int(df["init_time_utc"].nunique()) if not df.empty else 0
+    res_part = f" | resolved={sorted(resolved_vars.keys())}" if resolved_vars is not None else ""
+    fb_part = f" | fallbacks={fallback_vars}" if fallback_vars else " | fallbacks=[]"
     print(
         f"[{model_key.upper()}_{label}] Extracted shape={df.shape} across {n_inits} init cycles in {elapsed_s:.1f}s "
-        f"| vars({len(feat_cols)})={feat_cols} | missing={miss_summary or '0%'}",
+        f"| vars({len(feat_cols)})={feat_cols}{res_part}{fb_part} | missing={miss_summary or '0%'}",
         flush=True,
     )
 
@@ -935,10 +963,11 @@ def fetch_historical_nwp(
     recent_full_hourly_days: int = 14,
     include_upper_air: bool = False,
     upper_air_stride_hours: int = 6,
+    cached_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """
     Fetch true (init_time, lead_time) historical forecast runs from NOAA AWS via dynamical-catalog,
-    including local spatial neighborhood maxima and 4-point synoptic geostrophic wind/thermal gradients.
+    with incremental cycle-level Parquet cache support so already-fetched cycles are skipped completely.
     """
     key = model_key.strip().lower()
     if key not in MODEL_SPECS:
@@ -946,10 +975,7 @@ def fetch_historical_nwp(
     spec = MODEL_SPECS[key]
     t0 = time.monotonic()
 
-    ds_core = _open_catalog_dataset(spec["core_dataset"])
-    all_inits_raw = ds_core.coords["init_time"].values
-    all_inits = pd.to_datetime(all_inits_raw, utc=True)
-
+    sids = [s["id"] for s in stations]
     now_utc = pd.Timestamp(datetime.now(timezone.utc))
     start_utc = now_utc - pd.Timedelta(days=max(2, int(days_back)))
     replay_cutoff = now_utc - pd.Timedelta(days=max(0, int(recent_full_hourly_days)))
@@ -958,13 +984,64 @@ def fetch_historical_nwp(
     if init_step not in {6, 12, 24}:
         init_step = 12
 
+    # Inspect usable cached cycles (verify all stations & Iteration-4 columns exist in cache)
+    usable_cache = pd.DataFrame()
+    cached_any_inits: set[pd.Timestamp] = set()
+    cached_hourly_inits: set[pd.Timestamp] = set()
+
+    required_cache_cols = {"station_id", "init_time_utc", "lead_hours", "nwp_has_raw_gust", "geo_wspd_mph", "nwp_dlwrf"}
+    if cached_df is not None and not cached_df.empty and required_cache_cols.issubset(set(cached_df.columns)):
+        if set(sids).issubset(set(cached_df["station_id"].astype(str).unique())):
+            usable_cache = cached_df[cached_df["station_id"].isin(sids)].copy()
+            usable_cache["init_time_utc"] = pd.to_datetime(usable_cache["init_time_utc"], utc=True)
+
+            # Check per-init lead counts per station so partial/strided cycles get upgraded if inside replay window
+            per_st_counts = usable_cache.groupby(["init_time_utc", "station_id"])["lead_hours"].nunique().unstack(fill_value=0)
+            min_steps = per_st_counts.min(axis=1)
+            cached_any_inits = set(min_steps[min_steps >= 10].index)
+            cached_hourly_inits = set(min_steps[min_steps >= int(spec["min_hourly_replay_steps"])].index)
+
+    ds_core = _open_catalog_dataset(spec["core_dataset"])
+    all_inits_raw = ds_core.coords["init_time"].values
+    all_inits = pd.to_datetime(all_inits_raw, utc=True)
+
     older_mask = (all_inits >= start_utc) & (all_inits < replay_cutoff) & ((all_inits.hour % init_step) == 0)
     recent_mask = (all_inits >= replay_cutoff) & (all_inits <= now_utc) & ((all_inits.hour % 6) == 0)
 
-    older_inits = all_inits_raw[older_mask]
-    recent_inits = all_inits_raw[recent_mask]
-    if len(older_inits) == 0 and len(recent_inits) == 0:
+    target_older_pd = all_inits[older_mask]
+    target_older_raw = all_inits_raw[older_mask]
+    target_recent_pd = all_inits[recent_mask]
+    target_recent_raw = all_inits_raw[recent_mask]
+
+    if len(target_older_raw) == 0 and len(target_recent_raw) == 0:
         raise RuntimeError(f"No {key.upper()} init cycles found between {start_utc} and {now_utc}.")
+
+    # Filter out cycles already satisfied in cache
+    miss_older_mask = np.array([ts not in cached_any_inits for ts in target_older_pd], dtype=bool)
+    miss_recent_mask = np.array([ts not in cached_hourly_inits for ts in target_recent_pd], dtype=bool)
+
+    older_inits = target_older_raw[miss_older_mask]
+    recent_inits = target_recent_raw[miss_recent_mask]
+
+    resolved_vars = _resolve_core_vars(ds_core, key)
+    fallback_vars = _summarize_fallbacks(key, resolved_vars)
+
+    if len(older_inits) == 0 and len(recent_inits) == 0 and not usable_cache.empty:
+        trimmed = merge_and_trim_df(
+            usable_cache,
+            [],
+            key_cols=["station_id", "init_time_utc", "lead_hours"],
+            time_col="init_time_utc",
+            cutoff_utc=start_utc,
+            sort_cols=["station_id", "init_time_utc", "lead_hours"],
+        )
+        print(
+            f"[{key.upper()}_HIST] 100% cache hit: {len(trimmed):,} rows across "
+            f"{trimmed['init_time_utc'].nunique()} cycles (0 Zarr batches fetched).",
+            flush=True,
+        )
+        _log_nwp_diagnostics(trimmed, key, time.monotonic() - t0, label="HIST_CACHE", resolved_vars=resolved_vars, fallback_vars=fallback_vars)
+        return trimmed
 
     lead_all = _lead_coord_to_hours(ds_core.coords["lead_time"])
     max_lead = float(spec["max_lead_hours"])
@@ -978,9 +1055,10 @@ def fetch_historical_nwp(
     total_batches = max(1, n_batches_old + n_batches_rec)
     total_inits = len(older_inits) + len(recent_inits)
 
+    cache_note = f" (reusing {len(cached_any_inits)} cached cycles)" if len(cached_any_inits) else ""
     print(
         f"[{key.upper()}_HIST] Fetching {total_inits} init cycles ({len(older_inits)} older @{init_step}h/stride={stride}h "
-        f"+ {len(recent_inits)} replay @6h/1h) in {total_batches} batches...",
+        f"+ {len(recent_inits)} replay @6h/1h) in {total_batches} batches{cache_note}...",
         flush=True,
     )
     progress_ctx = {
@@ -993,9 +1071,9 @@ def fetch_historical_nwp(
         "log_every": max(1, total_batches // 8),
     }
 
-    parts = []
+    new_parts = []
     if len(older_inits) > 0:
-        df_old, _ = _extract_core_batches(
+        df_old, resolved_vars, fallback_vars = _extract_core_batches(
             ds_core,
             stations,
             key,
@@ -1004,9 +1082,9 @@ def fetch_historical_nwp(
             batch_size=batch_sz,
             progress_ctx=progress_ctx,
         )
-        parts.append(df_old)
+        new_parts.append(df_old)
     if len(recent_inits) > 0:
-        df_rec, _ = _extract_core_batches(
+        df_rec, resolved_vars, fallback_vars = _extract_core_batches(
             ds_core,
             stations,
             key,
@@ -1015,27 +1093,32 @@ def fetch_historical_nwp(
             batch_size=batch_sz,
             progress_ctx=progress_ctx,
         )
-        parts.append(df_rec)
+        new_parts.append(df_rec)
 
-    df = pd.concat(parts, ignore_index=True)
-
-    if include_upper_air:
+    new_df = pd.concat(new_parts, ignore_index=True) if new_parts else pd.DataFrame()
+    if include_upper_air and not new_df.empty:
         all_sel_raw = np.concatenate([older_inits, recent_inits])
-        df, _ = _attach_virtual_upper_air(
-            df,
+        new_df, _ = _attach_virtual_upper_air(
+            new_df,
             stations=stations,
             model_key=key,
             init_values=all_sel_raw,
             upper_air_stride_hours=upper_air_stride_hours,
         )
 
-    df = (
-        df.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"])
-        .sort_values(["station_id", "init_time_utc", "lead_hours"])
-        .reset_index(drop=True)
+    if not new_df.empty:
+        new_df = new_df.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"])
+
+    df = merge_and_trim_df(
+        usable_cache,
+        [new_df] if not new_df.empty else [],
+        key_cols=["station_id", "init_time_utc", "lead_hours"],
+        time_col="init_time_utc",
+        cutoff_utc=start_utc,
+        sort_cols=["station_id", "init_time_utc", "lead_hours"],
     )
 
-    _log_nwp_diagnostics(df, key, time.monotonic() - t0, label="HIST")
+    _log_nwp_diagnostics(df, key, time.monotonic() - t0, label="HIST", resolved_vars=resolved_vars, fallback_vars=fallback_vars)
     return df
 
 
@@ -1055,7 +1138,8 @@ def fetch_live_nwp(
     min_valid_steps = 24 if key == "hrrr" else 48
 
     ds_core = _open_catalog_dataset(spec["core_dataset"])
-    canonical_logical = set(_resolve_core_vars(ds_core, key).keys())
+    canonical_resolved = _resolve_core_vars(ds_core, key)
+    canonical_logical = set(canonical_resolved.keys())
 
     ds_candidates = []
     try:
@@ -1068,11 +1152,12 @@ def fetch_live_nwp(
     chosen_init_utc: pd.Timestamp | None = None
     chosen_raw_init = None
     chosen_source = "core"
+    chosen_resolved: dict[str, str] = canonical_resolved
+    chosen_fallbacks: list[str] = _summarize_fallbacks(key, canonical_resolved)
 
     for src_name, ds in ds_candidates:
         all_inits_raw = ds.coords["init_time"].values
         all_inits_pd = pd.to_datetime(all_inits_raw, utc=True)
-        # Only 6-hourly synoptic cycles (00Z/06Z/12Z/18Z) run out to 48h (HRRR) and 120h (GFS)
         syn_mask = (all_inits_pd.hour % 6) == 0
         cand_raw = all_inits_raw[syn_mask][-6:]
 
@@ -1085,7 +1170,7 @@ def fetch_live_nwp(
             if not _probe_live_cycle_ready(ds, stations, key, raw_init, probe_idx, ds_resolved):
                 continue
             try:
-                sub_df, _ = _extract_core_batches(
+                sub_df, res_v, fb_v = _extract_core_batches(
                     ds,
                     stations,
                     key,
@@ -1103,6 +1188,8 @@ def fetch_live_nwp(
                         chosen_raw_init = raw_init
                         chosen_df = valid_sub.copy()
                         chosen_source = src_name
+                        chosen_resolved = res_v
+                        chosen_fallbacks = fb_v
                     break
             except Exception:
                 continue
@@ -1128,6 +1215,14 @@ def fetch_live_nwp(
         "run_init_utc": chosen_init_utc.isoformat(),
         "run_cycle_z": f"{chosen_init_utc.strftime('%H')}Z",
         "horizon_hours": int(chosen_df["lead_hours"].max()),
+        "raw_gust_is_real": bool("gust_sfc" in chosen_resolved),
     }
-    _log_nwp_diagnostics(chosen_df, key, time.monotonic() - t0, label=f"LIVE_{meta['run_cycle_z']}")
+    _log_nwp_diagnostics(
+        chosen_df,
+        key,
+        time.monotonic() - t0,
+        label=f"LIVE_{meta['run_cycle_z']}",
+        resolved_vars=chosen_resolved,
+        fallback_vars=chosen_fallbacks,
+    )
     return chosen_df, meta

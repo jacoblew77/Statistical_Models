@@ -13,15 +13,36 @@ from train import apply_bundle_predict
 REPLAY_HORIZON_HOURS = {"hrrr": 48, "gfs": 120}
 
 
+def _dominant_raw_source(feat_df: pd.DataFrame, model_key: str) -> str:
+    if feat_df is not None and not feat_df.empty and "raw_gust_source" in feat_df.columns:
+        modes = feat_df["raw_gust_source"].dropna().mode()
+        if not modes.empty:
+            return str(modes.iloc[0])
+    return "zarr_gust" if model_key.lower() == "hrrr" else "zarr_10m_wind"
+
+
+def _format_raw_gust_label(model_key: str, source: str) -> str:
+    m = model_key.upper()
+    if source == "zarr_gust":
+        return f"Raw {m} Surface Gust"
+    if source == "bufkit_gust":
+        return f"Raw {m} Gust (BUFKIT)"
+    return f"Raw {m} 10m Wind"
+
+
 def _score_live_forecast(
     live_nwp_df: pd.DataFrame,
     stations: list[dict],
     bundle: dict,
     recent_obs_df: pd.DataFrame,
-) -> dict[str, list[dict]]:
+    model_key: str,
+) -> tuple[dict[str, list[dict]], str, str]:
     """Score the active operational HRRR (48h) or GFS (120h) forecast trajectory."""
     feat_df = build_features(live_nwp_df, stations, obs_df=recent_obs_df, is_live=True)
     q50, q10, q90 = apply_bundle_predict(bundle, feat_df)
+
+    raw_src = _dominant_raw_source(feat_df, model_key)
+    raw_lbl = _format_raw_gust_label(model_key, raw_src)
 
     feat_df["mos_gust_mph"] = np.round(q50, 1)
     feat_df["pred_q10_mph"] = np.round(q10, 1)
@@ -43,7 +64,7 @@ def _score_live_forecast(
             }
             for r in sub.itertuples(index=False)
         ]
-    return out_by_sid
+    return out_by_sid, raw_src, raw_lbl
 
 
 def _score_authentic_replays(
@@ -53,29 +74,34 @@ def _score_authentic_replays(
     full_obs_df: pd.DataFrame,
     replay_cutoff_utc: pd.Timestamp,
     model_key: str,
-) -> dict[str, dict[str, list[list]]]:
+) -> tuple[dict[str, dict[str, list[list]]], str, str]:
     """
     Score genuine archived (init_time_utc, lead_hours) runs from NOAA AWS Zarr over the replay window.
     No stitched analysis—each init key stores its true `[lead_int, mos, q10, q90, raw]` trajectory.
     """
+    fallback_src = "zarr_gust" if model_key.lower() == "hrrr" else "zarr_10m_wind"
+    fallback_lbl = _format_raw_gust_label(model_key, fallback_src)
     if hist_nwp_df is None or hist_nwp_df.empty:
-        return {}
+        return {}, fallback_src, fallback_lbl
 
     t_total = time.monotonic()
     tag = f"{model_key.upper()}_REPLAY"
 
     sub_nwp = hist_nwp_df[hist_nwp_df["init_time_utc"] >= replay_cutoff_utc].copy()
     if sub_nwp.empty:
-        return {}
+        return {}, fallback_src, fallback_lbl
 
     # Drop trailing incomplete cycles (< 12 valid steps)
     counts = sub_nwp.groupby(["station_id", "init_time_utc"])["lead_hours"].transform("count")
     sub_nwp = sub_nwp[counts >= 12].copy()
     if sub_nwp.empty:
-        return {}
+        return {}, fallback_src, fallback_lbl
 
     feat_df = build_features(sub_nwp, stations, obs_df=full_obs_df, is_live=False)
     q50, q10, q90 = apply_bundle_predict(bundle, feat_df)
+
+    raw_src = _dominant_raw_source(feat_df, model_key)
+    raw_lbl = _format_raw_gust_label(model_key, raw_src)
 
     feat_df["mos"] = np.round(q50, 1)
     feat_df["q10"] = np.round(q10, 1)
@@ -93,7 +119,6 @@ def _score_authentic_replays(
     total_groups = max(1, int(grouped.ngroups))
     log_every = max(1, total_groups // 4)
 
-    # Start serialization loop timer after feature building & inference so ETA is accurate
     t_loop = time.monotonic()
     for g_idx, ((sid, init_ms), grp) in enumerate(grouped, start=1):
         out_by_sid[str(sid)][str(int(init_ms))] = [
@@ -112,10 +137,10 @@ def _score_authentic_replays(
     n_inits = int(feat_df["init_ms"].nunique())
     print(
         f"[EXPORT_REPLAY] Scored {len(feat_df):,} authentic {model_key.upper()} rows across "
-        f"{n_inits} archived init runs in {time.monotonic() - t_total:.1f}s.",
+        f"{n_inits} archived init runs in {time.monotonic() - t_total:.1f}s | raw_series='{raw_lbl}'.",
         flush=True,
     )
-    return out_by_sid
+    return out_by_sid, raw_src, raw_lbl
 
 
 def export_web_data(
@@ -154,8 +179,10 @@ def export_web_data(
             .reset_index(drop=True)
         )
 
+    enriched_run_meta: dict[str, dict] = {k: dict(v) for k, v in (run_metadata or {}).items()}
     scored_live: dict[str, dict[str, list[dict]]] = {}
     scored_replay: dict[str, dict[str, dict[str, list[list]]]] = {}
+    replay_raw_meta: dict[str, dict[str, str]] = {}
 
     for m_key in ("hrrr", "gfs"):
         m_path = Path(model_dir) / f"gust_mos_{m_key}.joblib"
@@ -167,17 +194,30 @@ def export_web_data(
         bundle = joblib.load(m_path)
         fc_df = live_forecasts.get(m_key)
         if fc_df is not None and not fc_df.empty:
-            scored_live[m_key] = _score_live_forecast(fc_df, stations, bundle, recent_obs_df)
+            live_by_sid, live_src, live_lbl = _score_live_forecast(
+                fc_df, stations, bundle, recent_obs_df, model_key=m_key
+            )
+            scored_live[m_key] = live_by_sid
+            if m_key in enriched_run_meta:
+                enriched_run_meta[m_key]["raw_gust_source"] = live_src
+                enriched_run_meta[m_key]["raw_gust_label"] = live_lbl
         else:
             scored_live[m_key] = {}
 
         h_nwp = (hist_nwp_by_model or {}).get(m_key)
         if h_nwp is not None and not h_nwp.empty:
-            scored_replay[m_key] = _score_authentic_replays(
+            rep_by_sid, rep_src, rep_lbl = _score_authentic_replays(
                 h_nwp, stations, bundle, full_obs, replay_cutoff, model_key=m_key
             )
+            scored_replay[m_key] = rep_by_sid
+            replay_raw_meta[m_key] = {"raw_gust_source": rep_src, "raw_gust_label": rep_lbl}
         else:
             scored_replay[m_key] = {}
+            fb_src = "zarr_gust" if m_key == "hrrr" else "zarr_10m_wind"
+            replay_raw_meta[m_key] = {
+                "raw_gust_source": fb_src,
+                "raw_gust_label": _format_raw_gust_label(m_key, fb_src),
+            }
 
     default_key = "hrrr" if scored_live.get("hrrr") else "gfs"
     epoch = pd.Timestamp("1970-01-01", tz="UTC")
@@ -215,7 +255,7 @@ def export_web_data(
             "station_role": st["station_role"],
             "default_model_key": default_key,
             "model_updated_utc": updated_iso,
-            "model_runs": run_metadata,
+            "model_runs": enriched_run_meta,
             "subhourly_obs": live_obs_pts,
             "models": {
                 "hrrr": hrrr_fc,
@@ -234,6 +274,9 @@ def export_web_data(
             obs_g = np.round(st_robs["obs_gust_mph"].to_numpy(dtype=float), 1)
             replay_obs_pts = [[int(t), float(g)] for t, g in zip(obs_ms, obs_g)]
 
+        hrrr_rm = replay_raw_meta.get("hrrr", {})
+        gfs_rm = replay_raw_meta.get("gfs", {})
+
         replay_payload = {
             "station_id": sid,
             "replay_days": int(replay_days),
@@ -242,10 +285,14 @@ def export_web_data(
             "models": {
                 "hrrr": {
                     "horizon_hours": REPLAY_HORIZON_HOURS["hrrr"],
+                    "raw_gust_source": hrrr_rm.get("raw_gust_source", "zarr_gust"),
+                    "raw_gust_label": hrrr_rm.get("raw_gust_label", "Raw HRRR Surface Gust"),
                     "inits": scored_replay.get("hrrr", {}).get(sid, {}),
                 },
                 "gfs": {
                     "horizon_hours": REPLAY_HORIZON_HOURS["gfs"],
+                    "raw_gust_source": gfs_rm.get("raw_gust_source", "zarr_10m_wind"),
+                    "raw_gust_label": gfs_rm.get("raw_gust_label", "Raw GFS 10m Wind"),
                     "inits": scored_replay.get("gfs", {}).get(sid, {}),
                 },
             },
@@ -271,7 +318,7 @@ def export_web_data(
     index_payload = {
         "model_updated_utc": updated_iso,
         "default_model_key": default_key,
-        "model_runs": run_metadata,
+        "model_runs": enriched_run_meta,
         "stations": index_items,
     }
     (out_root / "stations_index.json").write_text(json.dumps(index_payload, indent=2), encoding="utf-8")

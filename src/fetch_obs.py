@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import requests
 
+from cache_utils import compute_missing_date_ranges, merge_and_trim_df
 from progress import log_progress
 
 SYNOPTIC_TIMESERIES_URL = "https://api.synopticdata.com/v2/stations/timeseries"
@@ -146,29 +147,34 @@ def apply_stage1_obs_qc(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     return cleaned, stats
 
 
-def fetch_historical_obs(
+def fetch_historical_obs_range(
     station_ids: list[str],
-    days_back: int = 365,
+    start_utc: pd.Timestamp,
+    end_utc: pd.Timestamp,
     chunk_days: int = 14,
     polite_delay_s: float = 0.5,
 ) -> pd.DataFrame:
-    """Polite 14-day chunked Synoptic sub-hourly pull across stations with periodic progress bars."""
+    """Polite chunked Synoptic sub-hourly pull for an explicit `[start_utc, end_utc]` window."""
     token = _get_synoptic_token()
-    now_utc = datetime.now(timezone.utc)
-    days_clamped = max(1, int(days_back))
+    s_dt = pd.Timestamp(start_utc).tz_convert("UTC") if pd.Timestamp(start_utc).tzinfo else pd.Timestamp(start_utc, tz="UTC")
+    e_dt = pd.Timestamp(end_utc).tz_convert("UTC") if pd.Timestamp(end_utc).tzinfo else pd.Timestamp(end_utc, tz="UTC")
+    if e_dt <= s_dt:
+        return pd.DataFrame(columns=["station_id", "obs_time_utc", "hour_utc", "obs_gust_mph", "obs_speed_mph"])
+
     chunk_clamped = max(1, int(chunk_days))
-    start_utc = now_utc - timedelta(days=days_clamped)
-    total_chunks = max(1, math.ceil(days_clamped / chunk_clamped))
+    span_days = max(0.01, (e_dt - s_dt).total_seconds() / 86400.0)
+    total_chunks = max(1, math.ceil(span_days / chunk_clamped))
     log_every = max(1, total_chunks // 6)
 
     frames = []
-    cur = start_utc
+    cur = s_dt.to_pydatetime()
+    end_py = e_dt.to_pydatetime()
     call_count = 0
     total_rows_raw = 0
     t0 = time.monotonic()
 
-    while cur < now_utc:
-        nxt = min(cur + timedelta(days=chunk_clamped), now_utc)
+    while cur < end_py:
+        nxt = min(cur + timedelta(days=chunk_clamped), end_py)
         params = {
             "token": token,
             "stid": ",".join(station_ids),
@@ -185,7 +191,7 @@ def fetch_historical_obs(
             frames.append(part)
             total_rows_raw += len(part)
 
-        if call_count == 1 or call_count % log_every == 0 or nxt >= now_utc:
+        if call_count == 1 or call_count % log_every == 0 or nxt >= end_py:
             log_progress(
                 "OBS_HIST",
                 call_count,
@@ -195,11 +201,11 @@ def fetch_historical_obs(
             )
 
         cur = nxt
-        if cur < now_utc:
+        if cur < end_py:
             time.sleep(polite_delay_s)
 
     if not frames:
-        raise RuntimeError("No sub-hourly observations returned from Synoptic.")
+        return pd.DataFrame(columns=["station_id", "obs_time_utc", "hour_utc", "obs_gust_mph", "obs_speed_mph"])
 
     combined = (
         pd.concat(frames, ignore_index=True)
@@ -216,11 +222,84 @@ def fetch_historical_obs(
     }
     cleaned = cleaned.drop(columns=["_gust_from_speed"], errors="ignore")
     print(
-        f"[OBS] Pulled {len(cleaned):,} QC-cleaned sub-hourly rows ({days_clamped}d, {call_count} calls in {elapsed:.1f}s) "
+        f"[OBS] Pulled {len(cleaned):,} QC-cleaned sub-hourly rows ({span_days:.1f}d, {call_count} calls in {elapsed:.1f}s) "
         f"| counts={counts} | sustained_fallback={fallback_counts} | stage1_qc={qc_stats}",
         flush=True,
     )
     return cleaned
+
+
+def fetch_historical_obs(
+    station_ids: list[str],
+    days_back: int = 365,
+    chunk_days: int = 14,
+    polite_delay_s: float = 0.5,
+    cached_df: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """
+    Fetch historical sub-hourly observations with incremental cache support.
+    If `cached_df` already covers the target window (for all requested stations), fetches 0 rows.
+    """
+    now_utc = pd.Timestamp(datetime.now(timezone.utc))
+    start_utc = now_utc - pd.Timedelta(days=max(1, int(days_back)))
+
+    usable_cache = pd.DataFrame()
+    if cached_df is not None and not cached_df.empty:
+        cached_sids = set(cached_df["station_id"].astype(str).unique())
+        if set(station_ids).issubset(cached_sids):
+            usable_cache = cached_df[cached_df["station_id"].isin(station_ids)].copy()
+
+    missing_ranges = compute_missing_date_ranges(
+        usable_cache,
+        time_col="obs_time_utc",
+        target_start_utc=start_utc,
+        target_end_utc=now_utc,
+        overlap_hours=6,
+        freshness_tolerance_hours=2,
+    )
+
+    if not missing_ranges:
+        trimmed = merge_and_trim_df(
+            usable_cache,
+            [],
+            key_cols=["station_id", "obs_time_utc"],
+            time_col="obs_time_utc",
+            cutoff_utc=start_utc,
+            sort_cols=["station_id", "obs_time_utc"],
+        )
+        counts = trimmed.groupby("station_id")["obs_gust_mph"].count().to_dict()
+        print(f"[OBS] 100% cache hit: {len(trimmed):,} rows ready (0 API calls) | counts={counts}", flush=True)
+        return trimmed
+
+    new_frames = []
+    for r_start, r_end in missing_ranges:
+        span_h = (r_end - r_start).total_seconds() / 3600.0
+        print(
+            f"[OBS] Incremental fetch window: {r_start.strftime('%Y-%m-%d %H:%MZ')} -> "
+            f"{r_end.strftime('%Y-%m-%d %H:%MZ')} ({span_h / 24.0:.1f}d)",
+            flush=True,
+        )
+        part = fetch_historical_obs_range(
+            station_ids=station_ids,
+            start_utc=r_start,
+            end_utc=r_end,
+            chunk_days=chunk_days,
+            polite_delay_s=polite_delay_s,
+        )
+        if not part.empty:
+            new_frames.append(part)
+
+    merged = merge_and_trim_df(
+        usable_cache,
+        new_frames,
+        key_cols=["station_id", "obs_time_utc"],
+        time_col="obs_time_utc",
+        cutoff_utc=start_utc,
+        sort_cols=["station_id", "obs_time_utc"],
+    )
+    if merged.empty:
+        raise RuntimeError("No sub-hourly observations available after Synoptic fetch/cache merge.")
+    return merged
 
 
 def fetch_recent_obs(station_ids: list[str], lookback_hours: int = 36) -> pd.DataFrame:

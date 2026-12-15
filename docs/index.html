@@ -3,380 +3,456 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Northern Arizona Wind Gust MOS — NOAA Zarr Forecast & Replay</title>
+  <title>Northern Arizona Wind Gust MOS</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <style>
     :root {
-      --bg: #0f172a;
-      --panel: #1e293b;
-      --panel-2: #0b1220;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --border: #334155;
-      --obs: #f59e0b;
-      --fc: #22c55e;
-      --band: rgba(34, 197, 94, 0.17);
-      --raw: #38bdf8;
-      --accent: #3b82f6;
-      --initline: #93c5fd;
+      --bg: #070d19;
+      --panel: #0e1627;
+      --panel-2: #131d33;
+      --border: #1e2d4a;
+      --text: #e6eefc;
+      --muted: #8ea1c2;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --orange: #f59e0b;
+      --pill-bg: #162440;
+      --btn-bg: #172542;
+      --btn-hover: #21345c;
     }
+
     * { box-sizing: border-box; }
+
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
+      line-height: 1.45;
     }
-    header {
-      padding: 14px 22px;
-      border-bottom: 1px solid var(--border);
+
+    .container {
+      max-width: 1460px;
+      margin: 0 auto;
+      padding: 18px 20px 40px;
+    }
+
+    .topbar {
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      background: var(--panel-2);
+      gap: 14px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
     }
-    h1 { margin: 0; font-size: 1.15rem; }
-    h2 { margin: 0; font-size: 1.13rem; }
-    .sub { color: var(--muted); font-size: 0.83rem; }
-    .header-right {
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand .sub {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .controls-row {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
     }
-    .toggle-group {
+
+    .seg-group {
       display: inline-flex;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      overflow: hidden;
       background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 3px;
     }
-    .toggle-btn {
+
+    .seg-btn {
+      appearance: none;
+      border: none;
       background: transparent;
       color: var(--muted);
-      border: 0;
-      padding: 6px 12px;
+      padding: 7px 13px;
+      border-radius: 7px;
+      font-size: 0.84rem;
       font-weight: 600;
-      font-size: 0.81rem;
       cursor: pointer;
+      transition: background 0.15s, color 0.15s;
     }
-    .toggle-btn:hover { color: var(--text); }
-    .toggle-btn.active {
-      background: var(--accent);
+
+    .seg-btn:hover {
+      color: var(--text);
+      background: rgba(56, 189, 248, 0.1);
+    }
+
+    .seg-btn.active {
+      background: #1d4ed8;
       color: #ffffff;
     }
-    .nav-btn {
+
+    .card {
       background: var(--panel);
-      color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 5px 10px;
-      font-size: 0.8rem;
-      font-weight: 600;
-      cursor: pointer;
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 20px;
     }
-    .nav-btn:hover:not(:disabled) { border-color: #60a5fa; background: #172554; }
-    .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-    .dt-input, .cycle-select {
-      background: var(--panel);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 5px 9px;
-      font-size: 0.8rem;
-      font-family: inherit;
-      color-scheme: dark;
+
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
     }
-    .dt-input:focus, .cycle-select:focus { outline: none; border-color: #60a5fa; }
+
+    .station-title {
+      margin: 0;
+      font-size: 1.12rem;
+      font-weight: 700;
+    }
+
+    .station-meta {
+      margin-top: 3px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
     .pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 11px;
+      background: var(--pill-bg);
+      border: 1px solid #2b4570;
+      color: #bae6fd;
+      padding: 5px 12px;
       border-radius: 999px;
-      background: #172554;
-      border: 1px solid #3b82f6;
-      color: #dbeafe;
-      font-size: 0.78rem;
-      font-weight: 600;
-    }
-    .layout {
-      display: grid;
-      grid-template-columns: 280px 1fr;
-      min-height: calc(100vh - 64px);
-    }
-    @media (max-width: 860px) {
-      .layout { grid-template-columns: 1fr; }
-    }
-    aside {
-      border-right: 1px solid var(--border);
-      padding: 14px;
-      background: var(--panel-2);
-      overflow-y: auto;
-      max-height: calc(100vh - 64px);
-    }
-    .search {
-      width: 100%;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--panel);
-      color: var(--text);
-      margin-bottom: 10px;
-    }
-    .st-btn {
-      width: 100%;
-      text-align: left;
-      background: transparent;
-      color: var(--text);
-      border: 1px solid transparent;
-      border-radius: 8px;
-      padding: 9px 10px;
-      margin-bottom: 4px;
-      cursor: pointer;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
-    .st-btn:hover { background: var(--panel); border-color: var(--border); }
-    .st-btn.active { background: #172554; border-color: #60a5fa; }
-    .st-meta { font-size: 0.75rem; color: var(--muted); }
-    main { padding: 18px 22px; display: flex; flex-direction: column; gap: 16px; }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .top-row {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-    }
-    .collapse-header {
-      width: 100%;
-      background: transparent;
-      border: 0;
-      padding: 0;
-      color: var(--text);
-      cursor: pointer;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      text-align: left;
-    }
-    .collapse-header:hover .collapse-toggle-pill {
-      border-color: #60a5fa;
-      color: #ffffff;
-    }
-    .collapse-toggle-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 11px;
-      border-radius: 8px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      color: var(--muted);
       font-size: 0.8rem;
       font-weight: 600;
+      white-space: nowrap;
     }
-    .panel-body {
-      display: none;
-      flex-direction: column;
-      gap: 12px;
-      padding-top: 8px;
-      border-top: 1px solid var(--border);
-    }
-    .panel-body.open { display: flex; }
-    .controls-bar {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      padding: 8px 10px;
-      border-radius: 9px;
+
+    .pill.muted {
+      color: var(--muted);
+      border-color: var(--border);
       background: var(--panel-2);
-      border: 1px solid var(--border);
     }
-    .control-cluster {
-      display: inline-flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
-    .ctrl-label {
-      font-size: 0.75rem;
-      color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-      font-weight: 600;
-    }
-    .legend {
+
+    .legend-bar {
       display: flex;
       flex-wrap: wrap;
+      align-items: center;
       gap: 16px;
-      font-size: 0.81rem;
+      margin: 6px 0 12px;
+      font-size: 0.82rem;
       color: var(--muted);
     }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
     .dot {
-      display: inline-block;
       width: 10px;
       height: 10px;
       border-radius: 50%;
-      margin-right: 6px;
-      vertical-align: middle;
-    }
-    .dash-swatch {
       display: inline-block;
-      width: 14px;
+    }
+
+    .dot.obs { background: var(--orange); }
+    .dot.mos { background: var(--green); }
+    .dot.raw { background: var(--accent); }
+
+    .dash-swatch {
+      width: 16px;
       height: 0;
-      border-top: 2px dashed var(--initline);
-      margin-right: 6px;
-      vertical-align: middle;
+      border-top: 2px dashed #93c5fd;
+      display: inline-block;
     }
-    .chart-wrap { position: relative; width: 100%; }
-    svg.chart-svg {
+
+    .chart-wrap {
+      position: relative;
+      height: 410px;
       width: 100%;
-      height: auto;
-      aspect-ratio: 980 / 410;
-      max-height: 440px;
-      display: block;
-      background: var(--panel-2);
+      background: #091020;
+      border: 1px solid #16223a;
       border-radius: 10px;
-      user-select: none;
+      padding: 12px 12px 6px;
     }
-    .tooltip {
-      position: fixed;
-      pointer-events: none;
-      background: rgba(15, 23, 42, 0.97);
-      border: 1px solid #60a5fa;
-      border-radius: 8px;
-      padding: 9px 11px;
-      font-size: 0.8rem;
-      line-height: 1.48;
-      display: none;
-      z-index: 30;
-      min-width: 235px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-    }
-    .stats {
+
+    .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-      gap: 10px;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 14px;
     }
-    .stat {
+
+    .kpi {
       background: var(--panel-2);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
+      border-radius: 10px;
+      padding: 12px 14px;
     }
-    .stat .k { font-size: 0.71rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
-    .stat .v { font-size: 1.05rem; font-weight: 700; margin-top: 3px; }
+
+    .kpi-label {
+      font-size: 0.72rem;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 5px;
+      font-weight: 600;
+    }
+
+    .kpi-val {
+      font-size: 1.12rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .kpi-sub {
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .replay-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+
+    .action-btn {
+      appearance: none;
+      border: 1px solid #2b4570;
+      background: var(--btn-bg);
+      color: var(--text);
+      padding: 6px 11px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      white-space: nowrap;
+    }
+
+    .action-btn:hover:not(:disabled) {
+      background: var(--btn-hover);
+      border-color: var(--accent);
+    }
+
+    .action-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .action-btn.peak-btn {
+      background: rgba(245, 158, 11, 0.14);
+      border-color: rgba(245, 158, 11, 0.55);
+      color: #fcd34d;
+    }
+
+    .action-btn.peak-btn:hover:not(:disabled) {
+      background: rgba(245, 158, 11, 0.25);
+      border-color: #fbbf24;
+    }
+
+    .replay-slider {
+      flex: 1 1 220px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .replay-select {
+      background: #0b1324;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.82rem;
+      min-width: 230px;
+    }
+
+    .status-note {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+
+    .error-banner {
+      display: none;
+      background: rgba(220, 38, 38, 0.15);
+      border: 1px solid rgba(248, 113, 113, 0.45);
+      color: #fecaca;
+      padding: 10px 14px;
+      border-radius: 10px;
+      margin-bottom: 14px;
+      font-size: 0.86rem;
+    }
+
+    @media (max-width: 900px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .chart-wrap { height: 340px; }
+    }
+
+    @media (max-width: 560px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>Northern Arizona Wind Gust MOS — NOAA Zarr Forecast & Init Replay</h1>
-      <div class="sub">All times in Mountain Standard Time (MST, UTC-7) • Sub-hourly gusts vs. True-Lead MOS + PI80 & Raw NWP</div>
-    </div>
-    <div class="header-right">
-      <div class="toggle-group" role="group" aria-label="Model selector">
-        <button id="btn-hrrr" class="toggle-btn active" onclick="setModel('hrrr')">HRRR (48h)</button>
-        <button id="btn-gfs" class="toggle-btn" onclick="setModel('gfs')">GFS (5-Day)</button>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Northern Arizona Wind Gust MOS</h1>
+        <div class="sub" id="updated-subtitle">Loading latest NOAA AWS Zarr + BUFKIT forecast status...</div>
       </div>
-      <div class="sub" id="updated-label">Updated: —</div>
-    </div>
-  </header>
+      <div class="controls-row">
+        <div class="seg-group" id="station-buttons" aria-label="Select Station"></div>
+        <div class="seg-group" id="model-buttons" aria-label="Select NWP Model">
+          <button class="seg-btn active" data-model="hrrr">HRRR (48h)</button>
+          <button class="seg-btn" data-model="gfs">GFS (5-Day)</button>
+        </div>
+      </div>
+    </header>
 
-  <div class="layout">
-    <aside>
-      <input id="filter-input" class="search" type="text" placeholder="Filter station ID or name..." />
-      <div id="station-list"></div>
-    </aside>
+    <div id="error-banner" class="error-banner"></div>
 
-    <main>
-      <!-- Card 1: Live Operational Forecast -->
-      <section class="card">
-        <div class="top-row">
-          <div>
-            <h2 id="station-title">Select a station</h2>
-            <div class="sub" id="station-subtitle"></div>
+    <!-- Live Operational Forecast Card -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="station-title" id="live-title">Loading station...</h2>
+          <div class="station-meta" id="live-meta">—</div>
+        </div>
+        <div class="badge-row">
+          <span class="pill" id="live-run-pill">—</span>
+          <span class="pill muted" id="live-bufkit-pill" style="display:none;">BUFKIT Sounding Active</span>
+        </div>
+      </div>
+
+      <div class="legend-bar">
+        <span class="legend-item"><span class="dot obs"></span>Obs Gust Points (sub-hourly)</span>
+        <span class="legend-item"><span class="dot mos"></span>MOS Gust Forecast + PI80</span>
+        <span class="legend-item"><span class="dot raw"></span><span id="live-raw-legend">Raw NWP Surface Gust</span></span>
+      </div>
+
+      <div class="chart-wrap">
+        <canvas id="live-chart"></canvas>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Latest Obs Gust</div>
+          <div class="kpi-val" id="kpi-latest-obs">—</div>
+          <div class="kpi-sub" id="kpi-latest-obs-time">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label" id="kpi-peak-label">Peak MOS Gust</div>
+          <div class="kpi-val" id="kpi-peak-mos">—</div>
+          <div class="kpi-sub" id="kpi-peak-mos-sub">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label" id="kpi-run-label">Active NWP Run</div>
+          <div class="kpi-val" id="kpi-active-run">—</div>
+          <div class="kpi-sub" id="kpi-active-run-sub">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Recent Obs Points (36h)</div>
+          <div class="kpi-val" id="kpi-obs-count">—</div>
+          <div class="kpi-sub" id="kpi-raw-source-sub">—</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Authentic Historical Forecast Init Replay Card -->
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="station-title">Historical Forecast Init Replay</h2>
+          <div class="station-meta">
+            Authentic archived NOAA init runs verified against sub-hourly anemometer gusts (12h pre-init context shown)
           </div>
-          <div id="run-init-badge" class="pill">Model Run: —</div>
         </div>
-
-        <div class="legend">
-          <span><i class="dot" style="background:var(--obs)"></i>Obs Gust Points (sub-hourly)</span>
-          <span><i class="dot" style="background:var(--fc)"></i>MOS Gust Forecast + PI80</span>
-          <span><i class="dot" style="background:var(--raw)"></i>Raw NWP Surface Gust</span>
+        <div class="badge-row">
+          <span class="pill" id="replay-span-pill">Loading archive...</span>
+          <span class="pill muted" id="replay-peak-note" style="display:none;">—</span>
         </div>
+      </div>
 
-        <div class="chart-wrap">
-          <svg id="live-chart" class="chart-svg" viewBox="0 0 980 410"></svg>
-        </div>
-
-        <div class="stats" id="live-stats"></div>
-      </section>
-
-      <!-- Card 2: Collapsible Authentic Historical Forecast Init Replay (closed by default) -->
-      <section class="card">
-        <button id="replay-toggle-btn" class="collapse-header" onclick="toggleReplayPanel()" aria-expanded="false">
-          <div>
-            <h2>Historical Forecast Init Replay (Authentic NOAA Runs)</h2>
-            <div class="sub" id="replay-subtitle">Pick an archived initialization cycle (MST) to compare its true 48h HRRR trajectory vs. observed gusts</div>
-          </div>
-          <span id="replay-toggle-pill" class="collapse-toggle-pill">▸ Show Init Replay</span>
+      <div class="replay-toolbar">
+        <button class="action-btn" id="replay-prev" title="Previous archived init">◀ Prev</button>
+        <input class="replay-slider" id="replay-slider" type="range" min="0" max="0" value="0" />
+        <button class="action-btn" id="replay-next" title="Next archived init">Next ▶</button>
+        <select class="replay-select" id="replay-select" aria-label="Archived Init Cycle"></select>
+        <button class="action-btn peak-btn" id="replay-peak-btn" title="Jump ~18–24h before the peak observed gust in the replay window">
+          ⚡ Peak Obs Run
         </button>
+        <button class="action-btn" id="replay-latest-btn" title="Jump to newest archived init">Latest</button>
+      </div>
 
-        <div id="replay-body" class="panel-body">
-          <div class="controls-bar">
-            <div class="control-cluster">
-              <span class="ctrl-label">Init (MST):</span>
-              <button id="replay-back-24h" class="nav-btn" onclick="stepReplayIndex(-4)">-24h</button>
-              <button id="replay-back-6h" class="nav-btn" onclick="stepReplayIndex(-1)">-6h</button>
-              <input id="replay-date-input" class="dt-input" type="date" onchange="onReplayPickerChange()" />
-              <select id="replay-cycle-select" class="cycle-select" onchange="onReplayPickerChange()">
-                <option value="5">5:00 AM MST (12Z)</option>
-                <option value="11">11:00 AM MST (18Z)</option>
-                <option value="17">5:00 PM MST (00Z)</option>
-                <option value="23">11:00 PM MST (06Z)</option>
-              </select>
-              <button id="replay-fwd-6h" class="nav-btn" onclick="stepReplayIndex(1)">+6h</button>
-              <button id="replay-fwd-24h" class="nav-btn" onclick="stepReplayIndex(4)">+24h</button>
-            </div>
-            <div class="sub" id="replay-horizon-label">—</div>
-          </div>
+      <div class="legend-bar">
+        <span class="legend-item"><span class="dot obs"></span>Obs Gust Points (sub-hourly)</span>
+        <span class="legend-item"><span class="dot mos"></span>MOS Gust Forecast + PI80</span>
+        <span class="legend-item"><span class="dot raw"></span><span id="replay-raw-legend">Raw NWP Surface Gust</span></span>
+        <span class="legend-item"><span class="dash-swatch"></span>Archived Init Time</span>
+      </div>
 
-          <div class="legend">
-            <span><i class="dot" style="background:var(--obs)"></i>Obs Gust Points (sub-hourly)</span>
-            <span><i class="dot" style="background:var(--fc)"></i>MOS Gust Forecast + PI80</span>
-            <span><i class="dot" style="background:var(--raw)"></i>Raw NWP Surface Gust</span>
-            <span><i class="dash-swatch"></i>Archived Init Time</span>
-          </div>
+      <div class="chart-wrap">
+        <canvas id="replay-chart"></canvas>
+      </div>
 
-          <div class="chart-wrap">
-            <svg id="replay-chart" class="chart-svg" viewBox="0 0 980 410"></svg>
-          </div>
-
-          <div class="stats" id="replay-stats"></div>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Archived Init Cycle</div>
+          <div class="kpi-val" id="rkpi-init">—</div>
+          <div class="kpi-sub" id="rkpi-horizon">—</div>
         </div>
-      </section>
-    </main>
-  </div>
+        <div class="kpi">
+          <div class="kpi-label">Replay MOS MAE (vs Raw)</div>
+          <div class="kpi-val" id="rkpi-mae">—</div>
+          <div class="kpi-sub" id="rkpi-bias">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Replay PI80 Coverage</div>
+          <div class="kpi-val" id="rkpi-pi80">—</div>
+          <div class="kpi-sub" id="rkpi-verif-n">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Peak Obs vs MOS Peak</div>
+          <div class="kpi-val" id="rkpi-peaks">—</div>
+          <div class="kpi-sub" id="rkpi-raw-peak">—</div>
+        </div>
+      </div>
 
-  <div id="tooltip" class="tooltip"></div>
+      <div class="status-note" id="replay-status-note"></div>
+    </section>
+  </div>
 
   <script src="app.js"></script>
 </body>
