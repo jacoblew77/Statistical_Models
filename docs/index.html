@@ -981,7 +981,7 @@
 
         // Shade every layer with positive static stability (intensity scaled by dTheta/dz)
         for (const lyr of stabLayers) {
-          if (lyr.dthDz <= 0) continue;
+          if (lyr.dthDz < STABLE_THRESH) continue;
           const yTop = yOfZ(lyr.z1);
           const yBot = yOfZ(lyr.z0);
           const h = Math.max(1, yBot - yTop);
