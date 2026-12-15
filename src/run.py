@@ -25,6 +25,43 @@ def _raw_label(feat_df: pd.DataFrame, model_key: str) -> str:
     return f"Raw {m} 10m Wind"
 
 
+def _extract_wdir_deg(feat_df: pd.DataFrame, model_key: str) -> np.ndarray:
+    """
+    Extract meteorological wind direction (0-359 deg FROM which wind blows) for wind barbs.
+    Uses direct 3 km `nwp_dir_10m` on HRRR (or valley sites), and uses 3,850 m BUFKIT crest-level
+    wind direction on coarse 0.25-deg GFS for summit ridges (>= 3,000 m) when available.
+    """
+    n = len(feat_df)
+    if n == 0:
+        return np.zeros(0, dtype=int)
+
+    if "nwp_dir_10m" in feat_df.columns:
+        d10 = pd.to_numeric(feat_df["nwp_dir_10m"], errors="coerce").fillna(240.0).to_numpy(dtype=float)
+    elif "dir_sin" in feat_df.columns and "dir_cos" in feat_df.columns:
+        s = pd.to_numeric(feat_df["dir_sin"], errors="coerce").fillna(0.0).to_numpy(dtype=float)
+        c = pd.to_numeric(feat_df["dir_cos"], errors="coerce").fillna(1.0).to_numpy(dtype=float)
+        d10 = (np.rad2deg(np.arctan2(s, c)) + 360.0) % 360.0
+    else:
+        d10 = np.full(n, 240.0, dtype=float)
+
+    out_deg = d10.copy()
+    if model_key.lower() == "gfs" and {"snd_wdir_3850m_sin", "snd_wdir_3850m_cos", "elev_m"}.issubset(feat_df.columns):
+        s38 = pd.to_numeric(feat_df["snd_wdir_3850m_sin"], errors="coerce").to_numpy(dtype=float)
+        c38 = pd.to_numeric(feat_df["snd_wdir_3850m_cos"], errors="coerce").to_numpy(dtype=float)
+        elev = pd.to_numeric(feat_df["elev_m"], errors="coerce").fillna(2137.0).to_numpy(dtype=float)
+        has_bk = (
+            pd.to_numeric(feat_df["has_bufkit_sounding"], errors="coerce").fillna(0.0).to_numpy(dtype=float) > 0.5
+            if "has_bufkit_sounding" in feat_df.columns
+            else np.isfinite(s38) & np.isfinite(c38)
+        )
+        use_crest = (elev >= 3000.0) & has_bk & np.isfinite(s38) & np.isfinite(c38)
+        if np.any(use_crest):
+            d38 = (np.rad2deg(np.arctan2(s38, c38)) + 360.0) % 360.0
+            out_deg = np.where(use_crest, d38, out_deg)
+
+    return (np.rint(out_deg).astype(int)) % 360
+
+
 def export_dashboard_json(
     stations: list[dict],
     target_keys: list[str],
@@ -72,6 +109,7 @@ def export_dashboard_json(
         if ldf is not None and not ldf.empty:
             l_feat = build_features(ldf, stations, obs_df=recent_obs, is_live=True)
             l_preds = predict_multi_target(bundle, l_feat)
+            l_wdir = _extract_wdir_deg(l_feat, mk)
             rlbl = _raw_label(l_feat, mk)
             if mk in meta_out:
                 meta_out[mk]["raw_gust_label"] = rlbl
@@ -88,6 +126,7 @@ def export_dashboard_json(
                     "valid_utc": [pd.Timestamp(t).isoformat() for t in sub["valid_time_utc"].iloc[order]],
                     "lead_hours": [int(round(float(h))) for h in sub["lead_hours"].iloc[order]],
                     "raw": [round(float(x), 1) for x in sub["nwp_gust_10m"].iloc[order]],
+                    "wdir": [int(l_wdir[i]) for i in idx_global],
                     "targets": {
                         tk: {
                             "mos": [round(float(x), 1) for x in l_preds[tk][0][idx_global]],
@@ -107,6 +146,7 @@ def export_dashboard_json(
             if not sub_h.empty:
                 r_feat = build_features(sub_h, stations, obs_df=full_obs, is_live=False)
                 r_preds = predict_multi_target(bundle, r_feat)
+                r_wdir = _extract_wdir_deg(r_feat, mk)
                 rlbl_r = _raw_label(r_feat, mk)
                 init_ms = ((r_feat["init_time_utc"] - epoch).dt.total_seconds().to_numpy(dtype=np.int64)) * 1000
                 leads_i = np.rint(r_feat["lead_hours"].to_numpy(dtype=float)).astype(int)
@@ -121,6 +161,7 @@ def export_dashboard_json(
                     replay_scored[mk]["by_sid"][str(sid)][str(int(ims))] = {
                         "leads": [int(x) for x in leads_i[p]],
                         "raw": [float(x) for x in raw_arr[p]],
+                        "wdir": [int(x) for x in r_wdir[p]],
                         "targets": {
                             tk: [
                                 [round(float(r_preds[tk][0][i]), 1), round(float(r_preds[tk][1][i]), 1), round(float(r_preds[tk][2][i]), 1)]
