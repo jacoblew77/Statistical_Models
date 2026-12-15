@@ -1,5 +1,6 @@
 import argparse
 import json
+import time
 from pathlib import Path
 import pandas as pd
 
@@ -10,26 +11,36 @@ from train import train_mos_model
 
 
 def main() -> None:
+    t_start = time.monotonic()
     parser = argparse.ArgumentParser(description="Northern Arizona Wind Gust MOS Pipeline (NOAA AWS Zarr)")
     parser.add_argument("--models", default="both", choices=["both", "hrrr", "gfs"])
     parser.add_argument("--retrain", action="store_true", help="Train models from scratch on NOAA AWS Zarr archives")
-    parser.add_argument("--days", type=int, default=60, help="Historical training depth in days (default: 60d pilot)")
-    parser.add_argument("--replay-days", type=int, default=14, help="Full-hourly historical replay window (days)")
+    parser.add_argument("--days", type=int, default=365, help="Historical training depth in days (default: 365)")
+    parser.add_argument(
+        "--train-init-step",
+        type=int,
+        default=12,
+        choices=[6, 12, 24],
+        help="Init cycle spacing (hours) for older training runs beyond replay_days (default: 12 -> 00Z/12Z)",
+    )
+    parser.add_argument("--replay-days", type=int, default=14, help="Full-hourly 6h-cycle historical replay window (days)")
     parser.add_argument("--lead-stride", type=int, default=3, help="Lead-hour stride for older training cycles")
-    parser.add_argument("--no-upper-air", action="store_true", help="Skip virtual pressure-level pull for fast smoke test")
+    parser.add_argument("--no-upper-air", action="store_true", help="Skip virtual pressure-level pull (default fast path)")
+    parser.add_argument("--upper-air", action="store_true", help="Opt-in to virtual pressure-level pull (slow without cache)")
     args = parser.parse_args()
 
     stations = json.loads(Path("config/stations.json").read_text(encoding="utf-8"))
     stids = [s["id"] for s in stations]
     models_to_run = ["hrrr", "gfs"] if args.models == "both" else [args.models]
-    include_pl = not args.no_upper_air
+    include_pl = bool(args.upper_air and not args.no_upper_air)
 
     missing_bundles = any(not (Path("models") / f"gust_mos_{m}.joblib").exists() for m in models_to_run)
     do_train = bool(args.retrain or missing_bundles)
 
     print(
         f"[PIPELINE] Stations={stids} | Models={models_to_run} | Retrain={do_train} "
-        f"| Days={args.days} | ReplayDays={args.replay_days} | UpperAir={include_pl}",
+        f"| Days={args.days} | TrainInitStep={args.train_init_step}h | ReplayDays={args.replay_days} "
+        f"| LeadStride={args.lead_stride}h | UpperAir={include_pl}",
         flush=True,
     )
 
@@ -42,6 +53,7 @@ def main() -> None:
                 stations=stations,
                 model_key=m,
                 days_back=train_days,
+                train_init_step_hours=int(args.train_init_step),
                 lead_stride_hours=int(args.lead_stride),
                 recent_full_hourly_days=int(args.replay_days),
                 include_upper_air=include_pl,
@@ -49,7 +61,7 @@ def main() -> None:
             hist_nwp_by_model[m] = nwp_hist
             train_mos_model(hist_obs, nwp_hist, stations, model_key=m, model_dir="models")
     else:
-        # Lightweight refresh: pull only the replay window at 1h resolution + recent obs
+        # Lightweight cron refresh: pull only the recent 14-day replay window at 6h/1h resolution
         rep_days = max(2, int(args.replay_days))
         hist_obs = fetch_historical_obs(stids, days_back=rep_days + 2, chunk_days=14)
         for m in models_to_run:
@@ -57,6 +69,7 @@ def main() -> None:
                 stations=stations,
                 model_key=m,
                 days_back=rep_days,
+                train_init_step_hours=6,
                 lead_stride_hours=1,
                 recent_full_hourly_days=rep_days,
                 include_upper_air=include_pl,
@@ -81,7 +94,8 @@ def main() -> None:
         model_dir="models",
         out_dir="docs/data",
     )
-    print("[PIPELINE] Run completed cleanly.", flush=True)
+    elapsed_m = (time.monotonic() - t_start) / 60.0
+    print(f"[PIPELINE] Run completed cleanly in {elapsed_m:.1f} min.", flush=True)
 
 
 if __name__ == "__main__":

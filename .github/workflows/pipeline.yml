@@ -11,12 +11,21 @@ on:
         default: true
         type: boolean
       days:
-        description: "Historical training depth in days (60d pilot default)"
+        description: "Historical training depth in days (365d winter-inclusive default)"
         required: false
-        default: "60"
+        default: "365"
         type: string
+      train_init_step:
+        description: "Init cycle spacing (hours) for older training runs (12 = 00Z/12Z)"
+        required: false
+        default: "12"
+        type: choice
+        options:
+          - "12"
+          - "6"
+          - "24"
       replay_days:
-        description: "Full-hourly historical replay window in days"
+        description: "Full-hourly 6h-cycle historical replay window in days"
         required: false
         default: "14"
         type: string
@@ -35,9 +44,9 @@ on:
           - hrrr
           - gfs
       no_upper_air:
-        description: "Skip virtual pressure-level pull (fast core-only smoke test)"
+        description: "Skip virtual pressure-level pull (fast core-only parity path)"
         required: false
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -73,17 +82,29 @@ jobs:
         run: |
           ARGS=(
             "--models" "${{ inputs.models || 'both' }}"
-            "--days" "${{ inputs.days || '60' }}"
+            "--days" "${{ inputs.days || '365' }}"
+            "--train-init-step" "${{ inputs.train_init_step || '12' }}"
             "--replay-days" "${{ inputs.replay_days || '14' }}"
             "--lead-stride" "${{ inputs.lead_stride || '3' }}"
           )
           if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.retrain }}" == "true" ]]; then
             ARGS+=("--retrain")
           fi
-          if [[ "${{ inputs.no_upper_air }}" == "true" ]]; then
+          if [[ "${{ inputs.no_upper_air }}" == "false" ]]; then
+            ARGS+=("--upper-air")
+          else
             ARGS+=("--no-upper-air")
           fi
           python src/pipeline.py "${ARGS[@]}"
+
+      - name: Upload evaluation report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: models/eval_report.json
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Commit updated models & dashboard data
         run: |

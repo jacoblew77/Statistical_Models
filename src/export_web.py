@@ -1,4 +1,5 @@
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import joblib
@@ -6,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from features import build_features
+from progress import log_progress
 from train import apply_bundle_predict
 
 REPLAY_HORIZON_HOURS = {"hrrr": 48, "gfs": 120}
@@ -59,6 +61,9 @@ def _score_authentic_replays(
     if hist_nwp_df is None or hist_nwp_df.empty:
         return {}
 
+    t0 = time.monotonic()
+    tag = f"{model_key.upper()}_REPLAY"
+
     sub_nwp = hist_nwp_df[hist_nwp_df["init_time_utc"] >= replay_cutoff_utc].copy()
     if sub_nwp.empty:
         return {}
@@ -84,15 +89,27 @@ def _score_authentic_replays(
     out_by_sid: dict[str, dict[str, list[list]]] = {st["id"]: {} for st in stations}
     feat_df = feat_df.sort_values(["station_id", "init_ms", "lead_int"])
 
-    for (sid, init_ms), grp in feat_df.groupby(["station_id", "init_ms"], sort=False):
+    grouped = feat_df.groupby(["station_id", "init_ms"], sort=False)
+    total_groups = max(1, int(grouped.ngroups))
+    log_every = max(1, total_groups // 4)
+
+    for g_idx, ((sid, init_ms), grp) in enumerate(grouped, start=1):
         out_by_sid[str(sid)][str(int(init_ms))] = [
             [int(r.lead_int), float(r.mos), float(r.q10), float(r.q90), float(r.raw)]
             for r in grp.itertuples(index=False)
         ]
+        if g_idx == 1 or g_idx % log_every == 0 or g_idx == total_groups:
+            log_progress(
+                tag,
+                g_idx,
+                total_groups,
+                t0,
+                detail=f"{g_idx}/{total_groups} station-runs | {len(feat_df):,} rows",
+            )
 
     n_inits = int(feat_df["init_ms"].nunique())
     print(
-        f"[EXPORT_REPLAY] Scored {len(feat_df)} authentic {model_key.upper()} rows across {n_inits} archived init runs.",
+        f"[EXPORT_REPLAY] Scored {len(feat_df):,} authentic {model_key.upper()} rows across {n_inits} archived init runs.",
         flush=True,
     )
     return out_by_sid
@@ -118,7 +135,6 @@ def export_web_data(
     updated_iso = now_utc.isoformat()
     replay_cutoff = pd.Timestamp(now_utc - timedelta(days=max(2, int(replay_days))))
 
-    # Combine historical + live 36h obs so replay windows have complete sub-hourly verification dots
     obs_parts = []
     if hist_obs_df is not None and not hist_obs_df.empty:
         obs_parts.append(hist_obs_df)
@@ -205,7 +221,6 @@ def export_web_data(
         }
         (out_root / f"{sid}.json").write_text(json.dumps(live_payload, indent=2), encoding="utf-8")
 
-        # Sub-hourly observations covering `[replay_cutoff - 18h .. now]` for replay verification
         replay_obs_pts = []
         if not full_obs.empty:
             obs_cut = replay_cutoff - pd.Timedelta(hours=18)

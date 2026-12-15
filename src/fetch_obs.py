@@ -1,9 +1,12 @@
+import math
 import os
 import time
 from datetime import datetime, timedelta, timezone
 import numpy as np
 import pandas as pd
 import requests
+
+from progress import log_progress
 
 SYNOPTIC_TIMESERIES_URL = "https://api.synopticdata.com/v2/stations/timeseries"
 
@@ -72,11 +75,9 @@ def _parse_synoptic_stations(payload: dict) -> pd.DataFrame:
                 "obs_speed_mph": pd.to_numeric(spds, errors="coerce"),
             }
         )
-        # If a report omits gust during calm/steady conditions, only fall back if gust_key was absent
         if gust_key is None:
             df_st["obs_gust_mph"] = df_st["obs_speed_mph"]
         else:
-            # Physical consistency: gust cannot be lower than concurrent sustained wind speed
             both = df_st["obs_gust_mph"].notna() & df_st["obs_speed_mph"].notna()
             df_st.loc[both, "obs_gust_mph"] = np.maximum(
                 df_st.loc[both, "obs_gust_mph"],
@@ -139,22 +140,27 @@ def apply_stage1_obs_qc(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 
 def fetch_historical_obs(
     station_ids: list[str],
-    days_back: int = 60,
+    days_back: int = 365,
     chunk_days: int = 14,
-    polite_delay_s: float = 0.6,
+    polite_delay_s: float = 0.5,
 ) -> pd.DataFrame:
-    """Polite 14-day chunked Synoptic sub-hourly pull across test stations (no disk cache needed for pilot)."""
+    """Polite 14-day chunked Synoptic sub-hourly pull across stations with periodic progress bars."""
     token = _get_synoptic_token()
     now_utc = datetime.now(timezone.utc)
-    start_utc = now_utc - timedelta(days=max(1, int(days_back)))
+    days_clamped = max(1, int(days_back))
+    chunk_clamped = max(1, int(chunk_days))
+    start_utc = now_utc - timedelta(days=days_clamped)
+    total_chunks = max(1, math.ceil(days_clamped / chunk_clamped))
+    log_every = max(1, total_chunks // 6)
 
     frames = []
     cur = start_utc
     call_count = 0
+    total_rows_raw = 0
     t0 = time.monotonic()
 
     while cur < now_utc:
-        nxt = min(cur + timedelta(days=int(chunk_days)), now_utc)
+        nxt = min(cur + timedelta(days=chunk_clamped), now_utc)
         params = {
             "token": token,
             "stid": ",".join(station_ids),
@@ -169,6 +175,17 @@ def fetch_historical_obs(
         part = _parse_synoptic_stations(payload)
         if not part.empty:
             frames.append(part)
+            total_rows_raw += len(part)
+
+        if call_count == 1 or call_count % log_every == 0 or nxt >= now_utc:
+            log_progress(
+                "OBS_HIST",
+                call_count,
+                total_chunks,
+                t0,
+                detail=f"{call_count}/{total_chunks} chunks | {total_rows_raw:,} rows",
+            )
+
         cur = nxt
         if cur < now_utc:
             time.sleep(polite_delay_s)
@@ -186,7 +203,7 @@ def fetch_historical_obs(
     elapsed = time.monotonic() - t0
     counts = cleaned.groupby("station_id")["obs_gust_mph"].count().to_dict()
     print(
-        f"[OBS] Pulled {len(cleaned)} QC-cleaned sub-hourly rows ({days_back}d, {call_count} calls in {elapsed:.1f}s) "
+        f"[OBS] Pulled {len(cleaned):,} QC-cleaned sub-hourly rows ({days_clamped}d, {call_count} calls in {elapsed:.1f}s) "
         f"| counts={counts} | stage1_qc={qc_stats}",
         flush=True,
     )
@@ -209,7 +226,7 @@ def fetch_recent_obs(station_ids: list[str], lookback_hours: int = 36) -> pd.Dat
     cleaned, qc_stats = apply_stage1_obs_qc(raw)
     counts = cleaned.groupby("station_id")["obs_gust_mph"].count().to_dict() if not cleaned.empty else {}
     print(
-        f"[OBS_LIVE] Pulled {len(cleaned)} recent obs rows ({lookback_hours}h) | counts={counts} | qc={qc_stats}",
+        f"[OBS_LIVE] Pulled {len(cleaned):,} recent obs rows ({lookback_hours}h) | counts={counts} | qc={qc_stats}",
         flush=True,
     )
     return cleaned
