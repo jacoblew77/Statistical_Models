@@ -79,6 +79,13 @@
       margin-bottom: 8px;
     }
 
+    .side-hint {
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-top: 6px;
+      line-height: 1.38;
+    }
+
     .station-list {
       display: flex;
       flex-direction: column;
@@ -133,8 +140,6 @@
       gap: 3px;
     }
 
-    .seg-row.cols-3 { grid-template-columns: repeat(3, 1fr); }
-
     .seg-btn {
       appearance: none;
       border: none;
@@ -162,7 +167,7 @@
       font-weight: 600;
     }
 
-    .overlay-list { display: flex; flex-direction: column; gap: 6px; }
+    .overlay-list { display: flex; flex-direction: column; gap: 7px; }
 
     .overlay-item {
       display: flex;
@@ -183,6 +188,40 @@
       display: inline-block;
       flex-shrink: 0;
     }
+
+    /* Collapsible Quick Guide in Sidebar */
+    .guide-details {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+
+    .guide-details summary {
+      cursor: pointer;
+      font-weight: 700;
+      color: #cbd5e1;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .guide-details summary::-webkit-details-marker { display: none; }
+    .guide-details summary::after { content: "▾"; color: var(--accent); font-size: 0.8rem; }
+    .guide-details[open] summary::after { content: "▴"; }
+
+    .guide-body {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      line-height: 1.4;
+    }
+
+    .guide-body strong { color: #e2e8f0; }
 
     /* Main Column */
     .main-col {
@@ -210,7 +249,7 @@
 
     .card-title { margin: 0; font-size: 1.05rem; font-weight: 700; }
     .card-meta { margin-top: 2px; font-size: 0.79rem; color: var(--muted); }
-    .badge-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
     .pill {
       display: inline-flex;
@@ -247,7 +286,7 @@
     /* Chart + Docked Sounding Split */
     .viz-split {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 280px;
+      grid-template-columns: minmax(0, 1fr) 288px;
       gap: 12px;
       align-items: stretch;
     }
@@ -272,7 +311,7 @@
       padding: 9px 10px 8px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 5px;
       min-width: 0;
     }
 
@@ -284,20 +323,44 @@
     }
 
     .snd-title {
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       font-weight: 700;
       color: #e2e8f0;
       letter-spacing: 0.02em;
+      white-space: nowrap;
     }
 
     .snd-time {
-      font-size: 0.7rem;
+      font-size: 0.69rem;
       color: #7dd3fc;
       font-weight: 600;
       text-align: right;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+
+    .snd-key {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.66rem;
+      color: var(--muted);
+    }
+
+    .snd-key-items {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .snd-key-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 3px;
     }
 
     .snd-canvas-wrap {
@@ -316,16 +379,101 @@
     .snd-metrics {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 4px 8px;
+      gap: 5px 8px;
       padding-top: 6px;
       border-top: 1px solid #16223a;
       font-size: 0.69rem;
       color: var(--muted);
     }
 
-    .snd-metrics span strong {
+    .snd-metric-cell {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      min-width: 0;
+      position: relative;
+    }
+
+    .snd-metric-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .snd-metric-text strong {
       color: #e2e8f0;
       font-weight: 700;
+    }
+
+    .info-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .info-btn {
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1px solid #35507d;
+      background: #13203a;
+      color: #93c5fd;
+      font-size: 9px;
+      font-weight: 700;
+      font-style: italic;
+      font-family: Georgia, serif;
+      line-height: 1;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+
+    .info-btn:hover,
+    .info-btn:focus-visible,
+    .info-wrap.open .info-btn {
+      background: #1d4ed8;
+      border-color: #60a5fa;
+      color: #ffffff;
+      outline: none;
+    }
+
+    .info-pop {
+      display: none;
+      position: absolute;
+      bottom: calc(100% + 7px);
+      width: 215px;
+      background: rgba(9, 16, 32, 0.98);
+      border: 1px solid #335387;
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: #dbe7fb;
+      font-size: 0.71rem;
+      line-height: 1.38;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+      z-index: 40;
+      pointer-events: none;
+    }
+
+    .info-pop strong {
+      display: block;
+      color: #7dd3fc;
+      margin-bottom: 2px;
+      font-size: 0.72rem;
+    }
+
+    .snd-metric-cell.col-l .info-pop { left: 0; }
+    .snd-metric-cell.col-r .info-pop { right: 0; }
+
+    .info-wrap:hover .info-pop,
+    .info-wrap:focus-within .info-pop,
+    .info-wrap.open .info-pop {
+      display: block;
     }
 
     .kpi-grid {
@@ -354,6 +502,56 @@
     .kpi-val { font-size: 1.02rem; font-weight: 700; color: var(--text); }
     .kpi-sub { font-size: 0.73rem; color: var(--muted); margin-top: 2px; }
 
+    /* Collapsible Forecast Verification Card */
+    .collapsible-card {
+      padding: 0;
+      overflow: visible;
+    }
+
+    .collapse-toggle {
+      appearance: none;
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      padding: 15px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+      cursor: pointer;
+      border-radius: 14px;
+      transition: background 0.15s;
+    }
+
+    .collapse-toggle:hover {
+      background: rgba(56, 189, 248, 0.04);
+    }
+
+    .chevron-pill {
+      display: inline-flex;
+      align-items: center;
+      background: var(--btn-bg);
+      border: 1px solid #2b4570;
+      color: #e2e8f0;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .collapse-body {
+      padding: 0 18px 16px;
+      border-top: 1px solid var(--border);
+    }
+
+    .collapse-body[hidden] {
+      display: none;
+    }
+
     .replay-toolbar {
       display: flex;
       flex-wrap: wrap;
@@ -363,7 +561,7 @@
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 8px 10px;
-      margin-bottom: 10px;
+      margin: 12px 0 10px;
     }
 
     .action-btn {
@@ -400,8 +598,6 @@
       min-width: 205px;
     }
 
-    .status-note { font-size: 0.77rem; color: var(--muted); margin-top: 7px; }
-
     .error-banner {
       display: none;
       background: rgba(220, 38, 38, 0.16);
@@ -433,8 +629,8 @@
     <!-- Left Sidebar Controls -->
     <aside class="sidebar">
       <div class="brand">
-        <h1>AZ Summit Wind MOS Lab</h1>
-        <div class="sub" id="updated-subtitle">Loading NOAA Zarr + BUFKIT...</div>
+        <h1>AZ Summit Wind MOS</h1>
+        <div class="sub" id="updated-subtitle">Loading NOAA + BUFKIT data...</div>
       </div>
 
       <div class="side-section">
@@ -443,43 +639,36 @@
       </div>
 
       <div class="side-section">
-        <div class="side-label">NWP Guidance</div>
+        <div class="side-label">Weather Model</div>
         <div class="seg-row" id="model-buttons">
           <button class="seg-btn active" data-model="hrrr">HRRR (48h)</button>
-          <button class="seg-btn" data-model="gfs">GFS (5-Day)</button>
+          <button class="seg-btn" data-model="gfs">GFS (96h)</button>
         </div>
       </div>
 
       <div class="side-section">
-        <div class="side-label">Primary Target + PI80 Band</div>
-        <select class="side-select" id="primary-target-select" aria-label="Primary Target Window"></select>
+        <div class="side-label">Primary Forecast + 80% Range</div>
+        <select class="side-select" id="primary-target-select" aria-label="Primary Forecast Target"></select>
+        <div class="side-hint">
+          <strong>3h Peak</strong> best tracks gust envelopes above 30–40 mph; <strong>Sub-Hourly</strong> tracks calmer winds below 30–40 mph.
+        </div>
       </div>
 
       <div class="side-section">
-        <div class="side-label">Overlay Window Methods</div>
+        <div class="side-label">Forecast Lines</div>
         <div class="overlay-list" id="overlay-checkboxes"></div>
-        <label class="overlay-item" style="margin-top:8px;">
-          <input type="checkbox" id="toggle-target-obs" checked />
-          <span>Show Observed Peak (×) in Replay</span>
-        </label>
       </div>
 
       <div class="side-section">
-        <div class="side-label">Y-Axis Scale (mph)</div>
-        <div class="seg-row cols-3" id="yscale-buttons">
-          <button class="seg-btn active" data-ymax="100">0–100</button>
-          <button class="seg-btn" data-ymax="120">0–120</button>
-          <button class="seg-btn" data-ymax="0">Auto</button>
-        </div>
-      </div>
-
-      <div class="side-section">
-        <div class="side-label">Forecast X-Window</div>
-        <div class="seg-row cols-3" id="xwin-buttons">
-          <button class="seg-btn" data-xwin="48">48h</button>
-          <button class="seg-btn active" data-xwin="96">96h</button>
-          <button class="seg-btn" data-xwin="120">Full</button>
-        </div>
+        <details class="guide-details">
+          <summary>How to Read This Dashboard</summary>
+          <div class="guide-body">
+            <div><strong>Green Line + Shaded Band:</strong> Bias-corrected MOS gust forecast and its 80% confidence range (PI80).</div>
+            <div><strong>Dashed Blue Line:</strong> Uncorrected raw NOAA model surface gust for comparison.</div>
+            <div><strong>Orange Dots:</strong> Actual sub-hourly anemometer wind gusts measured at the station.</div>
+            <div><strong>Right Sounding Panel:</strong> Hover any forecast hour on the chart to inspect the vertical temperature, wind, and stable layer over Flagstaff (KFLG).</div>
+          </div>
+        </details>
       </div>
     </aside>
 
@@ -508,116 +697,100 @@
           </div>
           <div class="sounding-box">
             <div class="snd-head">
-              <div class="snd-title">KFLG BUFKIT Sounding</div>
+              <div class="snd-title">KFLG Forecast Sounding</div>
               <div class="snd-time" id="live-snd-time">Hover chart</div>
+            </div>
+            <div class="snd-key">
+              <span class="snd-key-items">
+                <span><span class="snd-key-dot" style="background:#f87171;"></span>Temp</span>
+                <span><span class="snd-key-dot" style="background:#4ade80;"></span>Dewpt</span>
+                <span><span class="snd-key-dot" style="background:#f59e0b;"></span>Stable</span>
+              </span>
+              <span>Hover chart to scrub</span>
             </div>
             <div class="snd-canvas-wrap">
               <canvas id="live-snd-canvas" class="snd-canvas"></canvas>
             </div>
-            <div class="snd-metrics" id="live-snd-metrics">
-              <span>3850m: <strong>—</strong></span>
-              <span>Cap Δθ: <strong>—</strong></span>
-              <span>Vosper Fi: <strong>—</strong></span>
-              <span>Scorer: <strong>—</strong></span>
-            </div>
+            <div class="snd-metrics" id="live-snd-metrics"></div>
           </div>
         </div>
 
         <div class="kpi-grid">
           <div class="kpi">
-            <div class="kpi-label">Latest Obs Gust</div>
+            <div class="kpi-label">Latest Observed Gust</div>
             <div class="kpi-val" id="kpi-latest-obs">—</div>
             <div class="kpi-sub" id="kpi-latest-obs-time">—</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label" id="kpi-peak-label">Peak Primary MOS</div>
+            <div class="kpi-label" id="kpi-peak-label">Peak Forecast Gust</div>
             <div class="kpi-val" id="kpi-peak-mos">—</div>
             <div class="kpi-sub" id="kpi-peak-mos-sub">—</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Active NWP Cycle</div>
+            <div class="kpi-label">Active Model Run</div>
             <div class="kpi-val" id="kpi-active-run">—</div>
             <div class="kpi-sub" id="kpi-active-run-sub">—</div>
           </div>
           <div class="kpi">
-            <div class="kpi-label">Raw Guidance Peak</div>
+            <div class="kpi-label">Raw Model Peak</div>
             <div class="kpi-val" id="kpi-raw-peak">—</div>
             <div class="kpi-sub" id="kpi-raw-source-sub">—</div>
           </div>
         </div>
       </section>
 
-      <!-- Historical Init Replay Card -->
-      <section class="card">
-        <div class="card-header">
+      <!-- Collapsible Forecast Verification Card (Closed by Default) -->
+      <section class="card collapsible-card" id="verification-card">
+        <button type="button" class="collapse-toggle" id="verification-toggle" aria-expanded="false" aria-controls="verification-body">
           <div>
-            <h2 class="card-title">Historical Forecast Init Replay</h2>
+            <h2 class="card-title">Forecast Verification</h2>
             <div class="card-meta">
-              Authentic archived NOAA runs overlaid against sub-hourly anemometer gusts (12h pre-init context)
+              Inspect past NOAA &amp; MOS runs overlaid against actual sub-hourly gusts (14-day archive)
             </div>
           </div>
           <div class="badge-row">
             <span class="pill" id="replay-span-pill">Loading archive...</span>
             <span class="pill muted" id="replay-peak-note" style="display:none;">—</span>
+            <span class="chevron-pill" id="verification-chevron">Open ▾</span>
           </div>
-        </div>
+        </button>
 
-        <div class="replay-toolbar">
-          <button class="action-btn" id="replay-prev">◀ Prev</button>
-          <input class="replay-slider" id="replay-slider" type="range" min="0" max="0" value="0" />
-          <button class="action-btn" id="replay-next">Next ▶</button>
-          <select class="replay-select" id="replay-select" aria-label="Archived Init Cycle"></select>
-          <button class="action-btn peak-btn" id="replay-peak-btn">⚡ Peak Obs Run</button>
-          <button class="action-btn" id="replay-latest-btn">Latest</button>
-        </div>
-
-        <div class="legend-bar" id="replay-legend"></div>
-
-        <div class="viz-split">
-          <div class="chart-wrap">
-            <canvas id="replay-chart"></canvas>
+        <div class="collapse-body" id="verification-body" hidden>
+          <div class="replay-toolbar">
+            <button class="action-btn" id="replay-prev">◀ Prev</button>
+            <input class="replay-slider" id="replay-slider" type="range" min="0" max="0" value="0" />
+            <button class="action-btn" id="replay-next">Next ▶</button>
+            <select class="replay-select" id="replay-select" aria-label="Archived Init Cycle"></select>
+            <button class="action-btn peak-btn" id="replay-peak-btn">⚡ Peak Obs Run</button>
+            <button class="action-btn" id="replay-latest-btn">Latest</button>
           </div>
-          <div class="sounding-box">
-            <div class="snd-head">
-              <div class="snd-title">KFLG BUFKIT Sounding</div>
-              <div class="snd-time" id="replay-snd-time">Hover chart</div>
+
+          <div class="legend-bar" id="replay-legend"></div>
+
+          <div class="viz-split">
+            <div class="chart-wrap">
+              <canvas id="replay-chart"></canvas>
             </div>
-            <div class="snd-canvas-wrap">
-              <canvas id="replay-snd-canvas" class="snd-canvas"></canvas>
-            </div>
-            <div class="snd-metrics" id="replay-snd-metrics">
-              <span>3850m: <strong>—</strong></span>
-              <span>Cap Δθ: <strong>—</strong></span>
-              <span>Vosper Fi: <strong>—</strong></span>
-              <span>Scorer: <strong>—</strong></span>
+            <div class="sounding-box">
+              <div class="snd-head">
+                <div class="snd-title">KFLG Forecast Sounding</div>
+                <div class="snd-time" id="replay-snd-time">Hover chart</div>
+              </div>
+              <div class="snd-key">
+                <span class="snd-key-items">
+                  <span><span class="snd-key-dot" style="background:#f87171;"></span>Temp</span>
+                  <span><span class="snd-key-dot" style="background:#4ade80;"></span>Dewpt</span>
+                  <span><span class="snd-key-dot" style="background:#f59e0b;"></span>Stable</span>
+                </span>
+                <span>Hover chart to scrub</span>
+              </div>
+              <div class="snd-canvas-wrap">
+                <canvas id="replay-snd-canvas" class="snd-canvas"></canvas>
+              </div>
+              <div class="snd-metrics" id="replay-snd-metrics"></div>
             </div>
           </div>
         </div>
-
-        <div class="kpi-grid">
-          <div class="kpi">
-            <div class="kpi-label">Archived Init</div>
-            <div class="kpi-val" id="rkpi-init">—</div>
-            <div class="kpi-sub" id="rkpi-horizon">—</div>
-          </div>
-          <div class="kpi">
-            <div class="kpi-label">Primary MAE (vs Raw)</div>
-            <div class="kpi-val" id="rkpi-mae">—</div>
-            <div class="kpi-sub" id="rkpi-bias">—</div>
-          </div>
-          <div class="kpi">
-            <div class="kpi-label">Primary PI80 Coverage</div>
-            <div class="kpi-val" id="rkpi-pi80">—</div>
-            <div class="kpi-sub" id="rkpi-verif-n">—</div>
-          </div>
-          <div class="kpi">
-            <div class="kpi-label">Peak Obs vs Primary</div>
-            <div class="kpi-val" id="rkpi-peaks">—</div>
-            <div class="kpi-sub" id="rkpi-raw-peak">—</div>
-          </div>
-        </div>
-
-        <div class="status-note" id="replay-status-note"></div>
       </section>
     </main>
   </div>
@@ -631,6 +804,8 @@
       const MPH_TO_KT = 1 / 1.15077945;
       const M_TO_FT = 3.28084;
       const COMPASS_16 = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+      const MODEL_HORIZON_HOURS = { hrrr: 48, gfs: 96 };
+      const KEEP_TARGETS = ["roll3h", "subhourly"];
 
       const FC_CTX_BY_CANVAS = Object.create(null);
       function getFcContext(chart) {
@@ -638,10 +813,27 @@
       }
 
       const TARGET_STYLE = {
-        roll3h:    { color: "#22c55e", fill: "rgba(34, 197, 94, 0.16)",  short: "3h Peak" },
-        roll1h:    { color: "#a855f7", fill: "rgba(168, 85, 247, 0.15)", short: "1h Peak" },
-        subhourly: { color: "#eab308", fill: "rgba(234, 179, 8, 0.14)",  short: "Sub-Hourly" },
-        roll6h:    { color: "#fb7185", fill: "rgba(251, 113, 133, 0.14)", short: "6h Peak" },
+        roll3h:    { color: "#22c55e", fill: "rgba(34, 197, 94, 0.16)",  short: "3h Peak",    label: "3-Hour Rolling Peak" },
+        subhourly: { color: "#eab308", fill: "rgba(234, 179, 8, 0.14)",  short: "Sub-Hourly", label: "Sub-Hourly Gust" },
+      };
+
+      const METRIC_INFO = {
+        w38: {
+          title: "Crest Wind (3,850 m)",
+          desc: "Model wind speed right at Humphreys Peak crest height (12,633 ft). Winds above 45–50 mph supply strong raw momentum for summit gusts.",
+        },
+        dth: {
+          title: "Stability Cap (500 m Δθ)",
+          desc: "Strongest potential-temperature jump across a 500 m layer. Higher values (>5 K) indicate a sharp thermal lid that can accelerate downslope gusts.",
+        },
+        fi: {
+          title: "Vosper Froude Number (Fi)",
+          desc: "Ratio of crest wind momentum to inversion stability. Values >1 mean flow can surge over the peaks rather than getting blocked upstream.",
+        },
+        sr: {
+          title: "Scorer Ratio",
+          desc: "Compares upper- to lower-layer wave stability. Values <0.8 favor wave reflection and trapping near mountain height instead of escaping aloft.",
+        },
       };
 
       const state = {
@@ -650,10 +842,9 @@
         modelKey: "hrrr",
         primaryTarget: "roll3h",
         availableTargets: [],
-        enabledTargets: new Set(["subhourly", "roll1h", "roll3h", "roll6h"]),
-        showTargetObs: true,
-        lockedYMax: 100,
-        xWindowHours: 96,
+        enabledTargets: new Set(["roll3h"]),
+        verificationOpen: false,
+        replayAutoMaxY: 80,
         liveCache: {},
         replayCache: {},
         liveSndCache: {},
@@ -716,6 +907,28 @@
           ctx.arcTo(x, y, x + w, y, r);
           ctx.closePath();
         }
+      }
+
+      // Build the 4 sounding metric cells with interactive "i" popovers
+      function renderSoundingMetricsHtml(vals = {}) {
+        const items = [
+          { key: "w38", label: "3850m", val: vals.w38 || "—", col: "col-l" },
+          { key: "dth", label: "Cap Δθ", val: vals.dth || "—", col: "col-r" },
+          { key: "fi",  label: "Vosper Fi", val: vals.fi || "—", col: "col-l" },
+          { key: "sr",  label: "Scorer", val: vals.sr || "—", col: "col-r" },
+        ];
+        return items.map((it) => {
+          const info = METRIC_INFO[it.key];
+          return `
+            <div class="snd-metric-cell ${it.col}">
+              <span class="snd-metric-text">${it.label}: <strong>${it.val}</strong></span>
+              <span class="info-wrap">
+                <button type="button" class="info-btn" aria-label="About ${info.title}">i</button>
+                <span class="info-pop" role="tooltip"><strong>${info.title}</strong>${info.desc}</span>
+              </span>
+            </div>
+          `;
+        }).join("");
       }
 
       // =========================================================================
@@ -812,8 +1025,6 @@
 
       // =========================================================================
       // 2. KFLG Vertical BUFKIT Sounding Panel Renderer
-      //    Plots T (°C), Td (°C), dry adiabats, Humphreys Peak (12,633 ft),
-      //    ASBTP (11,555 ft), KFLG (7,011 ft), Inversion Base, & vertical barbs.
       // =========================================================================
       function lookupNearestKey(mapObj, targetNum, maxDelta) {
         if (!mapObj) return null;
@@ -842,8 +1053,10 @@
 
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const rect = canvas.getBoundingClientRect();
-        const W = Math.max(180, Math.round(rect.width || 258));
-        const H = Math.max(200, Math.round(rect.height || 310));
+        if (rect.width < 20 || rect.height < 20) return;
+
+        const W = Math.round(rect.width);
+        const H = Math.round(rect.height);
         if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
           canvas.width = Math.round(W * dpr);
           canvas.height = Math.round(H * dpr);
@@ -877,8 +1090,8 @@
           ctx.font = "600 11px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(!sndDoc ? "Run pipeline (retrain=false) for soundings" : "No BUFKIT sounding for hour", W / 2, H / 2);
-          metEl.innerHTML = `<span>3850m: <strong>—</strong></span><span>Cap Δθ: <strong>—</strong></span><span>Vosper Fi: <strong>—</strong></span><span>Scorer: <strong>—</strong></span>`;
+          ctx.fillText(!sndDoc ? "Sounding data unavailable" : "No BUFKIT sounding for hour", W / 2, H / 2);
+          metEl.innerHTML = renderSoundingMetricsHtml();
           return;
         }
 
@@ -886,7 +1099,6 @@
         const crestM = sndDoc.crest_elev_m || 3851;
         const stElevM = sndDoc.station_elev_m || 3522;
 
-        // Fit vertical range to actual sounding levels
         const activeIndices = [];
         for (let i = 0; i < levels.length; i++) {
           const hasT = profile.t && Number.isFinite(profile.t[i]);
@@ -939,11 +1151,11 @@
           const th0 = (t0 + 273.15) * Math.pow(1000 / p0, 0.2854);
           const th1 = (t1 + 273.15) * Math.pow(1000 / p1, 0.2854);
           const dth = th1 - th0;
-          const dthDz = (dth / dz) * 1000; // K per km
+          const dthDz = (dth / dz) * 1000;
           stabLayers.push({ z0: levels[i], z1: levels[i + 1], dth, dthDz });
         }
 
-        // Identify primary stable layer (contiguous band with dTheta/dz >= 5.0 K/km)
+        // Identify primary stable layer (contiguous band with dTheta/dz >= 7.0 K/km)
         const STABLE_THRESH = 7.0;
         const stableBands = [];
         let curBand = null;
@@ -979,17 +1191,16 @@
         ctx.rect(padL, padT, pW, pH);
         ctx.clip();
 
-        // Shade every layer with positive static stability (intensity scaled by dTheta/dz)
+        // Shade layers meeting the stability threshold
         for (const lyr of stabLayers) {
           if (lyr.dthDz < STABLE_THRESH) continue;
           const yTop = yOfZ(lyr.z1);
           const yBot = yOfZ(lyr.z0);
           const h = Math.max(1, yBot - yTop);
-          // Subtle wash for weak stability (<5 K/km), stronger amber-gold for stable caps & inversions
-          const norm = Math.min(1, lyr.dthDz / 14.0);
+          const norm = Math.min(1, (lyr.dthDz - STABLE_THRESH) / 10.0);
           const alpha = lyr.dthDz >= 9.8
             ? 0.24 + 0.16 * Math.min(1, (lyr.dthDz - 9.8) / 8.0)
-            : 0.03 + 0.21 * Math.pow(norm, 1.35);
+            : 0.10 + 0.14 * norm;
           ctx.fillStyle = lyr.dthDz >= 9.8
             ? `rgba(245, 158, 11, ${alpha.toFixed(3)})`
             : `rgba(251, 191, 36, ${alpha.toFixed(3)})`;
@@ -1020,7 +1231,7 @@
         }
         ctx.setLineDash([]);
 
-        // Highlight & label primary stable layer (replaces INV marker)
+        // Highlight & label primary stable layer (temperature change only)
         if (topStableBand) {
           const yBot = yOfZ(topStableBand.z0);
           const yTop = yOfZ(topStableBand.z1);
@@ -1035,7 +1246,6 @@
           ctx.stroke();
           ctx.setLineDash([]);
 
-          // Right-edge vertical bracket spanning the stable band
           ctx.strokeStyle = "#fbbf24";
           ctx.lineWidth = 2;
           ctx.beginPath();
@@ -1043,9 +1253,7 @@
           ctx.lineTo(padL + pW - 2, yBot);
           ctx.stroke();
 
-          const z0k = ((topStableBand.z0 * M_TO_FT) / 1000).toFixed(1);
-          const z1k = ((topStableBand.z1 * M_TO_FT) / 1000).toFixed(1);
-          const lbl = `STABLE ${z0k}–${z1k}k (+${topStableBand.dth.toFixed(1)}K)`;
+          const lbl = `STABLE +${topStableBand.dth.toFixed(1)} K`;
           const lblY = Math.max(padT + 11, yTop - 2);
           ctx.fillStyle = "#fcd34d";
           ctx.font = "700 8.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
@@ -1072,7 +1280,7 @@
           ctx.fillText("Humphreys 12.6k", padL + 4, yCrest - 1);
         }
 
-        // ASBTP station line
+        // Station elevation line
         const ySt = yOfZ(stElevM);
         if (ySt >= padT && ySt <= padT + pH) {
           ctx.beginPath();
@@ -1090,7 +1298,7 @@
           ctx.fillText(`${state.stationId} ${(stElevM * M_TO_FT / 1000).toFixed(1)}k`, padL + 4, ySt + 2);
         }
 
-        // Td curve
+        // Dewpoint curve (Td)
         ctx.beginPath();
         ctx.strokeStyle = "#4ade80";
         ctx.lineWidth = 1.8;
@@ -1105,7 +1313,7 @@
         }
         ctx.stroke();
 
-        // T curve
+        // Temperature curve (T)
         ctx.beginPath();
         ctx.strokeStyle = "#f87171";
         ctx.lineWidth = 2.2;
@@ -1121,7 +1329,7 @@
         ctx.stroke();
         ctx.restore();
 
-        // Y-axis kft ticks dynamically matched to [zMin, zMax]
+        // Y-axis kft ticks
         ctx.fillStyle = "#94a3b8";
         ctx.font = "600 9px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
         ctx.textAlign = "right";
@@ -1143,7 +1351,7 @@
           ctx.fillText(`${tc}°`, xOfT(tc), padT + pH + 3);
         }
 
-        // Vertical wind barb staff spaced cleanly across active levels
+        // Vertical wind barb staff
         const staffX = padL + pW + 20;
         ctx.beginPath();
         ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
@@ -1164,17 +1372,14 @@
         }
 
         const m = profile.meta || {};
-        const w38 = Number.isFinite(m.w38) ? `${m.w38.toFixed(0)} mph` : "—";
-        const dth = Number.isFinite(m.dth) ? `${m.dth.toFixed(1)} K` : "—";
-        const fi = Number.isFinite(m.fi) ? m.fi.toFixed(2) : "—";
-        const sr = Number.isFinite(m.sr) ? m.sr.toFixed(2) : "—";
-        metEl.innerHTML =
-          `<span>3850m: <strong>${w38}</strong></span>` +
-          `<span>Cap Δθ: <strong>${dth}</strong></span>` +
-          `<span>Vosper Fi: <strong>${fi}</strong></span>` +
-          `<span>Scorer: <strong>${sr}</strong></span>`;
+        metEl.innerHTML = renderSoundingMetricsHtml({
+          w38: Number.isFinite(m.w38) ? `${m.w38.toFixed(0)} mph` : "—",
+          dth: Number.isFinite(m.dth) ? `${m.dth.toFixed(1)} K` : "—",
+          fi: Number.isFinite(m.fi) ? m.fi.toFixed(2) : "—",
+          sr: Number.isFinite(m.sr) ? m.sr.toFixed(2) : "—",
+        });
       }
-      
+
       // =========================================================================
       // 3. Forecast-Priority Hover Interaction Mode
       // =========================================================================
@@ -1454,7 +1659,7 @@
         return state.replaySndCache[sid];
       }
 
-      function buildLegendHtml(rawLabel, includeTargetObs, hasWdir) {
+      function buildLegendHtml(rawLabel, hasWdir) {
         const items = [];
         for (const t of state.availableTargets) {
           if (!state.enabledTargets.has(t.key)) continue;
@@ -1462,17 +1667,14 @@
           const isPri = t.key === state.primaryTarget;
           items.push(
             `<span class="legend-item"><span class="swatch" style="background:${st.color};height:${isPri ? 4 : 2}px;"></span>` +
-            `${st.short}${isPri ? " + PI80" : ""}</span>`
+            `MOS ${st.short}${isPri ? " + 80% Range" : ""}</span>`
           );
         }
         items.push(`<span class="legend-item"><span class="swatch" style="border-top:2px dashed #38bdf8;background:transparent;"></span>${rawLabel}</span>`);
         if (hasWdir) {
-          items.push(`<span class="legend-item"><strong style="color:#7dd3fc;font-size:0.84rem;">⚐</strong>Top Wind Barbs (kt)</span>`);
+          items.push(`<span class="legend-item"><strong style="color:#7dd3fc;font-size:0.84rem;">⚐</strong>Wind Barbs (kt)</span>`);
         }
-        items.push(`<span class="legend-item"><span class="dot" style="background:#f59e0b;"></span>Sub-Hourly Obs</span>`);
-        if (includeTargetObs && state.showTargetObs && state.primaryTarget !== "subhourly") {
-          items.push(`<span class="legend-item"><strong style="color:#f8fafc;font-size:0.85rem;">×</strong>Obs ${(TARGET_STYLE[state.primaryTarget] || {}).short || "Peak"}</span>`);
-        }
+        items.push(`<span class="legend-item"><span class="dot" style="background:#f59e0b;"></span>Observed Gusts</span>`);
         return items.join("");
       }
 
@@ -1487,10 +1689,41 @@
         return best;
       }
 
-      function chartOptions({ minX, maxX, autoMaxY, vLineOpts, fcContext }) {
-        const locked = state.lockedYMax > 0;
-        const yMax = locked ? state.lockedYMax : autoMaxY;
+      // Compute a single stable auto Y-axis ceiling across all 14-day replay runs
+      function computeReplayMaxY(replayData, modelKey) {
+        let maxVal = 45;
+        const obs = (replayData && replayData.obs) || [];
+        for (let i = 0; i < obs.length; i++) {
+          if (Number.isFinite(obs[i][1]) && obs[i][1] > maxVal) maxVal = obs[i][1];
+        }
+        const mBlock = (replayData && replayData.models && replayData.models[modelKey]) || {};
+        const maxLead = MODEL_HORIZON_HOURS[modelKey] || 48;
+        const inits = mBlock.inits || {};
+        for (const runObj of Object.values(inits)) {
+          const leads = runObj.leads || [];
+          const raw = runObj.raw || [];
+          for (let i = 0; i < leads.length; i++) {
+            if (leads[i] > maxLead) continue;
+            if (Number.isFinite(raw[i]) && raw[i] > maxVal) maxVal = raw[i];
+          }
+          for (const tk of KEEP_TARGETS) {
+            const arr = runObj.targets && runObj.targets[tk];
+            if (!arr) continue;
+            for (let i = 0; i < leads.length; i++) {
+              if (leads[i] > maxLead || !arr[i]) continue;
+              const q90 = arr[i][2];
+              const mos = arr[i][0];
+              if (Number.isFinite(q90) && q90 > maxVal) maxVal = q90;
+              else if (Number.isFinite(mos) && mos > maxVal) maxVal = mos;
+            }
+          }
+        }
+        return Math.max(50, Math.ceil((maxVal + 6) / 10) * 10);
+      }
+
+      function chartOptions({ minX, maxX, yMax, vLineOpts, fcContext }) {
         const topPad = fcContext && fcContext.hasWdir ? 52 : 20;
+        const stepSize = yMax > 100 ? 20 : 10;
 
         return {
           responsive: true,
@@ -1527,27 +1760,19 @@
                   const y = ctx.parsed.y;
                   if (!Number.isFinite(y)) return null;
                   if (ds._isPrimary && ctx.raw && Number.isFinite(ctx.raw.q10)) {
-                    return ` ★ ${ds.label}: ${y.toFixed(1)} mph (PI80: ${ctx.raw.q10.toFixed(1)}–${ctx.raw.q90.toFixed(1)})`;
+                    return ` ★ ${ds.label}: ${y.toFixed(1)} mph (80% Range: ${ctx.raw.q10.toFixed(1)}–${ctx.raw.q90.toFixed(1)})`;
                   }
                   return ` ${ds.label}: ${y.toFixed(1)} mph`;
                 },
                 afterBody(items) {
                   if (!items.length || !fcContext || !items[0].dataset._isForecastLine) return [];
                   const ms = items[0].parsed.x;
-                  const lines = [];
-                  const tObs = fcContext.targetObsByHour ? fcContext.targetObsByHour.get(Math.floor(ms / HOUR_MS)) : null;
                   const nearSub = findNearestObs(fcContext.subObsPts, ms, 30 * 60 * 1000);
-                  if (tObs != null || nearSub != null) {
-                    lines.push("────────────────────────");
-                    if (tObs != null) {
-                      const st = TARGET_STYLE[state.primaryTarget] || { short: "Peak" };
-                      lines.push(`Obs ${st.short} (×): ${tObs.toFixed(1)} mph`);
-                    }
-                    if (nearSub != null) {
-                      lines.push(`Sub-Hourly Obs: ${nearSub.y.toFixed(1)} mph (${fmtMstMinuteOnly(nearSub.x)})`);
-                    }
-                  }
-                  return lines;
+                  if (nearSub == null) return [];
+                  return [
+                    "────────────────────────",
+                    `Observed Gust: ${nearSub.y.toFixed(1)} mph (${fmtMstMinuteOnly(nearSub.x)})`,
+                  ];
                 },
               },
             },
@@ -1571,14 +1796,14 @@
               min: 0,
               max: yMax,
               grid: { color: "rgba(148, 163, 184, 0.1)" },
-              ticks: { color: "#94a3b8", stepSize: 10, font: { size: 10.5 } },
+              ticks: { color: "#94a3b8", stepSize, font: { size: 10.5 } },
               title: { display: true, text: "Wind Gust (mph)", color: "#94a3b8", font: { size: 10.5, weight: "600" } },
             },
           },
         };
       }
 
-      function buildForecastContext({ timesMs, leads, wdirs, priSpeeds, subObsPts, targetObsPts, initMs = null }) {
+      function buildForecastContext({ timesMs, leads, wdirs, priSpeeds, subObsPts, initMs = null }) {
         const wdirByMs = new Map();
         const priSpeedByMs = new Map();
         const leadByMs = new Map();
@@ -1599,11 +1824,6 @@
           }
         }
 
-        const targetObsByHour = new Map();
-        if (targetObsPts && targetObsPts.length) {
-          for (const p of targetObsPts) targetObsByHour.set(Math.floor(p.x / HOUR_MS), p.y);
-        }
-
         const defMs = timesMs.length ? timesMs[peakIdx] : null;
         const defaultSnap = defMs !== null ? {
           ms: defMs,
@@ -1614,7 +1834,7 @@
           isDefault: true,
         } : null;
 
-        return { timesMs, initMs, wdirByMs, priSpeedByMs, leadByMs, hasWdir, subObsPts: subObsPts || [], targetObsByHour, defaultSnap };
+        return { timesMs, initMs, wdirByMs, priSpeedByMs, leadByMs, hasWdir, subObsPts: subObsPts || [], defaultSnap };
       }
 
       function renderLive(liveData) {
@@ -1622,11 +1842,11 @@
         const mBlock = (liveData.models && liveData.models[mk]) || {};
         const runMeta = (liveData.model_runs && liveData.model_runs[mk]) || {};
         const rawLabel = mBlock.raw_gust_label || runMeta.raw_gust_label || `Raw ${mk.toUpperCase()} Gust`;
+        const maxLeadAllowed = MODEL_HORIZON_HOURS[mk] || 48;
 
         const validMs = (mBlock.valid_utc || []).map((u) => Date.parse(u));
         const leads = mBlock.lead_hours || [];
         const wdirsAll = mBlock.wdir || [];
-        const maxLeadAllowed = mk === "hrrr" ? 48 : state.xWindowHours;
 
         const keepIdx = [];
         for (let i = 0; i < validMs.length; i++) {
@@ -1646,13 +1866,13 @@
           wdirs: keepIdx.map((i) => wdirsAll[i]),
           priSpeeds: keepIdx.map((i) => (priObj ? priObj.mos[i] : (mBlock.raw || [])[i])),
           subObsPts: obsPts,
-          targetObsPts: [],
         });
 
+        const elevFt = Math.round((liveData.elevation_m || 0) * M_TO_FT).toLocaleString();
         document.getElementById("live-title").textContent = `${liveData.station_id} — ${liveData.name}`;
         document.getElementById("live-meta").textContent =
-          `Elev: ${liveData.elevation_m} m | Role: ${liveData.station_role} | Primary: ${priStyle.short}`;
-        document.getElementById("live-legend").innerHTML = buildLegendHtml(rawLabel, false, fcContext.hasWdir);
+          `Elevation: ${elevFt} ft (${liveData.elevation_m} m) • Primary Forecast: ${priStyle.short}`;
+        document.getElementById("live-legend").innerHTML = buildLegendHtml(rawLabel, fcContext.hasWdir);
 
         const initMs = runMeta.run_init_utc ? Date.parse(runMeta.run_init_utc) : null;
         const runStr = initMs ? `${mk.toUpperCase()} ${runMeta.run_cycle_z || fmtCycleZ(initMs)} • ${fmtMstShort(initMs)}` : `${mk.toUpperCase()}`;
@@ -1664,7 +1884,7 @@
 
         const rawSeries = keepIdx.map((i) => ({ x: validMs[i], y: (mBlock.raw || [])[i] }));
         const datasets = [];
-        let autoMax = 40;
+        let autoMax = 45;
 
         if (priObj) {
           const q90S = keepIdx.map((i) => ({ x: validMs[i], y: priObj.q90[i] }));
@@ -1689,7 +1909,7 @@
             label: `MOS ${st.short}`,
             data: pts,
             borderColor: st.color,
-            borderWidth: isPri ? 2.7 : 1.5,
+            borderWidth: isPri ? 2.7 : 1.7,
             pointRadius: 0,
             pointHoverRadius: isPri ? 4.5 : 3.5,
             fill: false,
@@ -1701,6 +1921,7 @@
           });
         }
 
+        rawSeries.forEach((p) => { if (p.y > autoMax) autoMax = p.y; });
         datasets.push({
           label: rawLabel,
           data: rawSeries,
@@ -1718,7 +1939,7 @@
 
         obsPts.forEach((p) => { if (p.y > autoMax) autoMax = p.y; });
         datasets.push({
-          label: "Sub-Hourly Obs",
+          label: "Observed Gust",
           type: "scatter",
           data: obsPts,
           backgroundColor: "#f59e0b",
@@ -1732,7 +1953,8 @@
 
         const nowMs = obsPts.length ? obsPts[obsPts.length - 1].x : Date.now();
         const minX = obsPts.length ? Math.max(obsPts[0].x, nowMs - 18 * HOUR_MS) : (validMs[0] || Date.now());
-        const maxX = keepIdx.length ? validMs[keepIdx[keepIdx.length - 1]] + HOUR_MS : nowMs + 48 * HOUR_MS;
+        const maxX = keepIdx.length ? validMs[keepIdx[keepIdx.length - 1]] + HOUR_MS : nowMs + maxLeadAllowed * HOUR_MS;
+        const liveYMax = Math.max(50, Math.ceil((autoMax + 6) / 10) * 10);
 
         if (state.liveChart) state.liveChart.destroy();
         FC_CTX_BY_CANVAS["live-chart"] = fcContext;
@@ -1742,7 +1964,7 @@
           options: chartOptions({
             minX,
             maxX,
-            autoMaxY: Math.ceil((autoMax + 5) / 10) * 10,
+            yMax: liveYMax,
             vLineOpts: { xValue: nowMs, label: "NOW", color: "rgba(226, 232, 240, 0.55)" },
             fcContext,
           }),
@@ -1763,11 +1985,11 @@
         }
         const rawPk = rawSeries.length ? Math.max(...rawSeries.map((p) => p.y || 0)) : null;
         const pkDirStr = peakPri && Number.isFinite(peakPri.wdir) ? ` • ${degToCardinal(peakPri.wdir)}` : "";
-        document.getElementById("kpi-peak-label").textContent = `Peak ${priStyle.short} MOS`;
+        document.getElementById("kpi-peak-label").textContent = `Peak Forecast (${priStyle.short})`;
         document.getElementById("kpi-peak-mos").textContent = peakPri ? `${peakPri.mos.toFixed(1)} mph` : "—";
-        document.getElementById("kpi-peak-mos-sub").textContent = peakPri ? `PI80 to ${peakPri.q90.toFixed(1)}${pkDirStr} • ${fmtMstShort(peakPri.x)}` : "—";
+        document.getElementById("kpi-peak-mos-sub").textContent = peakPri ? `80% up to ${peakPri.q90.toFixed(1)}${pkDirStr} • ${fmtMstShort(peakPri.x)}` : "—";
         document.getElementById("kpi-active-run").textContent = runMeta.run_cycle_z ? `${mk.toUpperCase()} ${runMeta.run_cycle_z}` : mk.toUpperCase();
-        document.getElementById("kpi-active-run-sub").textContent = `Showing 0–${Math.min(runMeta.horizon_hours || maxLeadAllowed, maxLeadAllowed)}h`;
+        document.getElementById("kpi-active-run-sub").textContent = `0–${Math.min(runMeta.horizon_hours || maxLeadAllowed, maxLeadAllowed)}h forecast window`;
         document.getElementById("kpi-raw-peak").textContent = rawPk !== null ? `${rawPk.toFixed(1)} mph` : "—";
         document.getElementById("kpi-raw-source-sub").textContent = rawLabel;
       }
@@ -1785,6 +2007,7 @@
         const mBlock = (replayData.models && replayData.models[state.modelKey]) || {};
         const initsMs = Object.keys(mBlock.inits || {}).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
         state.replayInits = initsMs;
+        state.replayAutoMaxY = computeReplayMaxY(replayData, state.modelKey);
 
         const sel = document.getElementById("replay-select");
         const slider = document.getElementById("replay-slider");
@@ -1792,7 +2015,7 @@
 
         if (!initsMs.length) {
           document.getElementById("replay-span-pill").textContent = "0 runs";
-          renderReplay(replayData);
+          if (state.verificationOpen) renderReplay(replayData);
           return;
         }
 
@@ -1804,6 +2027,8 @@
         if (pk) {
           pkPill.textContent = `14d Peak: ${pk.gust.toFixed(1)} mph (${fmtMstShort(pk.ms)})`;
           pkPill.style.display = "inline-flex";
+        } else {
+          pkPill.style.display = "none";
         }
 
         initsMs.forEach((ms, idx) => {
@@ -1837,13 +2062,16 @@
         document.getElementById("replay-select").value = String(state.replayIdx);
         document.getElementById("replay-prev").disabled = state.replayIdx <= 0;
         document.getElementById("replay-next").disabled = state.replayIdx >= n - 1;
-        renderReplay(replayData);
+        if (state.verificationOpen && replayData) {
+          renderReplay(replayData);
+        }
       }
 
       function renderReplay(replayData) {
         const mk = state.modelKey;
         const mBlock = (replayData.models && replayData.models[mk]) || {};
         const rawLabel = mBlock.raw_gust_label || `Raw ${mk.toUpperCase()} Gust`;
+        const maxLeadAllowed = MODEL_HORIZON_HOURS[mk] || 48;
 
         if (state.replayChart) {
           state.replayChart.destroy();
@@ -1851,7 +2079,7 @@
         }
         if (!state.replayInits.length) {
           FC_CTX_BY_CANVAS["replay-chart"] = null;
-          document.getElementById("replay-legend").innerHTML = buildLegendHtml(rawLabel, true, false);
+          document.getElementById("replay-legend").innerHTML = buildLegendHtml(rawLabel, false);
           renderSoundingPanel("replay", null);
           return;
         }
@@ -1861,7 +2089,6 @@
         const leadsAll = runObj.leads || [];
         const rawAll = runObj.raw || [];
         const wdirAll = runObj.wdir || [];
-        const maxLeadAllowed = mk === "hrrr" ? 48 : state.xWindowHours;
 
         const keepIdx = [];
         for (let i = 0; i < leadsAll.length; i++) {
@@ -1876,11 +2103,6 @@
           .filter((p) => p[0] >= winStart && p[0] <= winEnd)
           .map((p) => ({ x: p[0], y: p[1] }));
 
-        const targetObsRaw = (replayData.obs_targets && replayData.obs_targets[state.primaryTarget]) || null;
-        const targetObsPts = targetObsRaw
-          ? targetObsRaw.filter((p) => p[0] >= winStart && p[0] <= winEnd).map((p) => ({ x: p[0], y: p[1] }))
-          : [];
-
         const priArr = (runObj.targets && runObj.targets[state.primaryTarget]) || null;
         const priStyle = TARGET_STYLE[state.primaryTarget] || TARGET_STYLE.roll3h;
 
@@ -1890,30 +2112,20 @@
           wdirs: keepIdx.map((i) => wdirAll[i]),
           priSpeeds: keepIdx.map((i) => (priArr ? priArr[i][0] : rawAll[i])),
           subObsPts: subObs,
-          targetObsPts: state.primaryTarget !== "subhourly" ? targetObsPts : [],
           initMs,
         });
 
-        document.getElementById("replay-legend").innerHTML = buildLegendHtml(rawLabel, true, fcContext.hasWdir);
+        document.getElementById("replay-legend").innerHTML = buildLegendHtml(rawLabel, fcContext.hasWdir);
 
         const datasets = [];
-        let autoMax = 45;
-        const priByHour = new Map();
 
         if (priArr) {
           const q90S = keepIdx.map((i) => ({ x: initMs + leadsAll[i] * HOUR_MS, y: priArr[i][2] }));
           const q10S = keepIdx.map((i) => ({ x: initMs + leadsAll[i] * HOUR_MS, y: priArr[i][1] }));
-          q90S.forEach((p) => { if (p.y > autoMax) autoMax = p.y; });
           datasets.push(
             { label: "PI80 Upper", data: q90S, borderColor: "transparent", backgroundColor: priStyle.fill, pointRadius: 0, fill: "+1", tension: 0.15, order: 8, _hideTooltip: true },
             { label: "PI80 Lower", data: q10S, borderColor: "transparent", backgroundColor: "transparent", pointRadius: 0, fill: false, tension: 0.15, order: 8, _hideTooltip: true }
           );
-          for (const i of keepIdx) {
-            if (leadsAll[i] >= 1) {
-              const x = initMs + leadsAll[i] * HOUR_MS;
-              priByHour.set(Math.floor(x / HOUR_MS), { mos: priArr[i][0], q10: priArr[i][1], q90: priArr[i][2], raw: rawAll[i] });
-            }
-          }
         }
 
         let secRank = 10;
@@ -1929,12 +2141,11 @@
             q10: tArr[i][1],
             q90: tArr[i][2],
           }));
-          pts.forEach((p) => { if (p.y > autoMax) autoMax = p.y; });
           datasets.push({
             label: `MOS ${st.short}`,
             data: pts,
             borderColor: st.color,
-            borderWidth: isPri ? 2.7 : 1.5,
+            borderWidth: isPri ? 2.7 : 1.7,
             pointRadius: 0,
             pointHoverRadius: isPri ? 4.5 : 3.5,
             fill: false,
@@ -1962,25 +2173,8 @@
           _tooltipRank: 30,
         });
 
-        if (state.showTargetObs && state.primaryTarget !== "subhourly" && targetObsPts.length) {
-          datasets.push({
-            label: `Obs ${priStyle.short}`,
-            type: "scatter",
-            data: targetObsPts,
-            pointStyle: "crossRot",
-            borderColor: "#f8fafc",
-            backgroundColor: "#f8fafc",
-            borderWidth: 1.6,
-            pointRadius: 4.0,
-            order: 2,
-            _isObsScatter: true,
-            _tooltipRank: 39,
-          });
-        }
-
-        subObs.forEach((p) => { if (p.y > autoMax) autoMax = p.y; });
         datasets.push({
-          label: "Sub-Hourly Obs",
+          label: "Observed Gust",
           type: "scatter",
           data: subObs,
           backgroundColor: "#f59e0b",
@@ -1999,57 +2193,26 @@
           options: chartOptions({
             minX: winStart,
             maxX: winEnd,
-            autoMaxY: Math.ceil((autoMax + 5) / 10) * 10,
+            yMax: state.replayAutoMaxY,
             vLineOpts: { xValue: initMs, label: `INIT ${fmtCycleZ(initMs)}` },
             fcContext,
           }),
         });
         renderSoundingPanel("replay", fcContext.defaultSnap);
-
-        const verifPts = (state.primaryTarget !== "subhourly" && targetObsPts.length) ? targetObsPts : subObs;
-        let sumMos = 0, sumRaw = 0, sumBias = 0, inside = 0, nV = 0, pkObs = null;
-        for (const p of verifPts) {
-          if (p.x < initMs + HOUR_MS) continue;
-          const fc = priByHour.get(Math.floor(p.x / HOUR_MS));
-          if (!fc) continue;
-          nV += 1;
-          sumMos += Math.abs(fc.mos - p.y);
-          sumRaw += Math.abs(fc.raw - p.y);
-          sumBias += fc.mos - p.y;
-          if (p.y >= fc.q10 && p.y <= fc.q90) inside += 1;
-          if (pkObs === null || p.y > pkObs) pkObs = p.y;
-        }
-
-        const pkMos = priArr && keepIdx.length ? Math.max(...keepIdx.map((i) => priArr[i][0])) : null;
-        const pkRaw = rawSeries.length ? Math.max(...rawSeries.map((p) => p.y || 0)) : null;
-
-        document.getElementById("rkpi-init").textContent = `${fmtMstShort(initMs)} (${fmtCycleZ(initMs)})`;
-        document.getElementById("rkpi-horizon").textContent = `${mk.toUpperCase()} • 0–${shownMaxLead}h shown`;
-
-        if (nV > 0) {
-          const bias = sumBias / nV;
-          document.getElementById("rkpi-mae").textContent = `${(sumMos / nV).toFixed(1)} vs ${(sumRaw / nV).toFixed(1)} mph`;
-          document.getElementById("rkpi-bias").textContent = `${priStyle.short} Bias: ${bias >= 0 ? "+" : ""}${bias.toFixed(1)} mph`;
-          document.getElementById("rkpi-pi80").textContent = `${((100 * inside) / nV).toFixed(1)}%`;
-          document.getElementById("rkpi-verif-n").textContent = `${inside}/${nV} ${priStyle.short} obs in PI80`;
-        } else {
-          document.getElementById("rkpi-mae").textContent = "Pending";
-          document.getElementById("rkpi-bias").textContent = "Future window";
-          document.getElementById("rkpi-pi80").textContent = "—";
-          document.getElementById("rkpi-verif-n").textContent = "0 verifying points";
-        }
-
-        document.getElementById("rkpi-peaks").textContent =
-          `${pkObs !== null ? pkObs.toFixed(1) : "—"} vs ${pkMos !== null ? pkMos.toFixed(1) : "—"} mph`;
-        document.getElementById("rkpi-raw-peak").textContent =
-          pkRaw !== null ? `${rawLabel} peak: ${pkRaw.toFixed(1)} mph` : "—";
-        document.getElementById("replay-status-note").textContent =
-          `Run ${state.replayIdx + 1}/${state.replayInits.length} • Primary: ${priStyle.short} • Y-Scale: ${state.lockedYMax > 0 ? `Locked 0–${state.lockedYMax} mph` : "Auto"}`;
       }
 
-      function renderSidebarTargets(availTargets, primaryKey) {
-        state.availableTargets = availTargets.length ? availTargets : [{ key: "roll3h", label: "3-Hour Rolling Peak" }];
-        state.primaryTarget = state.availableTargets.some((t) => t.key === primaryKey) ? primaryKey : state.availableTargets[0].key;
+      function renderSidebarTargets(availTargets) {
+        const byKey = new Map((availTargets || []).map((t) => [t.key, t]));
+        const filtered = KEEP_TARGETS
+          .filter((k) => byKey.has(k) || k === "roll3h")
+          .map((k) => ({
+            key: k,
+            label: (TARGET_STYLE[k] && TARGET_STYLE[k].label) || (byKey.get(k) && byKey.get(k).label) || k,
+          }));
+
+        state.availableTargets = filtered.length ? filtered : [{ key: "roll3h", label: "3-Hour Rolling Peak" }];
+        state.primaryTarget = "roll3h";
+        state.enabledTargets = new Set(["roll3h"]);
 
         const priSel = document.getElementById("primary-target-select");
         priSel.innerHTML = "";
@@ -2089,7 +2252,7 @@
           btn.className = `station-card-btn${st.station_id === state.stationId ? " active" : ""}`;
           const ft = Math.round((st.elevation_m || 0) * M_TO_FT).toLocaleString();
           const obsStr = st.latest_obs_gust_mph != null ? `Now: ${st.latest_obs_gust_mph.toFixed(0)} mph` : "Now: —";
-          const pkStr = st.peak_forecast_gust_mph != null ? `Pk: ${st.peak_forecast_gust_mph.toFixed(0)} mph` : "Pk: —";
+          const pkStr = st.peak_forecast_gust_mph != null ? `Peak: ${st.peak_forecast_gust_mph.toFixed(0)} mph` : "Peak: —";
           btn.innerHTML = `
             <div class="st-row-top"><span>${st.station_id}</span><span class="st-elev">${ft} ft</span></div>
             <div class="st-name">${st.name}</div>
@@ -2109,7 +2272,7 @@
         const live = state.liveCache[state.stationId];
         const rep = state.replayCache[state.stationId];
         if (live) renderLive(live);
-        if (rep) renderReplay(rep);
+        if (rep && state.verificationOpen) renderReplay(rep);
       }
 
       async function refreshStation(preserveInitMs = null) {
@@ -2149,25 +2312,34 @@
           rerenderChartsOnly();
         });
 
-        document.getElementById("toggle-target-obs").addEventListener("change", (e) => {
-          state.showTargetObs = e.target.checked;
-          rerenderChartsOnly();
+        // Collapsible Forecast Verification toggle
+        const verToggle = document.getElementById("verification-toggle");
+        const verBody = document.getElementById("verification-body");
+        const verChev = document.getElementById("verification-chevron");
+        verToggle.addEventListener("click", () => {
+          state.verificationOpen = !state.verificationOpen;
+          verToggle.setAttribute("aria-expanded", String(state.verificationOpen));
+          verBody.hidden = !state.verificationOpen;
+          verChev.textContent = state.verificationOpen ? "Close ▴" : "Open ▾";
+          if (state.verificationOpen) {
+            const rep = state.replayCache[state.stationId];
+            if (rep) {
+              requestAnimationFrame(() => syncReplayUI(rep));
+            }
+          }
         });
 
-        document.querySelectorAll("#yscale-buttons .seg-btn").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            state.lockedYMax = Number(btn.dataset.ymax);
-            document.querySelectorAll("#yscale-buttons .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-            rerenderChartsOnly();
+        // Click/tap support for sounding metric "i" info buttons
+        document.addEventListener("click", (e) => {
+          const btn = e.target.closest(".info-btn");
+          document.querySelectorAll(".info-wrap.open").forEach((w) => {
+            if (!btn || !w.contains(btn)) w.classList.remove("open");
           });
-        });
-
-        document.querySelectorAll("#xwin-buttons .seg-btn").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            state.xWindowHours = Number(btn.dataset.xwin);
-            document.querySelectorAll("#xwin-buttons .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
-            rerenderChartsOnly();
-          });
+          if (btn) {
+            e.stopPropagation();
+            const wrap = btn.closest(".info-wrap");
+            if (wrap) wrap.classList.toggle("open");
+          }
         });
 
         document.getElementById("replay-slider").addEventListener("input", (e) => {
@@ -2217,11 +2389,13 @@
           const liveCtx = FC_CTX_BY_CANVAS["live-chart"];
           const repCtx = FC_CTX_BY_CANVAS["replay-chart"];
           if (liveCtx) renderSoundingPanel("live", liveCtx.defaultSnap);
-          if (repCtx) renderSoundingPanel("replay", repCtx.defaultSnap);
+          if (state.verificationOpen && repCtx) renderSoundingPanel("replay", repCtx.defaultSnap);
         });
       }
 
       async function init() {
+        document.getElementById("live-snd-metrics").innerHTML = renderSoundingMetricsHtml();
+        document.getElementById("replay-snd-metrics").innerHTML = renderSoundingMetricsHtml();
         bindUI();
         try {
           const idx = await fetchJson("data/stations_index.json");
@@ -2234,7 +2408,7 @@
               b.classList.toggle("active", b.dataset.model === state.modelKey)
             );
           }
-          renderSidebarTargets(idx.available_targets || [], idx.primary_target || "roll3h");
+          renderSidebarTargets(idx.available_targets || []);
           renderSidebarStations(stations);
 
           const upd = idx.model_updated_utc ? fmtMstShort(Date.parse(idx.model_updated_utc)) : "—";
