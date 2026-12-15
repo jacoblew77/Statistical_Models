@@ -149,8 +149,18 @@ _ALPHA_OR_SLASH_RE = re.compile(r"[A-Za-z/]")
 
 
 # =============================================================================
-# A. Progress & Parquet Cache Helpers
+# A. Progress, UTC Timestamp Normalization, & Parquet Cache Helpers
 # =============================================================================
+
+def _to_utc_ns(values) -> pd.Series | pd.DatetimeIndex:
+    """Normalize any datetime Series/array/list to `datetime64[ns, UTC]` for pandas 3.x merge parity."""
+    dt = pd.to_datetime(values, utc=True, errors="coerce")
+    if isinstance(dt, pd.Series):
+        return dt.dt.as_unit("ns")
+    if isinstance(dt, pd.DatetimeIndex):
+        return dt.as_unit("ns")
+    return pd.Series(dt).dt.as_unit("ns")
+
 
 def log_progress(tag: str, done: int, total: int, t0: float, detail: str = "") -> None:
     tot = max(1, int(total))
@@ -174,7 +184,7 @@ def load_cache(name: str, force_refresh: bool = False) -> pd.DataFrame:
         df = pd.read_parquet(path)
         for col in df.columns:
             if col.endswith("_utc"):
-                df[col] = pd.to_datetime(df[col], utc=True, errors="coerce")
+                df[col] = _to_utc_ns(df[col])
         mb = path.stat().st_size / (1024 * 1024)
         print(f"[CACHE] Restored '{name}': {len(df):,} rows ({mb:.2f} MB)", flush=True)
         return df
@@ -207,7 +217,7 @@ def merge_and_trim(
     out = pd.concat(parts, ignore_index=True)
     for col in out.columns:
         if col.endswith("_utc"):
-            out[col] = pd.to_datetime(out[col], utc=True, errors="coerce")
+            out[col] = _to_utc_ns(out[col])
     cut = pd.Timestamp(cutoff_utc).tz_convert("UTC") if pd.Timestamp(cutoff_utc).tzinfo else pd.Timestamp(cutoff_utc, tz="UTC")
     out = out[out[time_col] >= cut].drop_duplicates(subset=key_cols, keep="last").sort_values(sort_cols)
     return out.reset_index(drop=True)
@@ -223,7 +233,7 @@ def _missing_ranges(
 ) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
     if cached_df is None or cached_df.empty or time_col not in cached_df.columns:
         return [(start_utc, end_utc)]
-    ts = pd.to_datetime(cached_df[time_col], utc=True, errors="coerce").dropna()
+    ts = _to_utc_ns(cached_df[time_col]).dropna()
     if ts.empty:
         return [(start_utc, end_utc)]
     c_min, c_max = pd.Timestamp(ts.min()), pd.Timestamp(ts.max())
@@ -279,7 +289,7 @@ def _parse_synoptic(payload: dict) -> pd.DataFrame:
         df_s = pd.DataFrame(
             {
                 "station_id": sid,
-                "obs_time_utc": pd.to_datetime(dt_list, utc=True, errors="coerce"),
+                "obs_time_utc": _to_utc_ns(pd.Series(dt_list)),
                 "obs_gust_mph": pd.to_numeric(obs.get(g_key, [None] * n) if g_key else [None] * n, errors="coerce"),
                 "obs_speed_mph": pd.to_numeric(obs.get(s_key, [None] * n) if s_key else [None] * n, errors="coerce"),
             }
@@ -300,7 +310,8 @@ def _parse_synoptic(payload: dict) -> pd.DataFrame:
         .sort_values(["station_id", "obs_time_utc"])
         .reset_index(drop=True)
     )
-    out["hour_utc"] = out["obs_time_utc"].dt.floor("h")
+    out["obs_time_utc"] = _to_utc_ns(out["obs_time_utc"])
+    out["hour_utc"] = out["obs_time_utc"].dt.floor("h").dt.as_unit("ns")
     return out
 
 
@@ -337,13 +348,12 @@ def clean_obs_qc(df: pd.DataFrame, stations: list[dict]) -> tuple[pd.DataFrame, 
     ridge_zero_outage = np.zeros(len(work), dtype=bool)
     for sid, grp in work.groupby("station_id", sort=False):
         is_ridge = elev_map.get(str(sid), 2137.0) >= 2800.0
-        min_run = 3 if is_ridge else 12  # >= 30 min flat <=0.5 mph on summit ridge; >= 2h exact 0.0 on valley
+        min_run = 3 if is_ridge else 12
         thresh = 0.5 if is_ridge else 0.05
         gv = grp["obs_gust_mph"].to_numpy(dtype=float)
         is_z = gv <= thresh
         if not np.any(is_z):
             continue
-        # Run-length encoding of consecutive zero/near-zero readings
         run_ids = np.cumsum(~is_z)
         z_indices = np.where(is_z)[0]
         if len(z_indices) == 0:
@@ -687,12 +697,12 @@ def _extract_zarr_batches(
         ni, nl, ns = len(bi), len(leads_sel), len(geom["sids"])
         n_rows = ni * nl * ns
         rr, rc, rad, rot = geom["rel_r"], geom["rel_c"], geom["rad"], geom["rot"]
-        init_utc = pd.to_datetime(bi, utc=True)
+        init_utc = pd.to_datetime(bi, utc=True).as_unit("ns")
 
-        d: dict[str, np.ndarray | str] = {
+        d: dict[str, np.ndarray | str | pd.Series] = {
             "station_id": np.tile(np.asarray(geom["sids"], dtype=object), ni * nl),
             "nwp_model": model_key,
-            "init_time_utc": pd.to_datetime(np.repeat(init_utc.values, nl * ns), utc=True),
+            "init_time_utc": pd.to_datetime(np.repeat(init_utc.values, nl * ns), utc=True).as_unit("ns"),
             "lead_hours": np.tile(np.repeat(leads_sel, ns), ni).astype(float),
             "nwp_has_raw_gust": np.full(n_rows, has_gust, dtype=np.int8),
         }
@@ -791,7 +801,8 @@ def _extract_zarr_batches(
             time.sleep(0.15)
 
     out = pd.concat(frames, ignore_index=True)
-    out["valid_time_utc"] = out["init_time_utc"] + pd.to_timedelta(out["lead_hours"], unit="h")
+    out["init_time_utc"] = _to_utc_ns(out["init_time_utc"])
+    out["valid_time_utc"] = _to_utc_ns(out["init_time_utc"] + pd.to_timedelta(out["lead_hours"], unit="h"))
     return out, rv
 
 
@@ -831,7 +842,6 @@ def _sounding_metrics(p_in: np.ndarray, tc_in: np.ndarray, wd_in: np.ndarray, sk
     u_mps, v_mps = -w_mps * np.sin(rad), -w_mps * np.cos(rad)
     u_ne = w_mph * np.cos(np.deg2rad(wd - NE_BARRIER_AZ_DEG))
 
-    # Momentum-transfer gust
     z0, th0, sfc_mph = float(z[0]), float(theta[0]), float(w_mph[0])
     ml_idx = np.where((z <= z0 + 1500.0) & (theta <= th0 + 1.5))[0]
     ml_depth = float(z[ml_idx[-1]] - z0) if len(ml_idx) else 0.0
@@ -872,7 +882,6 @@ def _sounding_metrics(p_in: np.ndarray, tc_in: np.ndarray, wd_in: np.ndarray, sk
     inv_rel = b_base - HUMPHREYS_CREST_M
     inv_score = math.exp(-((inv_rel / 650.0) ** 2)) * max(0.0, b_dth)
 
-    # 500 m sliding-slab potential-temperature cap
     sb = np.arange(2800.0, 5001.0, 200.0)
     sdth = np.maximum(0.0, np.interp(sb + 500.0, z, theta) - np.interp(sb, z, theta))
     si = int(np.argmax(sdth))
@@ -881,7 +890,6 @@ def _sounding_metrics(p_in: np.ndarray, tc_in: np.ndarray, wd_in: np.ndarray, sk
     slab_dth = float(sdth[si])
     slab_score = float(math.exp(-((slab_rel / 600.0) ** 2)) * slab_dth)
 
-    # Klemp-Lilly 3-layer stability sandwich
     def _band_n(zlo: float, zhi: float) -> float:
         m = (z_mid >= zlo) & (z_mid <= zhi)
         return float(np.clip(math.sqrt(max(1e-6, float(np.mean(n2[m])))), 0.002, 0.05)) if np.any(m) else 0.01
@@ -1007,7 +1015,14 @@ def _parse_bufkit(text: str, exp_init: pd.Timestamp | None, max_lead_h: float, s
 
     def _ts(y6: str, h4: str) -> pd.Timestamp:
         yy = int(y6[:2])
-        return pd.Timestamp(year=(2000 + yy if yy < 80 else 1900 + yy), month=int(y6[2:4]), day=int(y6[4:6]), hour=int(h4[:2]), minute=int(h4[2:4]), tz="UTC")
+        return pd.Timestamp(
+            year=(2000 + yy if yy < 80 else 1900 + yy),
+            month=int(y6[2:4]),
+            day=int(y6[4:6]),
+            hour=int(h4[:2]),
+            minute=int(h4[2:4]),
+            tz="UTC",
+        ).as_unit("ns")
 
     for raw in text.splitlines():
         ln = raw.strip()
@@ -1115,7 +1130,7 @@ def _fetch_bufkit_cycle(model_key: str, init_utc: pd.Timestamp, max_lead_h: floa
 
 
 def fetch_bufkit_inits(model_key: str, inits: list[pd.Timestamp], max_lead_h: float, workers: int = 6, is_live: bool = False) -> pd.DataFrame:
-    uniq = sorted({pd.Timestamp(t).tz_convert("UTC") if pd.Timestamp(t).tzinfo else pd.Timestamp(t, tz="UTC") for t in inits})
+    uniq = sorted({(pd.Timestamp(t).tz_convert("UTC") if pd.Timestamp(t).tzinfo else pd.Timestamp(t, tz="UTC")).as_unit("ns") for t in inits})
     if not uniq:
         return pd.DataFrame(columns=["init_time_utc", "valid_time_utc", "lead_hours"] + BUFKIT_FEATURE_COLS)
     t0, tot, done, matched, all_rows = time.monotonic(), len(uniq), 0, 0, []
@@ -1136,6 +1151,8 @@ def fetch_bufkit_inits(model_key: str, inits: list[pd.Timestamp], max_lead_h: fl
     if not all_rows:
         return pd.DataFrame(columns=["init_time_utc", "valid_time_utc", "lead_hours"] + BUFKIT_FEATURE_COLS)
     out = pd.DataFrame(all_rows).drop_duplicates(["init_time_utc", "lead_hours"], keep="last").sort_values(["init_time_utc", "lead_hours"]).reset_index(drop=True)
+    out["init_time_utc"] = _to_utc_ns(out["init_time_utc"])
+    out["valid_time_utc"] = _to_utc_ns(out["valid_time_utc"])
     print(f"[{tag}] Matched {matched}/{tot} cycles -> {len(out):,} sounding-hours in {time.monotonic() - t0:.1f}s.", flush=True)
     return out
 
@@ -1144,15 +1161,17 @@ def join_bufkit(nwp_df: pd.DataFrame, bk_df: pd.DataFrame | None, model_key: str
     if nwp_df is None or nwp_df.empty or bk_df is None or bk_df.empty:
         return nwp_df
     work = nwp_df.copy()
-    work["init_time_utc"] = pd.to_datetime(work["init_time_utc"], utc=True)
+    work["init_time_utc"] = _to_utc_ns(work["init_time_utc"])
     work["lead_hours"] = pd.to_numeric(work["lead_hours"], errors="coerce").fillna(0.0)
-    work["valid_time_utc"] = work["init_time_utc"] + pd.to_timedelta(work["lead_hours"], unit="h")
+    work["valid_time_utc"] = _to_utc_ns(work["init_time_utc"] + pd.to_timedelta(work["lead_hours"], unit="h"))
     work["_li"] = np.rint(work["lead_hours"]).astype(int)
 
     bk = bk_df.copy()
-    bk["init_time_utc"] = pd.to_datetime(bk["init_time_utc"], utc=True)
-    bk["valid_time_utc"] = pd.to_datetime(bk["valid_time_utc"], utc=True) if "valid_time_utc" in bk.columns else (
-        bk["init_time_utc"] + pd.to_timedelta(pd.to_numeric(bk["lead_hours"], errors="coerce").fillna(0.0), unit="h")
+    bk["init_time_utc"] = _to_utc_ns(bk["init_time_utc"])
+    bk["valid_time_utc"] = (
+        _to_utc_ns(bk["valid_time_utc"])
+        if "valid_time_utc" in bk.columns
+        else _to_utc_ns(bk["init_time_utc"] + pd.to_timedelta(pd.to_numeric(bk["lead_hours"], errors="coerce").fillna(0.0), unit="h"))
     )
     bk["_li"] = np.rint(pd.to_numeric(bk["lead_hours"], errors="coerce").fillna(0.0)).astype(int)
 
@@ -1162,8 +1181,15 @@ def join_bufkit(nwp_df: pd.DataFrame, bk_df: pd.DataFrame | None, model_key: str
     merged = pd.merge(work, bk_dedup.drop(columns=["valid_time_utc"]), on=["init_time_utc", "_li"], how="left")
 
     if is_live and float(merged[scols[0]].notna().mean()) < 0.50:
-        bkv = bk.sort_values(["valid_time_utc", "init_time_utc"]).drop_duplicates(["valid_time_utc"], keep="last")[["valid_time_utc"] + scols].sort_values("valid_time_utc")
+        bkv = (
+            bk.sort_values(["valid_time_utc", "init_time_utc"])
+            .drop_duplicates(["valid_time_utc"], keep="last")[["valid_time_utc"] + scols]
+            .sort_values("valid_time_utc")
+            .reset_index(drop=True)
+        )
+        bkv["valid_time_utc"] = _to_utc_ns(bkv["valid_time_utc"])
         base = merged.drop(columns=scols, errors="ignore").sort_values("valid_time_utc").reset_index(drop=True)
+        base["valid_time_utc"] = _to_utc_ns(base["valid_time_utc"])
         merged = pd.merge_asof(base, bkv, on="valid_time_utc", direction="nearest", tolerance=pd.Timedelta(hours=3))
 
     merged = merged.sort_values(["station_id", "init_time_utc", "lead_hours"]).reset_index(drop=True)
@@ -1191,7 +1217,7 @@ def sync_model_history(
     key = model_key.lower()
     spec = MODEL_SPECS[key]
     sids = [s["id"] for s in stations]
-    now_utc = pd.Timestamp(datetime.now(timezone.utc))
+    now_utc = pd.Timestamp(datetime.now(timezone.utc)).as_unit("ns")
     start_utc = now_utc - pd.Timedelta(days=max(2, int(days_back)))
     replay_cut = now_utc - pd.Timedelta(days=max(0, int(replay_days)))
     ret_cut = now_utc - pd.Timedelta(days=max(int(days_back) + 5, 735))
@@ -1208,7 +1234,7 @@ def sync_model_history(
 
     ds = _open_zarr(spec["core_dataset"])
     inits_raw = ds.coords["init_time"].values
-    inits_pd = pd.to_datetime(inits_raw, utc=True)
+    inits_pd = pd.to_datetime(inits_raw, utc=True).as_unit("ns")
 
     m_old = (inits_pd >= start_utc) & (inits_pd < replay_cut) & ((inits_pd.hour % int(train_init_step)) == 0)
     m_rec = (inits_pd >= replay_cut) & (inits_pd <= now_utc) & ((inits_pd.hour % 6) == 0)
@@ -1241,12 +1267,11 @@ def sync_model_history(
 
     win_nwp = full_nwp[(full_nwp["station_id"].isin(sids)) & (full_nwp["init_time_utc"] >= start_utc)].copy()
 
-    # Incremental BUFKIT cache (reuses bufkit_{key}_v5.parquet directly!)
     bk_name = f"bufkit_{key}_v5"
     bk_cache = load_cache(bk_name, force_refresh=force_refresh)
-    target_inits = sorted(pd.to_datetime(win_nwp["init_time_utc"], utc=True).dropna().unique())
+    target_inits = sorted(_to_utc_ns(win_nwp["init_time_utc"]).dropna().unique())
     if not bk_cache.empty and "init_time_utc" in bk_cache.columns:
-        c_set = set(pd.to_datetime(bk_cache["init_time_utc"], utc=True).dropna().unique())
+        c_set = set(_to_utc_ns(bk_cache["init_time_utc"]).dropna().unique())
         c_min, c_max = min(c_set), max(c_set)
         miss_bk = [t for t in target_inits if t not in c_set and (t >= c_max - pd.Timedelta(hours=12) or t <= c_min - pd.Timedelta(hours=12))]
     else:
@@ -1278,7 +1303,7 @@ def fetch_live_model(model_key: str, stations: list[dict]) -> tuple[pd.DataFrame
     chosen_df, chosen_ts, chosen_tier, chosen_rv = pd.DataFrame(), None, "core", {}
     for tier, ds in cands:
         inits_raw = ds.coords["init_time"].values
-        inits_pd = pd.to_datetime(inits_raw, utc=True)
+        inits_pd = pd.to_datetime(inits_raw, utc=True).as_unit("ns")
         syn_raw = inits_raw[(inits_pd.hour % 6) == 0][-6:]
         leads = _lead_hours(ds)
         idx_1h = np.where((leads >= 0.0) & (leads <= float(spec["max_lead_hours"])))[0]
@@ -1295,7 +1320,7 @@ def fetch_live_model(model_key: str, stations: list[dict]) -> tuple[pd.DataFrame
                 sub_df, res_v = _extract_zarr_batches(ds, stations, key, np.asarray([raw_i]), idx_1h, 1, allowed_keys=canon_keys)
                 valid_sub = sub_df.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"])
                 if not valid_sub.empty and int(valid_sub.groupby("station_id")["lead_hours"].count().min()) >= min_steps:
-                    ts = pd.Timestamp(pd.to_datetime(raw_i, utc=True))
+                    ts = pd.Timestamp(pd.to_datetime(raw_i, utc=True)).as_unit("ns")
                     if chosen_ts is None or ts > chosen_ts:
                         chosen_ts, chosen_df, chosen_tier, chosen_rv = ts, valid_sub.copy(), tier, res_v
                     break
