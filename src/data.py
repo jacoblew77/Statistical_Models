@@ -1478,7 +1478,8 @@ def sync_model_history(
     if not bk_cache.empty and "init_time_utc" in bk_cache.columns:
         c_set = set(_to_utc_ns(bk_cache["init_time_utc"]).dropna().unique())
         c_min, c_max = min(c_set), max(c_set)
-        miss_bk = [t for t in target_inits if t not in c_set and (t >= c_max - pd.Timedelta(hours=12) or t <= c_min - pd.Timedelta(hours=12))]
+        backfill_interior = (key == "gfs") and (days_back > replay_days + 5)
+        miss_bk = [t for t in target_inits if t not in c_set and (backfill_interior or t >= c_max - pd.Timedelta(hours=12) or t <= c_min - pd.Timedelta(hours=12))]
     else:
         miss_bk = target_inits
 
