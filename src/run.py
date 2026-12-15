@@ -9,7 +9,17 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from data import fetch_live_model, fetch_recent_obs, sync_historical_obs, sync_model_history
+from data import (
+    HUMPHREYS_CREST_M,
+    KFLG_ELEV_M,
+    SOUNDING_LEVELS_M,
+    fetch_live_bufkit_profiles,
+    fetch_live_model,
+    fetch_recent_obs,
+    sync_bufkit_profiles,
+    sync_historical_obs,
+    sync_model_history,
+)
 from model import TARGET_SPECS, build_features, build_target_obs_table, predict_multi_target, train_multi_target_mos
 
 REPLAY_HORIZONS = {"hrrr": 48, "gfs": 120}
@@ -62,6 +72,56 @@ def _extract_wdir_deg(feat_df: pd.DataFrame, model_key: str) -> np.ndarray:
     return (np.rint(out_deg).astype(int)) % 360
 
 
+def _pack_live_soundings(live_profiles: dict[str, pd.DataFrame] | None, run_meta: dict[str, dict]) -> dict:
+    """Pack live BUFKIT vertical profiles keyed by valid-hour epoch milliseconds."""
+    epoch = pd.Timestamp("1970-01-01", tz="UTC")
+    out: dict[str, dict] = {}
+    for mk in ("hrrr", "gfs"):
+        df = (live_profiles or {}).get(mk)
+        init_iso = (run_meta.get(mk) or {}).get("run_init_utc")
+        by_valid_ms: dict[str, dict] = {}
+        if df is not None and not df.empty and "profile_json" in df.columns:
+            work = df.dropna(subset=["valid_time_utc", "profile_json"]).sort_values("valid_time_utc")
+            vms = ((pd.to_datetime(work["valid_time_utc"], utc=True) - epoch).dt.total_seconds().to_numpy(dtype=np.int64)) * 1000
+            for ms, pstr in zip(vms, work["profile_json"]):
+                try:
+                    by_valid_ms[str(int(ms))] = json.loads(pstr)
+                except Exception:
+                    continue
+        out[mk] = {"init_utc": init_iso, "by_valid_ms": by_valid_ms}
+    return out
+
+
+def _pack_replay_soundings(
+    replay_profiles: dict[str, pd.DataFrame] | None,
+    replay_scored: dict[str, dict],
+) -> dict:
+    """Pack 14-day archived BUFKIT vertical profiles keyed by `init_ms -> lead_h`."""
+    epoch = pd.Timestamp("1970-01-01", tz="UTC")
+    out: dict[str, dict] = {}
+    for mk in ("hrrr", "gfs"):
+        df = (replay_profiles or {}).get(mk)
+        allowed_inits = set()
+        for sid_map in (replay_scored.get(mk, {}).get("by_sid") or {}).values():
+            allowed_inits.update(sid_map.keys())
+
+        inits_map: dict[str, dict] = {}
+        if df is not None and not df.empty and "profile_json" in df.columns:
+            work = df.dropna(subset=["init_time_utc", "lead_hours", "profile_json"]).copy()
+            ims = ((pd.to_datetime(work["init_time_utc"], utc=True) - epoch).dt.total_seconds().to_numpy(dtype=np.int64)) * 1000
+            lhs = np.rint(pd.to_numeric(work["lead_hours"], errors="coerce").fillna(0.0).to_numpy(dtype=float)).astype(int)
+            for im_val, lh_val, pstr in zip(ims, lhs, work["profile_json"]):
+                ikey = str(int(im_val))
+                if allowed_inits and ikey not in allowed_inits:
+                    continue
+                try:
+                    inits_map.setdefault(ikey, {})[str(int(lh_val))] = json.loads(pstr)
+                except Exception:
+                    continue
+        out[mk] = {"inits": inits_map}
+    return out
+
+
 def export_dashboard_json(
     stations: list[dict],
     target_keys: list[str],
@@ -71,6 +131,8 @@ def export_dashboard_json(
     recent_obs: pd.DataFrame,
     hist_obs: pd.DataFrame,
     hist_nwp: dict[str, pd.DataFrame],
+    live_profiles: dict[str, pd.DataFrame] | None = None,
+    replay_profiles: dict[str, pd.DataFrame] | None = None,
     replay_days: int = 14,
     model_dir: str = "models",
     out_dir: str = "docs/data",
@@ -180,6 +242,10 @@ def export_dashboard_json(
         for tk in target_keys if TARGET_SPECS[tk]["window_hours"] > 0 and not obs_win.empty
     }
 
+    # Pack KFLG BUFKIT vertical sounding payloads for live + 14-day replay hover panels
+    live_snd_models = _pack_live_soundings(live_profiles, run_meta)
+    replay_snd_models = _pack_replay_soundings(replay_profiles, replay_scored)
+
     default_mk = "hrrr" if "hrrr" in live_scored else "gfs"
     index_stations = []
 
@@ -256,6 +322,47 @@ def export_dashboard_json(
                 separators=(",", ":"),
             ),
             encoding="utf-8",
+        )
+
+        # Compact lazy-loaded vertical BUFKIT sounding JSONs (live + 14-day replay)
+        live_snd_path = out_root / f"{sid}_soundings_live.json"
+        live_snd_path.write_text(
+            json.dumps(
+                {
+                    "station_id": sid,
+                    "station_elev_m": float(st["elevation_m"]),
+                    "crest_elev_m": float(HUMPHREYS_CREST_M),
+                    "kflg_elev_m": float(KFLG_ELEV_M),
+                    "levels_m": SOUNDING_LEVELS_M,
+                    "generated_utc": updated_iso,
+                    "models": live_snd_models,
+                },
+                separators=(",", ":"),
+            ),
+            encoding="utf-8",
+        )
+
+        replay_snd_path = out_root / f"{sid}_soundings_replay.json"
+        replay_snd_path.write_text(
+            json.dumps(
+                {
+                    "station_id": sid,
+                    "station_elev_m": float(st["elevation_m"]),
+                    "crest_elev_m": float(HUMPHREYS_CREST_M),
+                    "kflg_elev_m": float(KFLG_ELEV_M),
+                    "levels_m": SOUNDING_LEVELS_M,
+                    "replay_days": int(replay_days),
+                    "generated_utc": updated_iso,
+                    "models": replay_snd_models,
+                },
+                separators=(",", ":"),
+            ),
+            encoding="utf-8",
+        )
+        print(
+            f"[EXPORT] Soundings for {sid}: live={live_snd_path.stat().st_size / 1024:.1f} KB | "
+            f"replay={replay_snd_path.stat().st_size / (1024 * 1024):.2f} MB",
+            flush=True,
         )
 
         index_stations.append(
@@ -343,10 +450,34 @@ def main() -> None:
     recent_obs = fetch_recent_obs(stations, lookback_hours=36)
     live_nwp: dict[str, pd.DataFrame] = {}
     run_meta: dict[str, dict] = {}
+    live_profiles: dict[str, pd.DataFrame] = {}
     for m in models_to_run:
         fc_df, meta = fetch_live_model(m, stations)
         live_nwp[m] = fc_df
         run_meta[m] = meta
+        live_profiles[m] = fetch_live_bufkit_profiles(m, pd.Timestamp(meta["run_init_utc"]))
+
+    # Incrementally sync 14-day archived BUFKIT vertical profiles for the replay sounding viewer
+    replay_cut = pd.Timestamp(datetime.now(timezone.utc) - timedelta(days=max(2, int(args.replay_days))))
+    replay_profiles: dict[str, pd.DataFrame] = {}
+    with ThreadPoolExecutor(max_workers=len(models_to_run)) as pool:
+        pfuts = {}
+        for m in models_to_run:
+            hdf = hist_nwp.get(m)
+            r_inits: list[pd.Timestamp] = []
+            if hdf is not None and not hdf.empty:
+                sub_h = hdf[hdf["init_time_utc"] >= replay_cut]
+                cnt = sub_h.groupby(["station_id", "init_time_utc"])["lead_hours"].transform("count")
+                r_inits = sorted(pd.to_datetime(sub_h.loc[cnt >= 12, "init_time_utc"], utc=True).dropna().unique())
+            pfuts[m] = pool.submit(
+                sync_bufkit_profiles,
+                m,
+                r_inits,
+                int(args.replay_days),
+                bool(args.force_refresh_cache),
+            )
+        for m in models_to_run:
+            replay_profiles[m] = pfuts[m].result()
 
     export_dashboard_json(
         stations=stations,
@@ -357,6 +488,8 @@ def main() -> None:
         recent_obs=recent_obs,
         hist_obs=hist_obs,
         hist_nwp=hist_nwp,
+        live_profiles=live_profiles,
+        replay_profiles=replay_profiles,
         replay_days=int(args.replay_days),
     )
     print(f"[RUN] Completed cleanly in {(time.monotonic() - t0) / 60.0:.1f} min.", flush=True)
