@@ -34,8 +34,9 @@ NE_BARRIER_AZ_DEG = 35.0
 # Fixed MSL altitude grid (m) for compact BUFKIT vertical profile visualization
 # Includes exact ASBTP summit station (3,522 m) and Humphreys Peak crest (3,851 m)
 SOUNDING_LEVELS_M = [
-    2250, 2500, 2750, 3000, 3250, 3522, 3750, 3851,
-    4000, 4250, 4500, 4750, 5000, 5500, 6000, 6500, 7000,
+    2150, 2300, 2450, 2600, 2750, 2900, 3050, 3200, 3350,
+    3522, 3650, 3851, 3950, 4100, 4250, 4400, 4550, 4700,
+    4850, 5000, 5150, 5300, 5500, 6000, 6500, 7000,
 ]
 
 GEO_CENTER_LAT = 35.25
