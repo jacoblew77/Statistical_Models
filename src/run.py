@@ -20,9 +20,63 @@ from data import (
     sync_historical_obs,
     sync_model_history,
 )
-from model import TARGET_SPECS, build_features, build_target_obs_table, predict_multi_target, train_multi_target_mos
+from model import (
+    BUNDLE_VERSION,
+    TARGET_SPECS,
+    build_features,
+    build_target_obs_table,
+    predict_multi_target,
+    train_multi_target_mos,
+)
 
 REPLAY_HORIZONS = {"hrrr": 48, "gfs": 120}
+
+
+def _bundle_covers_stations(bundle_path: Path, station_ids: list[str], target_keys: list[str]) -> bool:
+    """Verify saved model bundle matches active schema version and contains trained artifacts for every station."""
+    if not bundle_path.exists():
+        return False
+    try:
+        bundle = joblib.load(bundle_path)
+        if bundle.get("version") != BUNDLE_VERSION:
+            return False
+        t_map = bundle.get("targets") or {}
+        for tk in target_keys:
+            st_map = t_map.get(tk) or {}
+            if not all(sid in st_map for sid in station_ids):
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def _load_station_eval_metrics(model_dir: str, stations: list[dict], target_keys: list[str]) -> dict[str, dict]:
+    """Extract compact per-station holdout metrics from `eval_report.json` for dashboard display."""
+    out: dict[str, dict] = {s["id"]: {} for s in stations}
+    rep_path = Path(model_dir) / "eval_report.json"
+    if not rep_path.exists():
+        return out
+    try:
+        rep = json.loads(rep_path.read_text(encoding="utf-8"))
+        models_rep = rep.get("models") or {}
+        for mk, m_block in models_rep.items():
+            t_blocks = (m_block or {}).get("targets") or {}
+            for tk in target_keys:
+                st_blocks = (t_blocks.get(tk) or {}).get("stations") or {}
+                for st in stations:
+                    sid = st["id"]
+                    m_st = (st_blocks.get(sid) or {}).get("metrics")
+                    if m_st:
+                        out[sid].setdefault(mk, {})[tk] = {
+                            "n_test": m_st.get("n_test"),
+                            "overall": m_st.get("overall"),
+                            "gust_ge_25": m_st.get("gust_ge_25"),
+                            "gust_ge_40": m_st.get("gust_ge_40"),
+                            "gust_ge_60": m_st.get("gust_ge_60"),
+                        }
+    except Exception:
+        pass
+    return out
 
 
 def _raw_label(feat_df: pd.DataFrame, model_key: str) -> str:
@@ -38,8 +92,8 @@ def _raw_label(feat_df: pd.DataFrame, model_key: str) -> str:
 def _extract_wdir_deg(feat_df: pd.DataFrame, model_key: str) -> np.ndarray:
     """
     Extract meteorological wind direction (0-359 deg FROM which wind blows) for wind barbs.
-    Uses direct 3 km `nwp_dir_10m` on HRRR (or valley sites), and uses 3,850 m BUFKIT crest-level
-    wind direction on coarse 0.25-deg GFS for summit ridges (>= 3,000 m) when available.
+    Uses direct 3 km `nwp_dir_10m` on HRRR (or valley/ASOS/RWIS sites < 3,000 m), and uses 3,850 m
+    BUFKIT crest-level wind direction on coarse 0.25-deg GFS for summit ridges (>= 3,000 m) when available.
     """
     n = len(feat_df)
     if n == 0:
@@ -156,6 +210,7 @@ def export_dashboard_json(
     )
 
     avail_targets = [{"key": k, "label": TARGET_SPECS[k]["label"], "window_hours": TARGET_SPECS[k]["window_hours"]} for k in target_keys]
+    station_eval_map = _load_station_eval_metrics(model_dir, stations, target_keys)
     live_scored: dict[str, dict] = {}
     replay_scored: dict[str, dict] = {}
     meta_out = {k: dict(v) for k, v in run_meta.items()}
@@ -166,7 +221,7 @@ def export_dashboard_json(
             continue
         bundle = joblib.load(b_path)
 
-        # 1. Score live operational trajectory across active target windows
+        # 1. Score live operational trajectory across active target windows for all stations
         ldf = live_nwp.get(mk)
         if ldf is not None and not ldf.empty:
             l_feat = build_features(ldf, stations, obs_df=recent_obs, is_live=True)
@@ -181,10 +236,11 @@ def export_dashboard_json(
                 sid = st["id"]
                 mask = (l_feat["station_id"] == sid).to_numpy()
                 sub = l_feat.loc[mask]
+                st_rlbl = _raw_label(sub, mk) if not sub.empty else rlbl
                 order = np.argsort(sub["valid_time_utc"].to_numpy())
                 idx_global = np.where(mask)[0][order]
                 live_scored[mk][sid] = {
-                    "raw_gust_label": rlbl,
+                    "raw_gust_label": st_rlbl,
                     "valid_utc": [pd.Timestamp(t).isoformat() for t in sub["valid_time_utc"].iloc[order]],
                     "lead_hours": [int(round(float(h))) for h in sub["lead_hours"].iloc[order]],
                     "raw": [round(float(x), 1) for x in sub["nwp_gust_10m"].iloc[order]],
@@ -199,7 +255,7 @@ def export_dashboard_json(
                     },
                 }
 
-        # 2. Score 14-day authentic historical init replays across active target windows
+        # 2. Score 14-day authentic historical init replays across active target windows for all stations
         hdf = hist_nwp.get(mk)
         if hdf is not None and not hdf.empty:
             sub_h = hdf[hdf["init_time_utc"] >= replay_cut].copy()
@@ -232,7 +288,11 @@ def export_dashboard_json(
                             for tk in target_keys if tk in r_preds
                         },
                     }
-                print(f"[EXPORT] Scored {len(r_feat):,} {mk.upper()} replay rows across {len(target_keys)} targets.", flush=True)
+                print(
+                    f"[EXPORT] Scored {len(r_feat):,} {mk.upper()} replay rows across "
+                    f"{len(stations)} station(s) & {len(target_keys)} targets.",
+                    flush=True,
+                )
 
     # Precompute hourly rolling-peak obs reference series for authentic target verification in replay UI
     obs_cut = replay_cut - pd.Timedelta(hours=18)
@@ -242,9 +302,10 @@ def export_dashboard_json(
         for tk in target_keys if TARGET_SPECS[tk]["window_hours"] > 0 and not obs_win.empty
     }
 
-    # Pack KFLG BUFKIT vertical sounding payloads for live + 14-day replay hover panels
-    live_snd_models = _pack_live_soundings(live_profiles, run_meta)
-    replay_snd_models = _pack_replay_soundings(replay_profiles, replay_scored)
+    # Pack KFLG BUFKIT vertical sounding payloads ONCE and splice per-station headers cleanly
+    live_snd_models_json = json.dumps(_pack_live_soundings(live_profiles, run_meta), separators=(",", ":"))
+    replay_snd_models_json = json.dumps(_pack_replay_soundings(replay_profiles, replay_scored), separators=(",", ":"))
+    levels_json = json.dumps(SOUNDING_LEVELS_M, separators=(",", ":"))
 
     default_mk = "hrrr" if "hrrr" in live_scored else "gfs"
     index_stations = []
@@ -265,6 +326,7 @@ def export_dashboard_json(
         act_t = st_models_live.get(default_mk, {}).get("targets", {}).get(primary_target, {})
         peak_fc = max(act_t.get("mos") or [0.0]) if act_t.get("mos") else None
         latest_obs = live_obs_list[-1]["obs_gust_mph"] if live_obs_list else None
+        st_eval = station_eval_map.get(sid) or {}
 
         (out_root / f"{sid}.json").write_text(
             json.dumps(
@@ -281,6 +343,7 @@ def export_dashboard_json(
                     "available_targets": avail_targets,
                     "model_updated_utc": updated_iso,
                     "model_runs": meta_out,
+                    "station_metrics": st_eval,
                     "subhourly_obs": live_obs_list,
                     "models": st_models_live,
                 },
@@ -324,39 +387,25 @@ def export_dashboard_json(
             encoding="utf-8",
         )
 
-        # Compact lazy-loaded vertical BUFKIT sounding JSONs (live + 14-day replay)
+        # Fast single-encode sounding export with per-station elevation header
+        live_hdr = json.dumps(
+            {
+                "station_id": sid,
+                "station_elev_m": float(st["elevation_m"]),
+                "crest_elev_m": float(HUMPHREYS_CREST_M),
+                "kflg_elev_m": float(KFLG_ELEV_M),
+            },
+            separators=(",", ":"),
+        )[:-1]
         live_snd_path = out_root / f"{sid}_soundings_live.json"
         live_snd_path.write_text(
-            json.dumps(
-                {
-                    "station_id": sid,
-                    "station_elev_m": float(st["elevation_m"]),
-                    "crest_elev_m": float(HUMPHREYS_CREST_M),
-                    "kflg_elev_m": float(KFLG_ELEV_M),
-                    "levels_m": SOUNDING_LEVELS_M,
-                    "generated_utc": updated_iso,
-                    "models": live_snd_models,
-                },
-                separators=(",", ":"),
-            ),
+            f'{live_hdr},"levels_m":{levels_json},"generated_utc":{json.dumps(updated_iso)},"models":{live_snd_models_json}}}',
             encoding="utf-8",
         )
 
         replay_snd_path = out_root / f"{sid}_soundings_replay.json"
         replay_snd_path.write_text(
-            json.dumps(
-                {
-                    "station_id": sid,
-                    "station_elev_m": float(st["elevation_m"]),
-                    "crest_elev_m": float(HUMPHREYS_CREST_M),
-                    "kflg_elev_m": float(KFLG_ELEV_M),
-                    "levels_m": SOUNDING_LEVELS_M,
-                    "replay_days": int(replay_days),
-                    "generated_utc": updated_iso,
-                    "models": replay_snd_models,
-                },
-                separators=(",", ":"),
-            ),
+            f'{live_hdr},"levels_m":{levels_json},"replay_days":{int(replay_days)},"generated_utc":{json.dumps(updated_iso)},"models":{replay_snd_models_json}}}',
             encoding="utf-8",
         )
         print(
@@ -369,11 +418,14 @@ def export_dashboard_json(
             {
                 "station_id": sid,
                 "name": st["name"],
+                "lat": st["lat"],
+                "lon": st["lon"],
                 "elevation_m": st["elevation_m"],
                 "network_group": st["network_group"],
                 "station_role": st["station_role"],
                 "latest_obs_gust_mph": latest_obs,
                 "peak_forecast_gust_mph": peak_fc,
+                "station_metrics": st_eval,
             }
         )
 
@@ -396,7 +448,7 @@ def export_dashboard_json(
 
 def main() -> None:
     t0 = time.monotonic()
-    ap = argparse.ArgumentParser(description="Clean-Slate Multi-Window Northern AZ Wind Gust MOS Lab")
+    ap = argparse.ArgumentParser(description="Universal Multi-Station Northern AZ Wind Gust MOS Lab")
     ap.add_argument("--models", default="both", choices=["both", "hrrr", "gfs"])
     ap.add_argument("--days", type=int, default=730, help="Historical training depth in days (default: 730 = 2 winters)")
     ap.add_argument("--targets", default="subhourly,roll3h", help="Comma-separated target windows")
@@ -407,18 +459,22 @@ def main() -> None:
     args = ap.parse_args()
 
     stations = json.loads(Path("config/stations.json").read_text(encoding="utf-8"))
+    station_ids = [s["id"] for s in stations]
     models_to_run = ["hrrr", "gfs"] if args.models == "both" else [args.models]
     target_keys = [t.strip() for t in args.targets.split(",") if t.strip() in TARGET_SPECS]
     if not target_keys:
         target_keys = ["roll3h"]
     primary_target = args.primary_target if args.primary_target in target_keys else target_keys[0]
 
-    missing_bundles = any(not (Path("models") / f"gust_mos_{m}.joblib").exists() for m in models_to_run)
+    missing_bundles = any(
+        not _bundle_covers_stations(Path("models") / f"gust_mos_{m}.joblib", station_ids, target_keys)
+        for m in models_to_run
+    )
     do_train = bool(args.retrain or missing_bundles)
     fetch_days = max(int(args.days), int(args.replay_days) + 2) if do_train else max(3, int(args.replay_days) + 2)
 
     print(
-        f"[RUN] Stations={[s['id'] for s in stations]} | Models={models_to_run} | Days={fetch_days} "
+        f"[RUN] Stations={station_ids} | Models={models_to_run} | Days={fetch_days} "
         f"| Targets={target_keys} (primary={primary_target}) | Retrain={do_train}",
         flush=True,
     )

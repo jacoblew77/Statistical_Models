@@ -7,5 +7,14 @@
     "elevation_m": 3522.0,
     "network_group": "MOUNTAIN_MESONET",
     "station_role": "summit_ridge"
+  },
+  {
+    "id": "KFLG",
+    "name": "Flagstaff Pulliam Airport (7,011 ft)",
+    "lat": 35.1385,
+    "lon": -111.6712,
+    "elevation_m": 2137.0,
+    "network_group": "ASOS",
+    "station_role": "airport_valley"
   }
 ]

@@ -28,6 +28,13 @@ G_ACCEL = 9.80665
 # Require genuine 48h synoptic HRRR BUFKIT soundings (reject 18h intermediate runs)
 HRRR_MIN_EXTENDED_LEAD_H = 36.0
 
+# Maximum combined grid box before switching from one bounding box to per-station patches
+MAX_SINGLE_BOX_SPAN = 25
+
+# Valley/ASOS/RWIS stuck-sensor flatline threshold (elapsed hours at <= 0.05 mph)
+VALLEY_FLATLINE_HOURS = 36.0
+VALLEY_MAX_OBS_GAP_HOURS = 6.0
+
 # San Francisco Peaks & regional geostrophic stencil geometry
 KFLG_ELEV_M = 2137.0
 HUMPHREYS_CREST_M = 3851.0
@@ -259,7 +266,7 @@ def _missing_ranges(
 
 
 # =============================================================================
-# B. Synoptic Observations & Summit-Ridge Zero-Outage / Rime-Icing QC
+# B. Synoptic Observations & Regime-Aware Ridge / Valley-ASOS-RWIS QC
 # =============================================================================
 
 def _synoptic_get(params: dict, max_retries: int = 4) -> dict:
@@ -328,8 +335,15 @@ def _parse_synoptic(payload: dict) -> pd.DataFrame:
 
 
 def clean_obs_qc(df: pd.DataFrame, stations: list[dict]) -> tuple[pd.DataFrame, dict]:
+    """
+    Regime-aware observation QC:
+      - High ridges (`elevation_m >= 2800`): drop rime-icing zero runs (`>= 3` consecutive reports `<= 0.5 mph`).
+      - Valley / ASOS / RWIS (`elevation_m < 2800`): preserve genuine calm nights across any reporting cadence
+        (5-min ASOS, 10-min RWIS, 60-min METAR); only drop dead-sensor `<= 0.05 mph` flatlines spanning
+        `>= 36.0` continuous elapsed hours.
+    """
     if df.empty:
-        return df, {"bounds": 0, "spikes": 0, "single_zero": 0, "ridge_zero_outage": 0}
+        return df, {"bounds": 0, "spikes": 0, "single_zero": 0, "ridge_zero_outage": 0, "valley_flatline_36h": 0}
 
     elev_map = {s["id"]: float(s.get("elevation_m", 2137.0)) for s in stations}
     work = df.sort_values(["station_id", "obs_time_utc"]).copy()
@@ -348,30 +362,55 @@ def clean_obs_qc(df: pd.DataFrame, stations: list[dict]) -> tuple[pd.DataFrame, 
     single_zero = (g <= 0.5) & (med7 >= 15.0)
 
     ridge_zero_outage = np.zeros(len(work), dtype=bool)
+    valley_flatline = np.zeros(len(work), dtype=bool)
+    min_flat_ns = int(VALLEY_FLATLINE_HOURS * 3600.0 * 1e9)
+    max_gap_ns = int(VALLEY_MAX_OBS_GAP_HOURS * 3600.0 * 1e9)
+
     for sid, grp in work.groupby("station_id", sort=False):
         is_ridge = elev_map.get(str(sid), 2137.0) >= 2800.0
-        min_run = 3 if is_ridge else 12
-        thresh = 0.5 if is_ridge else 0.05
         gv = grp["obs_gust_mph"].to_numpy(dtype=float)
-        is_z = gv <= thresh
-        if not np.any(is_z):
-            continue
-        run_ids = np.cumsum(~is_z)
-        z_indices = np.where(is_z)[0]
-        if len(z_indices) == 0:
-            continue
-        _, inv, counts = np.unique(run_ids[z_indices], return_inverse=True, return_counts=True)
-        bad_local = np.zeros(len(gv), dtype=bool)
-        bad_local[z_indices] = counts[inv] >= min_run
-        ridge_zero_outage[grp.index.to_numpy()] = bad_local
+        if is_ridge:
+            is_z = gv <= 0.5
+            if not np.any(is_z):
+                continue
+            run_ids = np.cumsum(~is_z)
+            z_indices = np.where(is_z)[0]
+            if len(z_indices) == 0:
+                continue
+            _, inv, counts = np.unique(run_ids[z_indices], return_inverse=True, return_counts=True)
+            bad_local = np.zeros(len(gv), dtype=bool)
+            bad_local[z_indices] = counts[inv] >= 3
+            ridge_zero_outage[grp.index.to_numpy()] = bad_local
+        else:
+            is_z = gv <= 0.05
+            if not np.any(is_z):
+                continue
+            ts_ns = pd.to_datetime(grp["obs_time_utc"], utc=True).dt.as_unit("ns").to_numpy(dtype="int64")
+            gap_break = np.concatenate(([False], np.diff(ts_ns) > max_gap_ns))
+            run_ids = np.cumsum((~is_z) | gap_break)
+            z_indices = np.where(is_z)[0]
+            if len(z_indices) == 0:
+                continue
+            _, first_pos, counts = np.unique(run_ids[z_indices], return_index=True, return_counts=True)
+            bad_local = np.zeros(len(gv), dtype=bool)
+            for f_i, cnt in zip(first_pos, counts):
+                if cnt < 6:
+                    continue
+                i_start = z_indices[f_i]
+                i_end = z_indices[f_i + cnt - 1]
+                if (ts_ns[i_end] - ts_ns[i_start]) >= min_flat_ns:
+                    bad_local[z_indices[f_i : f_i + cnt]] = True
+            if np.any(bad_local):
+                valley_flatline[grp.index.to_numpy()] = bad_local
 
-    drop_mask = spike | single_zero | ridge_zero_outage
+    drop_mask = spike | single_zero | ridge_zero_outage | valley_flatline
     cleaned = work.loc[~drop_mask].reset_index(drop=True)
     stats = {
         "bounds": int(np.sum(bad_bounds)),
         "spikes": int(np.sum(spike)),
         "single_zero": int(np.sum(single_zero)),
         "ridge_zero_outage": int(np.sum(ridge_zero_outage & (~single_zero))),
+        "valley_flatline_36h": int(np.sum(valley_flatline & (~single_zero))),
     }
     return cleaned, stats
 
@@ -387,19 +426,29 @@ def sync_historical_obs(stations: list[dict], days_back: int = 730, force_refres
     retention_cut = now_utc - pd.Timedelta(days=max(int(days_back) + 5, 735))
 
     raw_cache = load_cache("obs_hist", force_refresh=force_refresh)
-    usable_cache = pd.DataFrame()
-    if not raw_cache.empty and set(stids).issubset(set(raw_cache["station_id"].astype(str).unique())):
-        usable_cache = raw_cache[raw_cache["station_id"].isin(stids)].copy()
 
-    missing = _missing_ranges(usable_cache, "obs_time_utc", start_utc, now_utc, overlap_h=6, tol_h=2)
+    # Group missing time windows per station so newly added stations fetch full history
+    # without re-fetching already-cached stations like ASBTP.
+    fetch_plan: dict[tuple[pd.Timestamp, pd.Timestamp], list[str]] = {}
+    for sid in stids:
+        st_cache = (
+            raw_cache[raw_cache["station_id"] == sid]
+            if (not raw_cache.empty and "station_id" in raw_cache.columns)
+            else pd.DataFrame()
+        )
+        for r_start, r_end in _missing_ranges(st_cache, "obs_time_utc", start_utc, now_utc, overlap_h=6, tol_h=2):
+            key_win = (r_start.floor("h"), min(now_utc, r_end.ceil("h")))
+            if key_win[1] > key_win[0]:
+                fetch_plan.setdefault(key_win, []).append(sid)
+
     new_frames: list[pd.DataFrame] = []
-
-    for r_start, r_end in missing:
+    for (r_start, r_end), plan_sids in sorted(fetch_plan.items(), key=lambda x: (x[0][0], x[0][1])):
         span_d = max(0.01, (r_end - r_start).total_seconds() / 86400.0)
         total_chunks = max(1, math.ceil(span_d / 14))
         log_every = max(1, total_chunks // 6)
         print(
-            f"[OBS] Delta fetch: {r_start.strftime('%Y-%m-%d %H:%MZ')} -> {r_end.strftime('%Y-%m-%d %H:%MZ')} ({span_d:.1f}d)",
+            f"[OBS] Delta fetch for {plan_sids}: {r_start.strftime('%Y-%m-%d %H:%MZ')} -> "
+            f"{r_end.strftime('%Y-%m-%d %H:%MZ')} ({span_d:.1f}d)",
             flush=True,
         )
         cur = r_start.to_pydatetime()
@@ -412,7 +461,7 @@ def sync_historical_obs(stations: list[dict], days_back: int = 730, force_refres
             payload = _synoptic_get(
                 {
                     "token": token,
-                    "stid": ",".join(stids),
+                    "stid": ",".join(plan_sids),
                     "start": cur.strftime("%Y%m%d%H%M"),
                     "end": nxt.strftime("%Y%m%d%H%M"),
                     "vars": "wind_gust,wind_speed",
@@ -425,7 +474,7 @@ def sync_historical_obs(stations: list[dict], days_back: int = 730, force_refres
             if not p.empty:
                 parts.append(p)
             if c_idx == 1 or c_idx % log_every == 0 or nxt >= end_py:
-                log_progress("OBS_HIST", c_idx, total_chunks, t0, detail=f"{c_idx}/{total_chunks} chunks")
+                log_progress("OBS_HIST", c_idx, total_chunks, t0, detail=f"{plan_sids} {c_idx}/{total_chunks} chunks")
             cur = nxt
             if cur < end_py:
                 time.sleep(0.4)
@@ -543,11 +592,29 @@ def _station_geometry(ds: xr.Dataset, stations: list[dict], projected_xy: bool, 
     rad = max(0, int(nbhd_radius))
     r0, r1 = max(0, min(r_idx) - rad), min(nr - 1, max(r_idx) + rad)
     c0, c1 = max(0, min(c_idx) - rad), min(nc - 1, max(c_idx) + rad)
+    span_r = (r1 - r0) + 1
+    span_c = (c1 - c0) + 1
+    use_single_box = (span_r <= MAX_SINGLE_BOX_SPAN) and (span_c <= MAX_SINGLE_BOX_SPAN)
+
+    patches = []
+    for rk, ck in zip(r_idx, c_idx):
+        pr0, pr1 = max(0, rk - rad), min(nr - 1, rk + rad)
+        pc0, pc1 = max(0, ck - rad), min(nc - 1, ck + rad)
+        patches.append(
+            {
+                "box": {row_dim: slice(pr0, pr1 + 1), col_dim: slice(pc0, pc1 + 1)},
+                "rel_r": rk - pr0,
+                "rel_c": ck - pc0,
+            }
+        )
+
     return {
         "sids": sids,
         "row_dim": row_dim,
         "col_dim": col_dim,
+        "use_single_box": use_single_box,
         "box": {row_dim: slice(r0, r1 + 1), col_dim: slice(c0, c1 + 1)},
+        "patches": patches,
         "pt": {
             row_dim: xr.DataArray(r_idx, dims="station", coords={"station": sids}),
             col_dim: xr.DataArray(c_idx, dims="station", coords={"station": sids}),
@@ -654,6 +721,25 @@ def _resolve_vars(ds: xr.Dataset, model_key: str, allowed: set[str] | None = Non
     return out
 
 
+def _slice_lead_window(
+    ds_sub: xr.Dataset,
+    bi: np.ndarray,
+    lead_idx: np.ndarray,
+    contig: bool,
+    lo_i: int,
+    hi_i: int,
+    rel_l: np.ndarray | None,
+    box_kwargs: dict,
+    label: str,
+) -> xr.Dataset:
+    if contig:
+        loaded = _load_zarr_slice(ds_sub.sel(init_time=bi).isel(lead_time=slice(lo_i, hi_i), **box_kwargs), label)
+        if rel_l is not None and len(rel_l) != (hi_i - lo_i):
+            loaded = loaded.isel(lead_time=rel_l)
+        return loaded
+    return _load_zarr_slice(ds_sub.sel(init_time=bi).isel(lead_time=lead_idx, **box_kwargs), label)
+
+
 def _extract_zarr_batches(
     ds: xr.Dataset,
     stations: list[dict],
@@ -670,6 +756,7 @@ def _extract_zarr_batches(
     rv = _resolve_vars(ds, model_key, allowed_keys)
     v_list = sorted(set(rv.values()))
     g_list = sorted({rv[k] for k in ("mslp", "t2m") if k in rv})
+    var_units = {vn: ds[vn].attrs.get("units") for vn in v_list}
 
     leads_all = _lead_hours(ds)
     leads_sel = leads_all[lead_idx]
@@ -681,26 +768,79 @@ def _extract_zarr_batches(
     frames = []
     for b0 in range(0, len(inits), batch_size):
         bi = inits[b0 : b0 + batch_size]
-        if contig:
-            loaded = _load_zarr_slice(ds[v_list].sel(init_time=bi).isel(lead_time=slice(lo_i, hi_i), **geom["box"]), f"{model_key.upper()}_CORE")
-            if rel_l is not None and len(rel_l) != (hi_i - lo_i):
-                loaded = loaded.isel(lead_time=rel_l)
-            l_geo = _load_zarr_slice(ds[g_list].sel(init_time=bi).isel(lead_time=slice(lo_i, hi_i)).isel(**geo_st["indexer"]), f"{model_key.upper()}_GEO") if g_list else None
-            if l_geo is not None and rel_l is not None and len(rel_l) != (hi_i - lo_i):
-                l_geo = l_geo.isel(lead_time=rel_l)
-        else:
-            loaded = _load_zarr_slice(ds[v_list].sel(init_time=bi).isel(lead_time=lead_idx, **geom["box"]), f"{model_key.upper()}_CORE")
-            l_geo = _load_zarr_slice(ds[g_list].sel(init_time=bi).isel(lead_time=lead_idx).isel(**geo_st["indexer"]), f"{model_key.upper()}_GEO") if g_list else None
+        ni, nl, ns = len(bi), len(leads_sel), len(geom["sids"])
+        rad, rot = geom["rad"], geom["rot"]
 
-        loaded = loaded.transpose("init_time", "lead_time", geom["row_dim"], geom["col_dim"])
-        if l_geo is not None:
+        # Load regional 4-point geostrophic stencil once per init batch
+        l_geo = None
+        if g_list:
+            if contig:
+                l_geo = _load_zarr_slice(
+                    ds[g_list].sel(init_time=bi).isel(lead_time=slice(lo_i, hi_i)).isel(**geo_st["indexer"]),
+                    f"{model_key.upper()}_GEO",
+                )
+                if rel_l is not None and len(rel_l) != (hi_i - lo_i):
+                    l_geo = l_geo.isel(lead_time=rel_l)
+            else:
+                l_geo = _load_zarr_slice(
+                    ds[g_list].sel(init_time=bi).isel(lead_time=lead_idx).isel(**geo_st["indexer"]),
+                    f"{model_key.upper()}_GEO",
+                )
             l_geo = l_geo.transpose("init_time", "lead_time", "stencil")
 
-        ni, nl, ns = len(bi), len(leads_sel), len(geom["sids"])
-        n_rows = ni * nl * ns
-        rr, rc, rad, rot = geom["rel_r"], geom["rel_c"], geom["rad"], geom["rot"]
-        init_utc = pd.to_datetime(bi, utc=True).as_unit("ns")
+        # Fast single bounding box when station span <= 25x25; per-station local patches otherwise
+        pt_arrs: dict[str, np.ndarray] = {vn: np.full((ni, nl, ns), np.nan, dtype=float) for vn in v_list}
+        gust_nbhd_mx = np.full((ni, nl, ns), np.nan, dtype=float)
+        spd80_nbhd_mx = np.full((ni, nl, ns), np.nan, dtype=float)
 
+        if geom["use_single_box"]:
+            loaded = _slice_lead_window(
+                ds[v_list], bi, lead_idx, contig, lo_i, hi_i, rel_l, geom["box"], f"{model_key.upper()}_CORE"
+            ).transpose("init_time", "lead_time", geom["row_dim"], geom["col_dim"])
+            rr, rc = geom["rel_r"], geom["rel_c"]
+            for vn in v_list:
+                box_v = loaded[vn].to_numpy().astype(float)
+                pt_arrs[vn] = box_v[:, :, rr, rc]
+                if "gust_sfc" in rv and vn == rv["gust_sfc"]:
+                    gust_nbhd_mx = _nbhd_max(box_v * MPS_TO_MPH, rr, rc, rad)
+            if "gust_sfc" not in rv:
+                spd10_box = np.hypot(
+                    loaded[rv["u10"]].to_numpy().astype(float),
+                    loaded[rv["v10"]].to_numpy().astype(float),
+                ) * MPS_TO_MPH
+                gust_nbhd_mx = _nbhd_max(spd10_box, rr, rc, rad)
+            if "u80" in rv and "v80" in rv:
+                spd80_box = np.hypot(
+                    loaded[rv["u80"]].to_numpy().astype(float),
+                    loaded[rv["v80"]].to_numpy().astype(float),
+                ) * MPS_TO_MPH
+                spd80_nbhd_mx = _nbhd_max(spd80_box, rr, rc, rad)
+        else:
+            for k, patch in enumerate(geom["patches"]):
+                p_ds = _slice_lead_window(
+                    ds[v_list], bi, lead_idx, contig, lo_i, hi_i, rel_l, patch["box"], f"{model_key.upper()}_PATCH_{k}"
+                ).transpose("init_time", "lead_time", geom["row_dim"], geom["col_dim"])
+                pr, pc = [patch["rel_r"]], [patch["rel_c"]]
+                for vn in v_list:
+                    box_v = p_ds[vn].to_numpy().astype(float)
+                    pt_arrs[vn][:, :, k] = box_v[:, :, patch["rel_r"], patch["rel_c"]]
+                    if "gust_sfc" in rv and vn == rv["gust_sfc"]:
+                        gust_nbhd_mx[:, :, k] = _nbhd_max(box_v * MPS_TO_MPH, pr, pc, rad)[:, :, 0]
+                if "gust_sfc" not in rv:
+                    spd10_p = np.hypot(
+                        p_ds[rv["u10"]].to_numpy().astype(float),
+                        p_ds[rv["v10"]].to_numpy().astype(float),
+                    ) * MPS_TO_MPH
+                    gust_nbhd_mx[:, :, k] = _nbhd_max(spd10_p, pr, pc, rad)[:, :, 0]
+                if "u80" in rv and "v80" in rv:
+                    spd80_p = np.hypot(
+                        p_ds[rv["u80"]].to_numpy().astype(float),
+                        p_ds[rv["v80"]].to_numpy().astype(float),
+                    ) * MPS_TO_MPH
+                    spd80_nbhd_mx[:, :, k] = _nbhd_max(spd80_p, pr, pc, rad)[:, :, 0]
+
+        n_rows = ni * nl * ns
+        init_utc = pd.to_datetime(bi, utc=True).as_unit("ns")
         d: dict[str, np.ndarray | str | pd.Series] = {
             "station_id": np.tile(np.asarray(geom["sids"], dtype=object), ni * nl),
             "nwp_model": model_key,
@@ -709,72 +849,57 @@ def _extract_zarr_batches(
             "nwp_has_raw_gust": np.full(n_rows, has_gust, dtype=np.int8),
         }
 
-        u10_b = loaded[rv["u10"]].to_numpy().astype(float)
-        v10_b = loaded[rv["v10"]].to_numpy().astype(float)
-        spd10_b = np.hypot(u10_b, v10_b) * MPS_TO_MPH
-        spd10, dir10 = _uv_to_mph_dir(u10_b[:, :, rr, rc], v10_b[:, :, rr, rc], rot)
+        spd10, dir10 = _uv_to_mph_dir(pt_arrs[rv["u10"]], pt_arrs[rv["v10"]], rot)
         d["nwp_speed_10m"] = spd10.reshape(-1)
         d["nwp_dir_10m"] = dir10.reshape(-1)
 
-        if "gust_sfc" in rv:
-            gb = loaded[rv["gust_sfc"]].to_numpy().astype(float) * MPS_TO_MPH
-            gpt = gb[:, :, rr, rc]
-            gmx = _nbhd_max(gb, rr, rc, rad)
-        else:
-            gpt = spd10
-            gmx = _nbhd_max(spd10_b, rr, rc, rad)
-        gmx = np.fmax(gmx, gpt)
+        gpt = pt_arrs[rv["gust_sfc"]] * MPS_TO_MPH if "gust_sfc" in rv else spd10
+        gmx = np.fmax(gust_nbhd_mx, gpt)
         d["nwp_gust_surface"] = gpt.reshape(-1)
         d["nwp_gust_nbhd_max"] = gmx.reshape(-1)
         d["nwp_gust_nbhd_spread"] = np.maximum(0.0, gmx - gpt).reshape(-1)
 
         if "u100" in rv and "v100" in rv:
-            u100_b, v100_b = loaded[rv["u100"]].to_numpy().astype(float), loaded[rv["v100"]].to_numpy().astype(float)
-            s100, _ = _uv_to_mph_dir(u100_b[:, :, rr, rc], v100_b[:, :, rr, rc], rot)
+            s100, _ = _uv_to_mph_dir(pt_arrs[rv["u100"]], pt_arrs[rv["v100"]], rot)
             d["nwp_speed_100m"] = s100.reshape(-1)
 
         if "u80" in rv and "v80" in rv:
-            u80_b, v80_b = loaded[rv["u80"]].to_numpy().astype(float), loaded[rv["v80"]].to_numpy().astype(float)
-            s80_b = np.hypot(u80_b, v80_b) * MPS_TO_MPH
-            s80, _ = _uv_to_mph_dir(u80_b[:, :, rr, rc], v80_b[:, :, rr, rc], rot)
-            s80_mx = np.fmax(_nbhd_max(s80_b, rr, rc, rad), s80)
+            s80, _ = _uv_to_mph_dir(pt_arrs[rv["u80"]], pt_arrs[rv["v80"]], rot)
+            s80_mx = np.fmax(spd80_nbhd_mx, s80)
         else:
             s80, s80_mx = spd10, gmx
         d["nwp_speed_80m"] = s80.reshape(-1)
         d["nwp_spd80_nbhd_max"] = s80_mx.reshape(-1)
 
-        t2m_da = loaded[rv["t2m"]]
-        t2m_f = _to_f(t2m_da.to_numpy().astype(float)[:, :, rr, rc], t2m_da.attrs.get("units")).reshape(-1)
+        t2m_f = _to_f(pt_arrs[rv["t2m"]], var_units.get(rv["t2m"])).reshape(-1)
         d["nwp_temp_2m"] = t2m_f
 
-        rh2m = _to_pct(loaded[rv["rh2m"]].to_numpy().astype(float)[:, :, rr, rc]).reshape(-1) if "rh2m" in rv else np.full(n_rows, 45.0)
+        rh2m = _to_pct(pt_arrs[rv["rh2m"]]).reshape(-1) if "rh2m" in rv else np.full(n_rows, 45.0)
         d["nwp_rh_2m"] = rh2m
 
         if "td2m" in rv and model_key != "gfs":
-            td_da = loaded[rv["td2m"]]
-            td_f = _to_f(td_da.to_numpy().astype(float)[:, :, rr, rc], td_da.attrs.get("units")).reshape(-1)
+            td_f = _to_f(pt_arrs[rv["td2m"]], var_units.get(rv["td2m"])).reshape(-1)
             d["nwp_dewpoint_2m"] = np.where(np.isfinite(td_f), td_f, _magnus_td_f(t2m_f, rh2m))
         else:
             d["nwp_dewpoint_2m"] = _magnus_td_f(t2m_f, rh2m)
 
-        mslp_pt = loaded[rv["mslp"]].to_numpy().astype(float)[:, :, rr, rc]
+        mslp_pt = pt_arrs[rv["mslp"]]
         d["nwp_mslp"] = np.where(mslp_pt > 2000.0, mslp_pt / 100.0, mslp_pt).reshape(-1)
-        d["nwp_swrad"] = np.clip(loaded[rv["swrad"]].to_numpy().astype(float)[:, :, rr, rc], 0.0, 1365.0).reshape(-1) if "swrad" in rv else np.zeros(n_rows)
+        d["nwp_swrad"] = np.clip(pt_arrs[rv["swrad"]], 0.0, 1365.0).reshape(-1) if "swrad" in rv else np.zeros(n_rows)
         if "dlwrf" in rv:
-            d["nwp_dlwrf"] = np.clip(loaded[rv["dlwrf"]].to_numpy().astype(float)[:, :, rr, rc], 50.0, 650.0).reshape(-1)
+            d["nwp_dlwrf"] = np.clip(pt_arrs[rv["dlwrf"]], 50.0, 650.0).reshape(-1)
         if "tcc" in rv:
-            d["nwp_tcc"] = _to_pct(loaded[rv["tcc"]].to_numpy().astype(float)[:, :, rr, rc]).reshape(-1)
+            d["nwp_tcc"] = _to_pct(pt_arrs[rv["tcc"]]).reshape(-1)
         if "ceiling" in rv:
-            c_pt = loaded[rv["ceiling"]].to_numpy().astype(float)[:, :, rr, rc].reshape(-1)
+            c_pt = pt_arrs[rv["ceiling"]].reshape(-1)
             d["nwp_cloud_ceiling_m"] = np.where((c_pt >= 0.0) & (c_pt <= 19000.0), c_pt, np.nan)
         if "t80" in rv:
-            t80_da = loaded[rv["t80"]]
-            d["nwp_temp_80m"] = _to_f(t80_da.to_numpy().astype(float)[:, :, rr, rc], t80_da.attrs.get("units")).reshape(-1)
+            d["nwp_temp_80m"] = _to_f(pt_arrs[rv["t80"]], var_units.get(rv["t80"])).reshape(-1)
         if "p80" in rv:
-            p80_pt = loaded[rv["p80"]].to_numpy().astype(float)[:, :, rr, rc]
+            p80_pt = pt_arrs[rv["p80"]]
             d["nwp_pres_80m"] = np.where(p80_pt > 2000.0, p80_pt / 100.0, p80_pt).reshape(-1)
         if "pwat" in rv:
-            d["nwp_pwat"] = np.clip(loaded[rv["pwat"]].to_numpy().astype(float)[:, :, rr, rc], 0.0, 100.0).reshape(-1)
+            d["nwp_pwat"] = np.clip(pt_arrs[rv["pwat"]], 0.0, 100.0).reshape(-1)
 
         if l_geo is not None and "mslp" in rv:
             pr = l_geo[rv["mslp"]].to_numpy().astype(float)
@@ -798,7 +923,7 @@ def _extract_zarr_batches(
             prog["b"] += 1
             prog["i"] += ni
             if prog["b"] == 1 or prog["b"] % prog["every"] == 0 or prog["b"] >= prog["tot_b"]:
-                log_progress(prog["tag"], prog["b"], prog["tot_b"], prog["t0"], detail=f"{prog['i']}/{prog['tot_i']} inits")
+                log_progress(prog["tag"], prog["b"], prog["tot_b"], prog["t0"], detail=f"{prog['i']}/{prog['tot_i']} station-batch inits")
         if b0 + batch_size < len(inits):
             time.sleep(0.15)
 
@@ -1405,24 +1530,34 @@ def sync_model_history(
     lead_stride: int = 3,
     force_refresh: bool = False,
 ) -> pd.DataFrame:
-    """Incrementally sync NWP core Zarr + KFLG BUFKIT history using warm Parquet caches."""
+    """Incrementally sync NWP core Zarr (per station) + KFLG BUFKIT history using warm Parquet caches."""
     key = model_key.lower()
     spec = MODEL_SPECS[key]
     sids = [s["id"] for s in stations]
+    st_by_id = {s["id"]: s for s in stations}
     now_utc = pd.Timestamp(datetime.now(timezone.utc)).as_unit("ns")
     start_utc = now_utc - pd.Timedelta(days=max(2, int(days_back)))
     replay_cut = now_utc - pd.Timedelta(days=max(0, int(replay_days)))
     ret_cut = now_utc - pd.Timedelta(days=max(int(days_back) + 5, 735))
 
     raw_cache = load_cache(f"{key}_hist", force_refresh=force_refresh)
-    usable = pd.DataFrame()
-    cached_any, cached_hr = set(), set()
     req_cols = {"station_id", "init_time_utc", "lead_hours", "nwp_has_raw_gust", "geo_wspd_mph", "nwp_dlwrf"}
-    if not raw_cache.empty and req_cols.issubset(set(raw_cache.columns)) and set(sids).issubset(set(raw_cache["station_id"].astype(str).unique())):
-        usable = raw_cache[raw_cache["station_id"].isin(sids)].copy()
-        per_st = usable.groupby(["init_time_utc", "station_id"])["lead_hours"].nunique().unstack(fill_value=0).min(axis=1)
-        cached_any = set(per_st[per_st >= 10].index)
-        cached_hr = set(per_st[per_st >= int(spec["min_hourly_replay_steps"])].index)
+    schema_ok = (not raw_cache.empty) and req_cols.issubset(set(raw_cache.columns))
+    if not schema_ok:
+        raw_cache = pd.DataFrame()
+
+    cached_any_by_sid: dict[str, set] = {sid: set() for sid in sids}
+    cached_hr_by_sid: dict[str, set] = {sid: set() for sid in sids}
+    if schema_ok:
+        sub_c = raw_cache[raw_cache["station_id"].isin(sids)]
+        if not sub_c.empty:
+            cnt_tbl = sub_c.groupby(["station_id", "init_time_utc"])["lead_hours"].nunique()
+            min_hr = int(spec["min_hourly_replay_steps"])
+            for (sid_val, init_val), n_leads in cnt_tbl.items():
+                if n_leads >= 10:
+                    cached_any_by_sid[str(sid_val)].add(init_val)
+                if n_leads >= min_hr:
+                    cached_hr_by_sid[str(sid_val)].add(init_val)
 
     ds = _open_zarr(spec["core_dataset"])
     inits_raw = ds.coords["init_time"].values
@@ -1430,28 +1565,48 @@ def sync_model_history(
 
     m_old = (inits_pd >= start_utc) & (inits_pd < replay_cut) & ((inits_pd.hour % int(train_init_step)) == 0)
     m_rec = (inits_pd >= replay_cut) & (inits_pd <= now_utc) & ((inits_pd.hour % 6) == 0)
+    old_raw_all, old_pd_all = inits_raw[m_old], inits_pd[m_old]
+    rec_raw_all, rec_pd_all = inits_raw[m_rec], inits_pd[m_rec]
 
-    old_miss = inits_raw[m_old][np.array([t not in cached_any for t in inits_pd[m_old]], dtype=bool)]
-    rec_miss = inits_raw[m_rec][np.array([t not in cached_hr for t in inits_pd[m_rec]], dtype=bool)]
+    # Group stations that share identical missing Zarr init indices so cached stations are never re-fetched
+    station_groups: dict[tuple[tuple[int, ...], tuple[int, ...]], list[str]] = {}
+    for sid in sids:
+        have_a = cached_any_by_sid[sid]
+        have_h = cached_hr_by_sid[sid]
+        miss_o_idx = tuple(i for i, t in enumerate(old_pd_all) if t not in have_a)
+        miss_r_idx = tuple(i for i, t in enumerate(rec_pd_all) if t not in have_h)
+        if miss_o_idx or miss_r_idx:
+            station_groups.setdefault((miss_o_idx, miss_r_idx), []).append(sid)
 
     new_parts = []
-    if len(old_miss) or len(rec_miss):
+    if station_groups:
         leads = _lead_hours(ds)
         idx_1h = np.where((leads >= 0.0) & (leads <= float(spec["max_lead_hours"])))[0]
         idx_st = np.where((leads >= 0.0) & (leads <= float(spec["max_lead_hours"])) & (np.rint(leads).astype(int) % int(lead_stride) == 0))[0]
         bsz = int(spec["init_batch_core"])
-        tot_b = max(1, math.ceil(len(old_miss) / bsz) + math.ceil(len(rec_miss) / bsz))
-        tot_i = len(old_miss) + len(rec_miss)
-        print(f"[{key.upper()}_HIST] Delta fetching {tot_i} Zarr cycles (reusing {len(cached_any)} cached)...", flush=True)
-        prog = {"tag": f"{key.upper()}_HIST", "t0": time.monotonic(), "b": 0, "tot_b": tot_b, "i": 0, "tot_i": tot_i, "every": max(1, tot_b // 8)}
-        if len(old_miss):
-            p_old, _ = _extract_zarr_batches(ds, stations, key, old_miss, idx_st, bsz, prog=prog)
-            new_parts.append(p_old.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"]))
-        if len(rec_miss):
-            p_rec, _ = _extract_zarr_batches(ds, stations, key, rec_miss, idx_1h, bsz, prog=prog)
-            new_parts.append(p_rec.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"]))
+        tot_b = sum(
+            math.ceil(len(mo) / bsz) + math.ceil(len(mr) / bsz)
+            for (mo, mr) in station_groups
+        )
+        tot_i = sum(len(mo) + len(mr) for (mo, mr) in station_groups)
+        prog = {"tag": f"{key.upper()}_HIST", "t0": time.monotonic(), "b": 0, "tot_b": max(1, tot_b), "i": 0, "tot_i": max(1, tot_i), "every": max(1, max(1, tot_b) // 8)}
+
+        for (mo_idx, mr_idx), grp_sids in station_groups.items():
+            grp_stations = [st_by_id[s] for s in grp_sids]
+            print(
+                f"[{key.upper()}_HIST] Delta fetching Zarr for {grp_sids}: "
+                f"{len(mo_idx)} older + {len(mr_idx)} replay cycles...",
+                flush=True,
+            )
+            if mo_idx:
+                p_old, _ = _extract_zarr_batches(ds, grp_stations, key, old_raw_all[list(mo_idx)], idx_st, bsz, prog=prog)
+                new_parts.append(p_old.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"]))
+            if mr_idx:
+                p_rec, _ = _extract_zarr_batches(ds, grp_stations, key, rec_raw_all[list(mr_idx)], idx_1h, bsz, prog=prog)
+                new_parts.append(p_rec.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"]))
     else:
-        print(f"[{key.upper()}_HIST] 100% Zarr cache hit ({len(usable):,} rows).", flush=True)
+        usable_rows = len(raw_cache[raw_cache["station_id"].isin(sids)]) if not raw_cache.empty else 0
+        print(f"[{key.upper()}_HIST] 100% Zarr cache hit across {sids} ({usable_rows:,} rows).", flush=True)
 
     full_nwp = merge_and_trim(raw_cache, new_parts, ["station_id", "init_time_utc", "lead_hours"], "init_time_utc", ret_cut, ["station_id", "init_time_utc", "lead_hours"])
     if new_parts or force_refresh:
@@ -1525,7 +1680,8 @@ def fetch_live_model(model_key: str, stations: list[dict]) -> tuple[pd.DataFrame
                     continue
                 sub_df, res_v = _extract_zarr_batches(ds, stations, key, np.asarray([raw_i]), idx_1h, 1, allowed_keys=canon_keys)
                 valid_sub = sub_df.dropna(subset=["nwp_gust_surface", "nwp_speed_10m"])
-                if not valid_sub.empty and int(valid_sub.groupby("station_id")["lead_hours"].count().min()) >= min_steps:
+                st_counts = valid_sub.groupby("station_id")["lead_hours"].count() if not valid_sub.empty else pd.Series(dtype=int)
+                if len(st_counts) == len(stations) and int(st_counts.min()) >= min_steps:
                     ts = pd.Timestamp(pd.to_datetime(raw_i, utc=True)).as_unit("ns")
                     if chosen_ts is None or ts > chosen_ts:
                         chosen_ts, chosen_df, chosen_tier, chosen_rv = ts, valid_sub.copy(), tier, res_v
