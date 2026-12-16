@@ -1,5 +1,5 @@
 {
-  "model_updated_utc": "2026-12-16T00:26:37.651038+00:00",
+  "model_updated_utc": "2026-12-16T01:34:15.922372+00:00",
   "default_model_key": "hrrr",
   "primary_target": "roll3h",
   "available_targets": [
@@ -18,23 +18,370 @@
     "hrrr": {
       "model_key": "hrrr",
       "source_tier": "virtual",
-      "run_init_utc": "2026-12-15T18:00:00+00:00",
-      "run_cycle_z": "18Z",
-      "horizon_hours": 48,
+      "run_init_utc": "2026-12-16T00:00:00+00:00",
+      "run_cycle_z": "00Z",
+      "horizon_hours": 35,
       "raw_gust_is_real": true,
       "bufkit_matched": true,
       "raw_gust_label": "Raw HRRR Surface Gust"
+    },
+    "gfs": {
+      "model_key": "gfs",
+      "source_tier": "virtual",
+      "run_init_utc": "2026-12-15T18:00:00+00:00",
+      "run_cycle_z": "18Z",
+      "horizon_hours": 120,
+      "raw_gust_is_real": false,
+      "bufkit_matched": true,
+      "raw_gust_label": "Raw GFS Gust (BUFKIT)"
     }
   },
   "stations": [
     {
       "station_id": "ASBTP",
       "name": "Arizona Snowbowl \u2014 Top Patrol (11,555 ft)",
+      "lat": 35.3316,
+      "lon": -111.6961,
       "elevation_m": 3522.0,
       "network_group": "MOUNTAIN_MESONET",
       "station_role": "summit_ridge",
-      "latest_obs_gust_mph": 32.4,
-      "peak_forecast_gust_mph": 53.0
+      "latest_obs_gust_mph": 34.7,
+      "peak_forecast_gust_mph": 43.9,
+      "station_metrics": {
+        "hrrr": {
+          "subhourly": {
+            "n_test": 51073,
+            "overall": {
+              "n": 51073,
+              "raw_mae": 7.42,
+              "mos_mae": 5.3,
+              "mos_bias": -0.23,
+              "mos_rmse": 7.34,
+              "pi80_cov": 0.791,
+              "pi80_width": 16.1
+            },
+            "gust_ge_25": {
+              "n": 13801,
+              "raw_mae": 12.79,
+              "mos_mae": 7.32,
+              "mos_bias": -4.54,
+              "mos_rmse": 9.32,
+              "pi80_cov": 0.722,
+              "pi80_width": 21.95
+            },
+            "gust_ge_40": {
+              "n": 5398,
+              "raw_mae": 15.96,
+              "mos_mae": 9.38,
+              "mos_bias": -7.71,
+              "mos_rmse": 11.48,
+              "pi80_cov": 0.705,
+              "pi80_width": 26.44
+            },
+            "gust_ge_60": {
+              "n": 1069,
+              "raw_mae": 22.41,
+              "mos_mae": 10.96,
+              "mos_bias": -10.2,
+              "mos_rmse": 13.35,
+              "pi80_cov": 0.572,
+              "pi80_width": 29.6
+            }
+          },
+          "roll3h": {
+            "n_test": 8528,
+            "overall": {
+              "n": 8528,
+              "raw_mae": 10.24,
+              "mos_mae": 5.08,
+              "mos_bias": 0.86,
+              "mos_rmse": 7.05,
+              "pi80_cov": 0.787,
+              "pi80_width": 16.27
+            },
+            "gust_ge_25": {
+              "n": 3562,
+              "raw_mae": 15.33,
+              "mos_mae": 5.65,
+              "mos_bias": -1.58,
+              "mos_rmse": 7.33,
+              "pi80_cov": 0.726,
+              "pi80_width": 19.87
+            },
+            "gust_ge_40": {
+              "n": 1317,
+              "raw_mae": 22.55,
+              "mos_mae": 6.64,
+              "mos_bias": -3.34,
+              "mos_rmse": 8.4,
+              "pi80_cov": 0.774,
+              "pi80_width": 25.44
+            },
+            "gust_ge_60": {
+              "n": 402,
+              "raw_mae": 26.74,
+              "mos_mae": 6.95,
+              "mos_bias": -4.31,
+              "mos_rmse": 8.93,
+              "pi80_cov": 0.706,
+              "pi80_width": 28.04
+            }
+          }
+        },
+        "gfs": {
+          "subhourly": {
+            "n_test": 112759,
+            "overall": {
+              "n": 112759,
+              "raw_mae": 11.53,
+              "mos_mae": 6.44,
+              "mos_bias": -1.69,
+              "mos_rmse": 9.13,
+              "pi80_cov": 0.745,
+              "pi80_width": 17.17
+            },
+            "gust_ge_25": {
+              "n": 31299,
+              "raw_mae": 25.21,
+              "mos_mae": 10.88,
+              "mos_bias": -9.07,
+              "mos_rmse": 13.45,
+              "pi80_cov": 0.553,
+              "pi80_width": 22.23
+            },
+            "gust_ge_40": {
+              "n": 12930,
+              "raw_mae": 39.51,
+              "mos_mae": 15.07,
+              "mos_bias": -13.54,
+              "mos_rmse": 17.45,
+              "pi80_cov": 0.452,
+              "pi80_width": 26.47
+            },
+            "gust_ge_60": {
+              "n": 2641,
+              "raw_mae": 56.87,
+              "mos_mae": 17.97,
+              "mos_bias": -17.08,
+              "mos_rmse": 20.41,
+              "pi80_cov": 0.339,
+              "pi80_width": 29.37
+            }
+          },
+          "roll3h": {
+            "n_test": 18822,
+            "overall": {
+              "n": 18822,
+              "raw_mae": 14.29,
+              "mos_mae": 6.63,
+              "mos_bias": -0.47,
+              "mos_rmse": 9.43,
+              "pi80_cov": 0.747,
+              "pi80_width": 18.4
+            },
+            "gust_ge_25": {
+              "n": 7961,
+              "raw_mae": 24.76,
+              "mos_mae": 8.63,
+              "mos_bias": -4.67,
+              "mos_rmse": 11.18,
+              "pi80_cov": 0.634,
+              "pi80_width": 22.2
+            },
+            "gust_ge_40": {
+              "n": 3087,
+              "raw_mae": 42.14,
+              "mos_mae": 11.91,
+              "mos_bias": -8.57,
+              "mos_rmse": 14.41,
+              "pi80_cov": 0.615,
+              "pi80_width": 28.6
+            },
+            "gust_ge_60": {
+              "n": 984,
+              "raw_mae": 57.06,
+              "mos_mae": 12.81,
+              "mos_bias": -10.47,
+              "mos_rmse": 15.52,
+              "pi80_cov": 0.571,
+              "pi80_width": 31.16
+            }
+          }
+        }
+      }
+    },
+    {
+      "station_id": "KFLG",
+      "name": "Flagstaff Pulliam Airport (7,011 ft)",
+      "lat": 35.1385,
+      "lon": -111.6712,
+      "elevation_m": 2137.0,
+      "network_group": "ASOS",
+      "station_role": "airport_valley",
+      "latest_obs_gust_mph": 4.0,
+      "peak_forecast_gust_mph": 22.5,
+      "station_metrics": {
+        "hrrr": {
+          "subhourly": {
+            "n_test": 74598,
+            "overall": {
+              "n": 74598,
+              "raw_mae": 9.58,
+              "mos_mae": 3.14,
+              "mos_bias": -0.8,
+              "mos_rmse": 4.71,
+              "pi80_cov": 0.834,
+              "pi80_width": 9.97
+            },
+            "gust_ge_25": {
+              "n": 3313,
+              "raw_mae": 8.23,
+              "mos_mae": 9.65,
+              "mos_bias": -9.48,
+              "mos_rmse": 11.14,
+              "pi80_cov": 0.498,
+              "pi80_width": 18.18
+            },
+            "gust_ge_40": {
+              "n": 87,
+              "raw_mae": 5.52,
+              "mos_mae": 18.13,
+              "mos_bias": -18.13,
+              "mos_rmse": 19.12,
+              "pi80_cov": 0.069,
+              "pi80_width": 20.16
+            },
+            "gust_ge_60": {
+              "n": 0,
+              "raw_mae": null,
+              "mos_mae": null,
+              "mos_bias": null,
+              "mos_rmse": null,
+              "pi80_cov": null,
+              "pi80_width": null
+            }
+          },
+          "roll3h": {
+            "n_test": 5781,
+            "overall": {
+              "n": 5781,
+              "raw_mae": 5.46,
+              "mos_mae": 3.68,
+              "mos_bias": -0.86,
+              "mos_rmse": 5.07,
+              "pi80_cov": 0.858,
+              "pi80_width": 13.53
+            },
+            "gust_ge_25": {
+              "n": 931,
+              "raw_mae": 5.12,
+              "mos_mae": 5.06,
+              "mos_bias": -4.02,
+              "mos_rmse": 6.71,
+              "pi80_cov": 0.838,
+              "pi80_width": 18.18
+            },
+            "gust_ge_40": {
+              "n": 84,
+              "raw_mae": 4.78,
+              "mos_mae": 7.91,
+              "mos_bias": -7.71,
+              "mos_rmse": 9.36,
+              "pi80_cov": 0.69,
+              "pi80_width": 20.78
+            },
+            "gust_ge_60": {
+              "n": 0,
+              "raw_mae": null,
+              "mos_mae": null,
+              "mos_bias": null,
+              "mos_rmse": null,
+              "pi80_cov": null,
+              "pi80_width": null
+            }
+          }
+        },
+        "gfs": {
+          "subhourly": {
+            "n_test": 171106,
+            "overall": {
+              "n": 171106,
+              "raw_mae": 9.3,
+              "mos_mae": 3.39,
+              "mos_bias": -1.19,
+              "mos_rmse": 5.15,
+              "pi80_cov": 0.811,
+              "pi80_width": 10.21
+            },
+            "gust_ge_25": {
+              "n": 7514,
+              "raw_mae": 11.29,
+              "mos_mae": 11.74,
+              "mos_bias": -11.5,
+              "mos_rmse": 13.25,
+              "pi80_cov": 0.431,
+              "pi80_width": 18.17
+            },
+            "gust_ge_40": {
+              "n": 183,
+              "raw_mae": 8.58,
+              "mos_mae": 23.44,
+              "mos_bias": -23.44,
+              "mos_rmse": 24.3,
+              "pi80_cov": 0.0,
+              "pi80_width": 19.13
+            },
+            "gust_ge_60": {
+              "n": 0,
+              "raw_mae": null,
+              "mos_mae": null,
+              "mos_bias": null,
+              "mos_rmse": null,
+              "pi80_cov": null,
+              "pi80_width": null
+            }
+          },
+          "roll3h": {
+            "n_test": 13399,
+            "overall": {
+              "n": 13399,
+              "raw_mae": 7.58,
+              "mos_mae": 4.72,
+              "mos_bias": -2.88,
+              "mos_rmse": 6.61,
+              "pi80_cov": 0.798,
+              "pi80_width": 13.87
+            },
+            "gust_ge_25": {
+              "n": 2128,
+              "raw_mae": 10.43,
+              "mos_mae": 8.06,
+              "mos_bias": -7.28,
+              "mos_rmse": 10.52,
+              "pi80_cov": 0.677,
+              "pi80_width": 19.92
+            },
+            "gust_ge_40": {
+              "n": 168,
+              "raw_mae": 9.16,
+              "mos_mae": 12.36,
+              "mos_bias": -12.15,
+              "mos_rmse": 14.29,
+              "pi80_cov": 0.31,
+              "pi80_width": 20.64
+            },
+            "gust_ge_60": {
+              "n": 0,
+              "raw_mae": null,
+              "mos_mae": null,
+              "mos_bias": null,
+              "mos_rmse": null,
+              "pi80_cov": null,
+              "pi80_width": null
+            }
+          }
+        }
+      }
     }
   ]
 }

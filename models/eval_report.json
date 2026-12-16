@@ -1,18 +1,18 @@
 {
-  "updated_utc": "2026-12-16T00:26:08Z",
+  "updated_utc": "2026-12-16T01:32:49Z",
   "models": {
     "hrrr": {
       "model_key": "hrrr",
-      "version": "v14_hrrr48_clean",
+      "version": "v15_multi_station_universal",
       "n_inits_total": 2919,
-      "bundle_size_mb": 13.81,
+      "bundle_size_mb": 23.7,
       "targets": {
         "subhourly": {
           "label": "Sub-Hourly (Raw Dots)",
           "window_hours": 0,
-          "n_train": 200118,
-          "n_cal": 27199,
-          "n_test": 51073,
+          "n_train": 413522,
+          "n_cal": 56213,
+          "n_test": 125671,
           "bufkit_coverage_test_pct": 100.0,
           "split_meta": {
             "embargo_hours": 48.0,
@@ -20,81 +20,101 @@
             "test_start_utc": "2026-08-29T06:00:00+00:00"
           },
           "overall": {
-            "n": 51073,
-            "raw_mae": 7.42,
-            "mos_mae": 5.3,
-            "mos_bias": -0.19,
-            "mos_rmse": 7.34,
-            "pi80_cov": 0.786,
-            "pi80_width": 15.98
+            "n": 125671,
+            "raw_mae": 8.7,
+            "mos_mae": 4.02,
+            "mos_bias": -0.57,
+            "mos_rmse": 5.92,
+            "pi80_cov": 0.817,
+            "pi80_width": 12.46
+          },
+          "gust_ge_25": {
+            "n": 17114,
+            "raw_mae": 11.91,
+            "mos_mae": 7.77,
+            "mos_bias": -5.5,
+            "mos_rmse": 9.7,
+            "pi80_cov": 0.678,
+            "pi80_width": 21.22
           },
           "gust_ge_40": {
-            "n": 5398,
-            "raw_mae": 15.96,
-            "mos_mae": 9.3,
-            "mos_bias": -7.61,
-            "mos_rmse": 11.34,
-            "pi80_cov": 0.706,
-            "pi80_width": 26.54
+            "n": 5485,
+            "raw_mae": 15.8,
+            "mos_mae": 9.52,
+            "mos_bias": -7.88,
+            "mos_rmse": 11.64,
+            "pi80_cov": 0.694,
+            "pi80_width": 26.34
           },
           "gust_ge_60": {
             "n": 1069,
             "raw_mae": 22.41,
-            "mos_mae": 10.75,
-            "mos_bias": -10.01,
-            "mos_rmse": 13.03,
-            "pi80_cov": 0.579,
-            "pi80_width": 29.85
+            "mos_mae": 10.96,
+            "mos_bias": -10.2,
+            "mos_rmse": 13.35,
+            "pi80_cov": 0.572,
+            "pi80_width": 29.6
+          },
+          "events_ge_25": {
+            "n_obs": 17114,
+            "n_fc": 15911,
+            "q50_pod": 0.671,
+            "q50_far": 0.279,
+            "q50_csi": 0.533,
+            "q50_freq_bias": 0.93,
+            "q90_pod": 0.922,
+            "q90_far": 0.52,
+            "q90_csi": 0.461
           },
           "events_ge_40": {
-            "n_obs": 5398,
-            "n_fc": 4404,
-            "q50_pod": 0.662,
-            "q50_far": 0.189,
-            "q50_csi": 0.573,
-            "q50_freq_bias": 0.816,
-            "q90_pod": 0.941,
-            "q90_far": 0.414,
-            "q90_csi": 0.565
+            "n_obs": 5485,
+            "n_fc": 4356,
+            "q50_pod": 0.646,
+            "q50_far": 0.186,
+            "q50_csi": 0.563,
+            "q50_freq_bias": 0.794,
+            "q90_pod": 0.923,
+            "q90_far": 0.418,
+            "q90_csi": 0.555
           },
           "events_ge_60": {
             "n_obs": 1069,
-            "n_fc": 576,
-            "q50_pod": 0.457,
+            "n_fc": 582,
+            "q50_pod": 0.461,
             "q50_far": 0.153,
-            "q50_csi": 0.422,
-            "q50_freq_bias": 0.539,
-            "q90_pod": 0.912,
-            "q90_far": 0.564,
-            "q90_csi": 0.418
+            "q50_csi": 0.426,
+            "q50_freq_bias": 0.544,
+            "q90_pod": 0.905,
+            "q90_far": 0.543,
+            "q90_csi": 0.436
           },
           "by_lead_bucket": {
             "1_6h": {
-              "n": 6199,
-              "raw_mae": 7.16,
-              "mos_mae": 4.62,
-              "mos_bias": -0.32,
-              "mos_rmse": 6.38,
-              "pi80_cov": 0.816,
-              "pi80_width": 15.43
+              "n": 15441,
+              "raw_mae": 8.3,
+              "mos_mae": 3.7,
+              "mos_bias": -0.72,
+              "mos_rmse": 5.42,
+              "pi80_cov": 0.832,
+              "pi80_width": 12.14
             },
             "7_24h": {
-              "n": 18379,
-              "raw_mae": 7.48,
-              "mos_mae": 5.12,
-              "mos_bias": -0.26,
-              "mos_rmse": 7.08,
-              "pi80_cov": 0.798,
-              "pi80_width": 15.82
+              "n": 45648,
+              "raw_mae": 8.81,
+              "mos_mae": 3.95,
+              "mos_bias": -0.54,
+              "mos_rmse": 5.78,
+              "pi80_cov": 0.824,
+              "pi80_width": 12.45
             },
             "25_48h": {
-              "n": 24004,
-              "raw_mae": 7.53,
-              "mos_mae": 5.72,
-              "mos_bias": -0.09,
-              "mos_rmse": 7.89,
-              "pi80_cov": 0.766,
-              "pi80_width": 16.42
+              "n": 58939,
+              "raw_mae": 8.81,
+              "mos_mae": 4.23,
+              "mos_bias": -0.54,
+              "mos_rmse": 6.23,
+              "pi80_cov": 0.803,
+              "pi80_width": 12.69
             },
             "49_120h": {
               "n": 0,
@@ -110,9 +130,15 @@
             "ASBTP": {
               "is_extreme": true,
               "spec_alpha": 0.56,
-              "n_features": 119,
+              "n_features": 121,
               "n_train": 200118,
               "n_cal": 27199,
+              "cqr_edges": [
+                20.0,
+                32.0,
+                45.0
+              ],
+              "cqr_min_spread": 2.5,
               "anchor_active_weights": {
                 "a": 8.0,
                 "nwp_speed_80m": 0.3431,
@@ -132,92 +158,414 @@
                 "post_frontal_scaled": 0.0022
               },
               "high_regime_hinge": {
-                "n_cal_high": 1080,
+                "n_cal_high": 1110,
                 "hinge_lo": 40.0,
                 "hinge_hi": 58.0,
                 "lift_mph": 0.0
               },
+              "bias_off": null,
               "cqr": {
                 "low": {
-                  "n_cal": 18653,
-                  "k_lo": 0.1378,
-                  "k_hi": 0.0736
+                  "n_cal": 18744,
+                  "k_lo": 0.1387,
+                  "k_hi": 0.0768
                 },
                 "high": {
-                  "n_cal": 5888,
-                  "k_lo": 0.357,
+                  "n_cal": 5833,
+                  "k_lo": 0.3746,
                   "k_hi": 0.0
                 },
                 "storm": {
-                  "n_cal": 1638,
+                  "n_cal": 1578,
                   "k_lo": 1.15,
-                  "k_hi": 0.3545
+                  "k_hi": 0.2807
                 },
                 "extreme": {
-                  "n_cal": 1020,
-                  "k_lo": 0.9712,
-                  "k_hi": 0.2406
+                  "n_cal": 1044,
+                  "k_lo": 0.8974,
+                  "k_hi": 0.2106
                 }
               },
               "top_12_features": [
                 {
-                  "feature": "nwp_temp_2m",
-                  "splits": 744
+                  "feature": "nwp_mslp",
+                  "splits": 741
                 },
                 {
-                  "feature": "nwp_mslp",
-                  "splits": 729
+                  "feature": "nwp_temp_2m",
+                  "splits": 707
                 },
                 {
                   "feature": "nwp_dlwrf",
-                  "splits": 675
-                },
-                {
-                  "feature": "geo_wspd_delta_6h",
-                  "splits": 604
-                },
-                {
-                  "feature": "geo_grad_t2m_f_per_100km",
-                  "splits": 572
-                },
-                {
-                  "feature": "mslp_tendency_6h",
-                  "splits": 564
+                  "splits": 694
                 },
                 {
                   "feature": "snd_ne_shear_5500_3850",
-                  "splits": 541
+                  "splits": 595
                 },
                 {
-                  "feature": "wind_anchor_mph",
-                  "splits": 511
+                  "feature": "geo_grad_t2m_f_per_100km",
+                  "splits": 565
                 },
                 {
                   "feature": "temp_tendency_3h",
-                  "splits": 509
+                  "splits": 510
+                },
+                {
+                  "feature": "wind_anchor_mph",
+                  "splits": 508
                 },
                 {
                   "feature": "snd_n_above_crest",
+                  "splits": 506
+                },
+                {
+                  "feature": "mslp_tendency_6h",
                   "splits": 505
                 },
                 {
+                  "feature": "geo_wspd_delta_6h",
+                  "splits": 492
+                },
+                {
                   "feature": "mslp_tendency_3h",
-                  "splits": 499
+                  "splits": 492
                 },
                 {
                   "feature": "snd_veer_5500_3500_deg",
-                  "splits": 497
+                  "splits": 478
                 }
-              ]
+              ],
+              "metrics": {
+                "n_test": 51073,
+                "bufkit_coverage_test_pct": 100.0,
+                "overall": {
+                  "n": 51073,
+                  "raw_mae": 7.42,
+                  "mos_mae": 5.3,
+                  "mos_bias": -0.23,
+                  "mos_rmse": 7.34,
+                  "pi80_cov": 0.791,
+                  "pi80_width": 16.1
+                },
+                "gust_ge_25": {
+                  "n": 13801,
+                  "raw_mae": 12.79,
+                  "mos_mae": 7.32,
+                  "mos_bias": -4.54,
+                  "mos_rmse": 9.32,
+                  "pi80_cov": 0.722,
+                  "pi80_width": 21.95
+                },
+                "gust_ge_40": {
+                  "n": 5398,
+                  "raw_mae": 15.96,
+                  "mos_mae": 9.38,
+                  "mos_bias": -7.71,
+                  "mos_rmse": 11.48,
+                  "pi80_cov": 0.705,
+                  "pi80_width": 26.44
+                },
+                "gust_ge_60": {
+                  "n": 1069,
+                  "raw_mae": 22.41,
+                  "mos_mae": 10.96,
+                  "mos_bias": -10.2,
+                  "mos_rmse": 13.35,
+                  "pi80_cov": 0.572,
+                  "pi80_width": 29.6
+                },
+                "events_ge_25": {
+                  "n_obs": 13801,
+                  "n_fc": 14809,
+                  "q50_pod": 0.779,
+                  "q50_far": 0.274,
+                  "q50_csi": 0.603,
+                  "q50_freq_bias": 1.073,
+                  "q90_pod": 0.958,
+                  "q90_far": 0.47,
+                  "q90_csi": 0.518
+                },
+                "events_ge_40": {
+                  "n_obs": 5398,
+                  "n_fc": 4356,
+                  "q50_pod": 0.657,
+                  "q50_far": 0.186,
+                  "q50_csi": 0.571,
+                  "q50_freq_bias": 0.807,
+                  "q90_pod": 0.936,
+                  "q90_far": 0.413,
+                  "q90_csi": 0.565
+                },
+                "events_ge_60": {
+                  "n_obs": 1069,
+                  "n_fc": 582,
+                  "q50_pod": 0.461,
+                  "q50_far": 0.153,
+                  "q50_csi": 0.426,
+                  "q50_freq_bias": 0.544,
+                  "q90_pod": 0.905,
+                  "q90_far": 0.543,
+                  "q90_csi": 0.436
+                },
+                "by_lead_bucket": {
+                  "1_6h": {
+                    "n": 6199,
+                    "raw_mae": 7.16,
+                    "mos_mae": 4.71,
+                    "mos_bias": -0.39,
+                    "mos_rmse": 6.54,
+                    "pi80_cov": 0.818,
+                    "pi80_width": 15.54
+                  },
+                  "7_24h": {
+                    "n": 18379,
+                    "raw_mae": 7.48,
+                    "mos_mae": 5.12,
+                    "mos_bias": -0.3,
+                    "mos_rmse": 7.07,
+                    "pi80_cov": 0.801,
+                    "pi80_width": 15.95
+                  },
+                  "25_48h": {
+                    "n": 24004,
+                    "raw_mae": 7.53,
+                    "mos_mae": 5.7,
+                    "mos_bias": -0.09,
+                    "mos_rmse": 7.85,
+                    "pi80_cov": 0.772,
+                    "pi80_width": 16.54
+                  },
+                  "49_120h": {
+                    "n": 0,
+                    "raw_mae": null,
+                    "mos_mae": null,
+                    "mos_bias": null,
+                    "mos_rmse": null,
+                    "pi80_cov": null,
+                    "pi80_width": null
+                  }
+                }
+              }
+            },
+            "KFLG": {
+              "is_extreme": false,
+              "spec_alpha": 0.5,
+              "n_features": 119,
+              "n_train": 213404,
+              "n_cal": 29014,
+              "cqr_edges": [
+                10.0,
+                20.0,
+                32.0
+              ],
+              "cqr_min_spread": 1.5,
+              "anchor_active_weights": {
+                "a": -2.6504,
+                "nwp_gust_10m": 0.6404,
+                "geo_wspd_mph": 0.0081,
+                "snd_crest_sw_mph": 0.0057
+              },
+              "tail_active_weights": null,
+              "high_regime_hinge": null,
+              "bias_off": {
+                "calm": -0.101,
+                "mid": -0.106,
+                "hi": 0.763,
+                "taper_mph": 5.0
+              },
+              "cqr": {
+                "low": {
+                  "n_cal": 19245,
+                  "k_lo": 0.017,
+                  "k_hi": 0.2481
+                },
+                "high": {
+                  "n_cal": 7611,
+                  "k_lo": 0.0971,
+                  "k_hi": 0.2016
+                },
+                "storm": {
+                  "n_cal": 2145,
+                  "k_lo": 0.1447,
+                  "k_hi": 0.0541
+                },
+                "extreme": {
+                  "n_cal": 13,
+                  "k_lo": 0.1447,
+                  "k_hi": 0.0541
+                }
+              },
+              "top_12_features": [
+                {
+                  "feature": "nwp_gust_next_3h",
+                  "splits": 404
+                },
+                {
+                  "feature": "nwp_mslp",
+                  "splits": 354
+                },
+                {
+                  "feature": "wind_anchor_mph",
+                  "splits": 300
+                },
+                {
+                  "feature": "snd_veer_5500_3500_deg",
+                  "splits": 298
+                },
+                {
+                  "feature": "nwp_gust_10m",
+                  "splits": 295
+                },
+                {
+                  "feature": "geo_to_sfc_ratio",
+                  "splits": 294
+                },
+                {
+                  "feature": "nwp_temp_2m",
+                  "splits": 292
+                },
+                {
+                  "feature": "nwp_gust_ramp_rate",
+                  "splits": 284
+                },
+                {
+                  "feature": "geo_grad_t2m_f_per_100km",
+                  "splits": 282
+                },
+                {
+                  "feature": "nwp_gust_nbhd_spread",
+                  "splits": 273
+                },
+                {
+                  "feature": "nwp_speed_10m",
+                  "splits": 272
+                },
+                {
+                  "feature": "snd_cir",
+                  "splits": 271
+                }
+              ],
+              "metrics": {
+                "n_test": 74598,
+                "bufkit_coverage_test_pct": 100.0,
+                "overall": {
+                  "n": 74598,
+                  "raw_mae": 9.58,
+                  "mos_mae": 3.14,
+                  "mos_bias": -0.8,
+                  "mos_rmse": 4.71,
+                  "pi80_cov": 0.834,
+                  "pi80_width": 9.97
+                },
+                "gust_ge_25": {
+                  "n": 3313,
+                  "raw_mae": 8.23,
+                  "mos_mae": 9.65,
+                  "mos_bias": -9.48,
+                  "mos_rmse": 11.14,
+                  "pi80_cov": 0.498,
+                  "pi80_width": 18.18
+                },
+                "gust_ge_40": {
+                  "n": 87,
+                  "raw_mae": 5.52,
+                  "mos_mae": 18.13,
+                  "mos_bias": -18.13,
+                  "mos_rmse": 19.12,
+                  "pi80_cov": 0.069,
+                  "pi80_width": 20.16
+                },
+                "gust_ge_60": {
+                  "n": 0,
+                  "raw_mae": null,
+                  "mos_mae": null,
+                  "mos_bias": null,
+                  "mos_rmse": null,
+                  "pi80_cov": null,
+                  "pi80_width": null
+                },
+                "events_ge_25": {
+                  "n_obs": 3313,
+                  "n_fc": 1102,
+                  "q50_pod": 0.218,
+                  "q50_far": 0.346,
+                  "q50_csi": 0.195,
+                  "q50_freq_bias": 0.333,
+                  "q90_pod": 0.77,
+                  "q90_far": 0.678,
+                  "q90_csi": 0.294
+                },
+                "events_ge_40": {
+                  "n_obs": 87,
+                  "n_fc": 0,
+                  "q50_pod": 0.0,
+                  "q50_far": 0.0,
+                  "q50_csi": 0.0,
+                  "q50_freq_bias": 0.0,
+                  "q90_pod": 0.115,
+                  "q90_far": 0.902,
+                  "q90_csi": 0.056
+                },
+                "events_ge_60": {
+                  "n_obs": 0,
+                  "n_fc": 0,
+                  "q50_pod": null,
+                  "q50_far": null,
+                  "q50_csi": null,
+                  "q50_freq_bias": null,
+                  "q90_pod": null,
+                  "q90_far": null,
+                  "q90_csi": null
+                },
+                "by_lead_bucket": {
+                  "1_6h": {
+                    "n": 9242,
+                    "raw_mae": 9.07,
+                    "mos_mae": 3.02,
+                    "mos_bias": -0.94,
+                    "mos_rmse": 4.51,
+                    "pi80_cov": 0.842,
+                    "pi80_width": 9.86
+                  },
+                  "7_24h": {
+                    "n": 27269,
+                    "raw_mae": 9.7,
+                    "mos_mae": 3.16,
+                    "mos_bias": -0.69,
+                    "mos_rmse": 4.72,
+                    "pi80_cov": 0.839,
+                    "pi80_width": 10.1
+                  },
+                  "25_48h": {
+                    "n": 34935,
+                    "raw_mae": 9.69,
+                    "mos_mae": 3.22,
+                    "mos_bias": -0.85,
+                    "mos_rmse": 4.81,
+                    "pi80_cov": 0.824,
+                    "pi80_width": 10.05
+                  },
+                  "49_120h": {
+                    "n": 0,
+                    "raw_mae": null,
+                    "mos_mae": null,
+                    "mos_bias": null,
+                    "mos_rmse": null,
+                    "pi80_cov": null,
+                    "pi80_width": null
+                  }
+                }
+              }
             }
           }
         },
         "roll3h": {
           "label": "3-Hour Rolling Peak",
           "window_hours": 3,
-          "n_train": 33471,
-          "n_cal": 4543,
-          "n_test": 8528,
+          "n_train": 50561,
+          "n_cal": 6914,
+          "n_test": 14309,
           "bufkit_coverage_test_pct": 100.0,
           "split_meta": {
             "embargo_hours": 48.0,
@@ -225,81 +573,101 @@
             "test_start_utc": "2026-08-29T06:00:00+00:00"
           },
           "overall": {
-            "n": 8528,
-            "raw_mae": 10.24,
-            "mos_mae": 5.09,
-            "mos_bias": 0.83,
-            "mos_rmse": 7.03,
-            "pi80_cov": 0.782,
-            "pi80_width": 15.9
+            "n": 14309,
+            "raw_mae": 8.31,
+            "mos_mae": 4.52,
+            "mos_bias": 0.17,
+            "mos_rmse": 6.33,
+            "pi80_cov": 0.816,
+            "pi80_width": 15.16
+          },
+          "gust_ge_25": {
+            "n": 4493,
+            "raw_mae": 13.21,
+            "mos_mae": 5.52,
+            "mos_bias": -2.08,
+            "mos_rmse": 7.21,
+            "pi80_cov": 0.749,
+            "pi80_width": 19.52
           },
           "gust_ge_40": {
-            "n": 1317,
-            "raw_mae": 22.55,
-            "mos_mae": 6.56,
-            "mos_bias": -3.39,
-            "mos_rmse": 8.26,
-            "pi80_cov": 0.727,
-            "pi80_width": 24.24
+            "n": 1401,
+            "raw_mae": 21.48,
+            "mos_mae": 6.72,
+            "mos_bias": -3.6,
+            "mos_rmse": 8.46,
+            "pi80_cov": 0.769,
+            "pi80_width": 25.16
           },
           "gust_ge_60": {
             "n": 402,
             "raw_mae": 26.74,
-            "mos_mae": 6.84,
-            "mos_bias": -4.47,
-            "mos_rmse": 8.74,
-            "pi80_cov": 0.674,
-            "pi80_width": 26.75
+            "mos_mae": 6.95,
+            "mos_bias": -4.31,
+            "mos_rmse": 8.93,
+            "pi80_cov": 0.706,
+            "pi80_width": 28.04
+          },
+          "events_ge_25": {
+            "n_obs": 4493,
+            "n_fc": 4645,
+            "q50_pod": 0.816,
+            "q50_far": 0.211,
+            "q50_csi": 0.67,
+            "q50_freq_bias": 1.034,
+            "q90_pod": 0.957,
+            "q90_far": 0.424,
+            "q90_csi": 0.562
           },
           "events_ge_40": {
-            "n_obs": 1317,
-            "n_fc": 1358,
-            "q50_pod": 0.828,
-            "q50_far": 0.197,
-            "q50_csi": 0.688,
-            "q50_freq_bias": 1.031,
-            "q90_pod": 0.939,
-            "q90_far": 0.422,
-            "q90_csi": 0.557
+            "n_obs": 1401,
+            "n_fc": 1406,
+            "q50_pod": 0.792,
+            "q50_far": 0.211,
+            "q50_csi": 0.654,
+            "q50_freq_bias": 1.004,
+            "q90_pod": 0.941,
+            "q90_far": 0.488,
+            "q90_csi": 0.496
           },
           "events_ge_60": {
             "n_obs": 402,
-            "n_fc": 326,
-            "q50_pod": 0.657,
-            "q50_far": 0.19,
-            "q50_csi": 0.569,
-            "q50_freq_bias": 0.811,
-            "q90_pod": 0.933,
-            "q90_far": 0.451,
-            "q90_csi": 0.528
+            "n_fc": 338,
+            "q50_pod": 0.684,
+            "q50_far": 0.186,
+            "q50_csi": 0.591,
+            "q50_freq_bias": 0.841,
+            "q90_pod": 0.943,
+            "q90_far": 0.476,
+            "q90_csi": 0.508
           },
           "by_lead_bucket": {
             "1_6h": {
-              "n": 1035,
-              "raw_mae": 10.16,
-              "mos_mae": 4.44,
-              "mos_bias": 0.44,
-              "mos_rmse": 6.11,
-              "pi80_cov": 0.806,
-              "pi80_width": 15.33
+              "n": 1747,
+              "raw_mae": 7.92,
+              "mos_mae": 3.95,
+              "mos_bias": -0.14,
+              "mos_rmse": 5.5,
+              "pi80_cov": 0.843,
+              "pi80_width": 14.64
             },
             "7_24h": {
-              "n": 3069,
-              "raw_mae": 10.32,
-              "mos_mae": 4.82,
-              "mos_bias": 0.67,
-              "mos_rmse": 6.65,
-              "pi80_cov": 0.791,
-              "pi80_width": 15.74
+              "n": 5175,
+              "raw_mae": 8.29,
+              "mos_mae": 4.28,
+              "mos_bias": 0.08,
+              "mos_rmse": 5.98,
+              "pi80_cov": 0.829,
+              "pi80_width": 15.07
             },
             "25_48h": {
-              "n": 4008,
-              "raw_mae": 10.24,
-              "mos_mae": 5.55,
-              "mos_bias": 1.13,
-              "mos_rmse": 7.64,
-              "pi80_cov": 0.765,
-              "pi80_width": 16.33
+              "n": 6730,
+              "raw_mae": 8.46,
+              "mos_mae": 4.91,
+              "mos_bias": 0.37,
+              "mos_rmse": 6.85,
+              "pi80_cov": 0.799,
+              "pi80_width": 15.52
             },
             "49_120h": {
               "n": 0,
@@ -315,9 +683,15 @@
             "ASBTP": {
               "is_extreme": true,
               "spec_alpha": 0.62,
-              "n_features": 119,
+              "n_features": 121,
               "n_train": 33471,
               "n_cal": 4543,
+              "cqr_edges": [
+                20.0,
+                32.0,
+                45.0
+              ],
+              "cqr_min_spread": 2.5,
               "anchor_active_weights": {
                 "a": 8.0,
                 "nwp_gust_nbhd_max": 0.017,
@@ -341,83 +715,407 @@
                 "trapped_wave_scaled": 0.0007
               },
               "high_regime_hinge": {
-                "n_cal_high": 349,
+                "n_cal_high": 363,
                 "hinge_lo": 40.0,
                 "hinge_hi": 58.0,
                 "lift_mph": 0.0
               },
+              "bias_off": null,
               "cqr": {
                 "low": {
-                  "n_cal": 1820,
-                  "k_lo": 0.0774,
-                  "k_hi": 0.0767
+                  "n_cal": 1851,
+                  "k_lo": 0.0815,
+                  "k_hi": 0.0845
                 },
                 "high": {
-                  "n_cal": 1984,
-                  "k_lo": 0.1797,
-                  "k_hi": 0.0181
+                  "n_cal": 1954,
+                  "k_lo": 0.1708,
+                  "k_hi": 0.0
                 },
                 "storm": {
-                  "n_cal": 402,
-                  "k_lo": 0.4126,
-                  "k_hi": 0.1474
+                  "n_cal": 396,
+                  "k_lo": 0.3981,
+                  "k_hi": 0.2727
                 },
                 "extreme": {
-                  "n_cal": 337,
-                  "k_lo": 0.7491,
+                  "n_cal": 342,
+                  "k_lo": 0.772,
                   "k_hi": 0.0
                 }
               },
               "top_12_features": [
                 {
-                  "feature": "nwp_mslp",
-                  "splits": 699
+                  "feature": "wind_anchor_mph",
+                  "splits": 656
                 },
                 {
-                  "feature": "wind_anchor_mph",
-                  "splits": 639
+                  "feature": "nwp_mslp",
+                  "splits": 645
                 },
                 {
                   "feature": "mslp_tendency_6h",
-                  "splits": 584
-                },
-                {
-                  "feature": "geo_wspd_delta_6h",
-                  "splits": 563
+                  "splits": 595
                 },
                 {
                   "feature": "nwp_dlwrf",
-                  "splits": 532
+                  "splits": 585
                 },
                 {
                   "feature": "nwp_temp_2m",
-                  "splits": 525
+                  "splits": 544
                 },
                 {
-                  "feature": "snd_n_above_crest",
-                  "splits": 496
+                  "feature": "geo_wspd_delta_6h",
+                  "splits": 537
                 },
                 {
-                  "feature": "snd_ne_shear_5500_3850",
-                  "splits": 489
+                  "feature": "snd_wdir_3850m_cos",
+                  "splits": 511
                 },
                 {
                   "feature": "geo_grad_t2m_f_per_100km",
-                  "splits": 476
-                },
-                {
-                  "feature": "temp_tendency_3h",
-                  "splits": 470
+                  "splits": 487
                 },
                 {
                   "feature": "mslp_tendency_3h",
-                  "splits": 468
+                  "splits": 472
+                },
+                {
+                  "feature": "snd_ne_shear_5500_3850",
+                  "splits": 472
                 },
                 {
                   "feature": "decayed_obs_residual_mph",
-                  "splits": 467
+                  "splits": 456
+                },
+                {
+                  "feature": "snd_wspd_3850m_delta_6h",
+                  "splits": 444
                 }
-              ]
+              ],
+              "metrics": {
+                "n_test": 8528,
+                "bufkit_coverage_test_pct": 100.0,
+                "overall": {
+                  "n": 8528,
+                  "raw_mae": 10.24,
+                  "mos_mae": 5.08,
+                  "mos_bias": 0.86,
+                  "mos_rmse": 7.05,
+                  "pi80_cov": 0.787,
+                  "pi80_width": 16.27
+                },
+                "gust_ge_25": {
+                  "n": 3562,
+                  "raw_mae": 15.33,
+                  "mos_mae": 5.65,
+                  "mos_bias": -1.58,
+                  "mos_rmse": 7.33,
+                  "pi80_cov": 0.726,
+                  "pi80_width": 19.87
+                },
+                "gust_ge_40": {
+                  "n": 1317,
+                  "raw_mae": 22.55,
+                  "mos_mae": 6.64,
+                  "mos_bias": -3.34,
+                  "mos_rmse": 8.4,
+                  "pi80_cov": 0.774,
+                  "pi80_width": 25.44
+                },
+                "gust_ge_60": {
+                  "n": 402,
+                  "raw_mae": 26.74,
+                  "mos_mae": 6.95,
+                  "mos_bias": -4.31,
+                  "mos_rmse": 8.93,
+                  "pi80_cov": 0.706,
+                  "pi80_width": 28.04
+                },
+                "events_ge_25": {
+                  "n_obs": 3562,
+                  "n_fc": 3935,
+                  "q50_pod": 0.861,
+                  "q50_far": 0.221,
+                  "q50_csi": 0.692,
+                  "q50_freq_bias": 1.105,
+                  "q90_pod": 0.96,
+                  "q90_far": 0.408,
+                  "q90_csi": 0.578
+                },
+                "events_ge_40": {
+                  "n_obs": 1317,
+                  "n_fc": 1380,
+                  "q50_pod": 0.833,
+                  "q50_far": 0.205,
+                  "q50_csi": 0.686,
+                  "q50_freq_bias": 1.048,
+                  "q90_pod": 0.948,
+                  "q90_far": 0.444,
+                  "q90_csi": 0.539
+                },
+                "events_ge_60": {
+                  "n_obs": 402,
+                  "n_fc": 338,
+                  "q50_pod": 0.684,
+                  "q50_far": 0.186,
+                  "q50_csi": 0.591,
+                  "q50_freq_bias": 0.841,
+                  "q90_pod": 0.943,
+                  "q90_far": 0.476,
+                  "q90_csi": 0.508
+                },
+                "by_lead_bucket": {
+                  "1_6h": {
+                    "n": 1035,
+                    "raw_mae": 10.16,
+                    "mos_mae": 4.44,
+                    "mos_bias": 0.49,
+                    "mos_rmse": 6.1,
+                    "pi80_cov": 0.81,
+                    "pi80_width": 15.68
+                  },
+                  "7_24h": {
+                    "n": 3069,
+                    "raw_mae": 10.32,
+                    "mos_mae": 4.79,
+                    "mos_bias": 0.72,
+                    "mos_rmse": 6.65,
+                    "pi80_cov": 0.801,
+                    "pi80_width": 16.11
+                  },
+                  "25_48h": {
+                    "n": 4008,
+                    "raw_mae": 10.24,
+                    "mos_mae": 5.56,
+                    "mos_bias": 1.14,
+                    "mos_rmse": 7.67,
+                    "pi80_cov": 0.77,
+                    "pi80_width": 16.72
+                  },
+                  "49_120h": {
+                    "n": 0,
+                    "raw_mae": null,
+                    "mos_mae": null,
+                    "mos_bias": null,
+                    "mos_rmse": null,
+                    "pi80_cov": null,
+                    "pi80_width": null
+                  }
+                }
+              }
+            },
+            "KFLG": {
+              "is_extreme": false,
+              "spec_alpha": 0.5,
+              "n_features": 119,
+              "n_train": 17090,
+              "n_cal": 2371,
+              "cqr_edges": [
+                10.0,
+                20.0,
+                32.0
+              ],
+              "cqr_min_spread": 1.5,
+              "anchor_active_weights": {
+                "a": -0.3853,
+                "nwp_gust_10m": 0.8838,
+                "nwp_gust_nbhd_max": 0.0093,
+                "geo_wspd_mph": 0.0029,
+                "snd_crest_nw_mph": 0.0106,
+                "wave_amp_scaled": 0.0017
+              },
+              "tail_active_weights": null,
+              "high_regime_hinge": null,
+              "bias_off": {
+                "calm": -0.475,
+                "mid": 0.063,
+                "hi": 0.706,
+                "taper_mph": 5.0
+              },
+              "cqr": {
+                "low": {
+                  "n_cal": 918,
+                  "k_lo": 0.1494,
+                  "k_hi": 0.0782
+                },
+                "high": {
+                  "n_cal": 655,
+                  "k_lo": 0.3799,
+                  "k_hi": 0.2548
+                },
+                "storm": {
+                  "n_cal": 648,
+                  "k_lo": 0.1978,
+                  "k_hi": 0.3288
+                },
+                "extreme": {
+                  "n_cal": 150,
+                  "k_lo": 1.15,
+                  "k_hi": 0.2428
+                }
+              },
+              "top_12_features": [
+                {
+                  "feature": "month_cos",
+                  "splits": 456
+                },
+                {
+                  "feature": "nwp_mslp",
+                  "splits": 406
+                },
+                {
+                  "feature": "nwp_rh_2m",
+                  "splits": 328
+                },
+                {
+                  "feature": "geo_wdir_sin",
+                  "splits": 313
+                },
+                {
+                  "feature": "dewpoint_depression_2m",
+                  "splits": 313
+                },
+                {
+                  "feature": "geo_cross_barrier_abs",
+                  "splits": 299
+                },
+                {
+                  "feature": "snd_cir",
+                  "splits": 296
+                },
+                {
+                  "feature": "snd_wdir_3850m_sin",
+                  "splits": 294
+                },
+                {
+                  "feature": "nwp_gust_nbhd_spread",
+                  "splits": 286
+                },
+                {
+                  "feature": "decayed_obs_residual_mph",
+                  "splits": 279
+                },
+                {
+                  "feature": "geo_wspd_win6_max",
+                  "splits": 278
+                },
+                {
+                  "feature": "nwp_gust_ramp_rate",
+                  "splits": 277
+                }
+              ],
+              "metrics": {
+                "n_test": 5781,
+                "bufkit_coverage_test_pct": 100.0,
+                "overall": {
+                  "n": 5781,
+                  "raw_mae": 5.46,
+                  "mos_mae": 3.68,
+                  "mos_bias": -0.86,
+                  "mos_rmse": 5.07,
+                  "pi80_cov": 0.858,
+                  "pi80_width": 13.53
+                },
+                "gust_ge_25": {
+                  "n": 931,
+                  "raw_mae": 5.12,
+                  "mos_mae": 5.06,
+                  "mos_bias": -4.02,
+                  "mos_rmse": 6.71,
+                  "pi80_cov": 0.838,
+                  "pi80_width": 18.18
+                },
+                "gust_ge_40": {
+                  "n": 84,
+                  "raw_mae": 4.78,
+                  "mos_mae": 7.91,
+                  "mos_bias": -7.71,
+                  "mos_rmse": 9.36,
+                  "pi80_cov": 0.69,
+                  "pi80_width": 20.78
+                },
+                "gust_ge_60": {
+                  "n": 0,
+                  "raw_mae": null,
+                  "mos_mae": null,
+                  "mos_bias": null,
+                  "mos_rmse": null,
+                  "pi80_cov": null,
+                  "pi80_width": null
+                },
+                "events_ge_25": {
+                  "n_obs": 931,
+                  "n_fc": 710,
+                  "q50_pod": 0.643,
+                  "q50_far": 0.156,
+                  "q50_csi": 0.575,
+                  "q50_freq_bias": 0.763,
+                  "q90_pod": 0.944,
+                  "q90_far": 0.477,
+                  "q90_csi": 0.508
+                },
+                "events_ge_40": {
+                  "n_obs": 84,
+                  "n_fc": 26,
+                  "q50_pod": 0.155,
+                  "q50_far": 0.5,
+                  "q50_csi": 0.134,
+                  "q50_freq_bias": 0.31,
+                  "q90_pod": 0.845,
+                  "q90_far": 0.785,
+                  "q90_csi": 0.207
+                },
+                "events_ge_60": {
+                  "n_obs": 0,
+                  "n_fc": 0,
+                  "q50_pod": null,
+                  "q50_far": null,
+                  "q50_csi": null,
+                  "q50_freq_bias": null,
+                  "q90_pod": null,
+                  "q90_far": null,
+                  "q90_csi": null
+                },
+                "by_lead_bucket": {
+                  "1_6h": {
+                    "n": 712,
+                    "raw_mae": 4.66,
+                    "mos_mae": 3.23,
+                    "mos_bias": -1.05,
+                    "mos_rmse": 4.49,
+                    "pi80_cov": 0.892,
+                    "pi80_width": 13.13
+                  },
+                  "7_24h": {
+                    "n": 2106,
+                    "raw_mae": 5.34,
+                    "mos_mae": 3.54,
+                    "mos_bias": -0.86,
+                    "mos_rmse": 4.84,
+                    "pi80_cov": 0.87,
+                    "pi80_width": 13.56
+                  },
+                  "25_48h": {
+                    "n": 2722,
+                    "raw_mae": 5.84,
+                    "mos_mae": 3.95,
+                    "mos_bias": -0.77,
+                    "mos_rmse": 5.41,
+                    "pi80_cov": 0.84,
+                    "pi80_width": 13.75
+                  },
+                  "49_120h": {
+                    "n": 0,
+                    "raw_mae": null,
+                    "mos_mae": null,
+                    "mos_bias": null,
+                    "mos_rmse": null,
+                    "pi80_cov": null,
+                    "pi80_width": null
+                  }
+                }
+              }
             }
           }
         }
@@ -425,140 +1123,168 @@
     },
     "gfs": {
       "model_key": "gfs",
-      "version": "v14_hrrr48_clean",
-      "n_inits_total": 2920,
-      "bundle_size_mb": 13.83,
+      "version": "v15_multi_station_universal",
+      "n_inits_total": 2919,
+      "bundle_size_mb": 23.73,
       "targets": {
         "subhourly": {
           "label": "Sub-Hourly (Raw Dots)",
           "window_hours": 0,
-          "n_train": 388675,
-          "n_cal": 59086,
-          "n_test": 112315,
+          "n_train": 836527,
+          "n_cal": 127461,
+          "n_test": 283865,
           "bufkit_coverage_test_pct": 100.0,
           "split_meta": {
             "embargo_hours": 120.0,
             "n_cal_blocks": 12,
-            "test_start_utc": "2026-08-29T06:00:00+00:00"
+            "test_start_utc": "2026-08-28T18:00:00+00:00"
           },
           "overall": {
-            "n": 112315,
-            "raw_mae": 11.56,
-            "mos_mae": 6.43,
-            "mos_bias": -1.79,
-            "mos_rmse": 9.08,
-            "pi80_cov": 0.751,
-            "pi80_width": 17.39
+            "n": 283865,
+            "raw_mae": 10.18,
+            "mos_mae": 4.6,
+            "mos_bias": -1.39,
+            "mos_rmse": 7.0,
+            "pi80_cov": 0.785,
+            "pi80_width": 12.98
+          },
+          "gust_ge_25": {
+            "n": 38813,
+            "raw_mae": 22.51,
+            "mos_mae": 11.04,
+            "mos_bias": -9.54,
+            "mos_rmse": 13.41,
+            "pi80_cov": 0.529,
+            "pi80_width": 21.45
           },
           "gust_ge_40": {
-            "n": 12930,
-            "raw_mae": 39.51,
-            "mos_mae": 15.04,
-            "mos_bias": -13.43,
-            "mos_rmse": 17.34,
-            "pi80_cov": 0.463,
-            "pi80_width": 27.23
+            "n": 13113,
+            "raw_mae": 39.07,
+            "mos_mae": 15.18,
+            "mos_bias": -13.67,
+            "mos_rmse": 17.56,
+            "pi80_cov": 0.446,
+            "pi80_width": 26.36
           },
           "gust_ge_60": {
             "n": 2641,
             "raw_mae": 56.87,
-            "mos_mae": 17.62,
-            "mos_bias": -16.9,
-            "mos_rmse": 20.03,
-            "pi80_cov": 0.382,
-            "pi80_width": 30.97
+            "mos_mae": 17.97,
+            "mos_bias": -17.08,
+            "mos_rmse": 20.41,
+            "pi80_cov": 0.339,
+            "pi80_width": 29.37
+          },
+          "events_ge_25": {
+            "n_obs": 38813,
+            "n_fc": 27419,
+            "q50_pod": 0.524,
+            "q50_far": 0.258,
+            "q50_csi": 0.444,
+            "q50_freq_bias": 0.706,
+            "q90_pod": 0.896,
+            "q90_far": 0.539,
+            "q90_csi": 0.438
           },
           "events_ge_40": {
-            "n_obs": 12930,
-            "n_fc": 6690,
-            "q50_pod": 0.426,
-            "q50_far": 0.176,
-            "q50_csi": 0.391,
-            "q50_freq_bias": 0.517,
-            "q90_pod": 0.817,
-            "q90_far": 0.376,
-            "q90_csi": 0.547
+            "n_obs": 13113,
+            "n_fc": 6822,
+            "q50_pod": 0.423,
+            "q50_far": 0.187,
+            "q50_csi": 0.386,
+            "q50_freq_bias": 0.52,
+            "q90_pod": 0.801,
+            "q90_far": 0.384,
+            "q90_csi": 0.534
           },
           "events_ge_60": {
             "n_obs": 2641,
-            "n_fc": 1026,
-            "q50_pod": 0.254,
-            "q50_far": 0.347,
-            "q50_csi": 0.224,
-            "q50_freq_bias": 0.388,
-            "q90_pod": 0.714,
+            "n_fc": 1032,
+            "q50_pod": 0.256,
+            "q50_far": 0.346,
+            "q50_csi": 0.225,
+            "q50_freq_bias": 0.391,
+            "q90_pod": 0.677,
             "q90_far": 0.579,
-            "q90_csi": 0.36
+            "q90_csi": 0.351
           },
           "by_lead_bucket": {
             "1_6h": {
-              "n": 6199,
-              "raw_mae": 10.68,
-              "mos_mae": 5.19,
-              "mos_bias": -1.31,
-              "mos_rmse": 7.1,
-              "pi80_cov": 0.816,
-              "pi80_width": 16.93
+              "n": 15401,
+              "raw_mae": 10.38,
+              "mos_mae": 3.92,
+              "mos_bias": -0.61,
+              "mos_rmse": 5.74,
+              "pi80_cov": 0.844,
+              "pi80_width": 13.25
             },
             "7_24h": {
-              "n": 18381,
-              "raw_mae": 11.03,
-              "mos_mae": 5.48,
-              "mos_bias": -1.57,
-              "mos_rmse": 7.54,
-              "pi80_cov": 0.789,
-              "pi80_width": 16.7
+              "n": 45490,
+              "raw_mae": 10.34,
+              "mos_mae": 4.08,
+              "mos_bias": -0.91,
+              "mos_rmse": 6.02,
+              "pi80_cov": 0.815,
+              "pi80_width": 12.96
             },
             "25_48h": {
-              "n": 24008,
-              "raw_mae": 11.24,
-              "mos_mae": 5.99,
-              "mos_bias": -1.88,
-              "mos_rmse": 8.38,
-              "pi80_cov": 0.748,
-              "pi80_width": 16.52
+              "n": 58942,
+              "raw_mae": 10.1,
+              "mos_mae": 4.31,
+              "mos_bias": -1.38,
+              "mos_rmse": 6.52,
+              "pi80_cov": 0.791,
+              "pi80_width": 12.58
             },
             "49_120h": {
-              "n": 61236,
-              "raw_mae": 12.04,
-              "mos_mae": 7.08,
-              "mos_bias": -1.9,
-              "mos_rmse": 10.0,
-              "pi80_cov": 0.732,
-              "pi80_width": 18.07
+              "n": 158449,
+              "raw_mae": 10.15,
+              "mos_mae": 4.96,
+              "mos_bias": -1.63,
+              "mos_rmse": 7.58,
+              "pi80_cov": 0.766,
+              "pi80_width": 13.14
             }
           },
           "stations": {
             "ASBTP": {
               "is_extreme": true,
               "spec_alpha": 0.56,
-              "n_features": 125,
-              "n_train": 388675,
-              "n_cal": 59086,
+              "n_features": 127,
+              "n_train": 388627,
+              "n_cal": 59093,
+              "cqr_edges": [
+                20.0,
+                32.0,
+                45.0
+              ],
+              "cqr_min_spread": 2.5,
               "anchor_active_weights": {
                 "a": 8.0,
-                "nwp_speed_80m": 0.0421,
-                "geo_wspd_mph": 0.1164,
-                "kinematic_crest_env_mph": 0.0683,
-                "snd_crest_nne_mph": 0.8499,
-                "snd_crest_nw_mph": 0.461,
-                "wave_amp_scaled": 0.0009
+                "nwp_gust_nbhd_max": 0.0033,
+                "nwp_speed_80m": 0.0432,
+                "geo_wspd_mph": 0.1146,
+                "kinematic_crest_env_mph": 0.068,
+                "snd_crest_nne_mph": 0.8526,
+                "snd_crest_nw_mph": 0.4602,
+                "wave_amp_scaled": 0.0005
               },
               "tail_active_weights": {
                 "a": 10.0,
-                "gate": 44.45,
+                "gate": 44.33,
                 "max_w": 0.64,
-                "nwp_speed_80m": 0.0052,
-                "geo_wspd_mph": 0.1207,
-                "snd_max_wspd_3200_4400m": 0.0032,
-                "kinematic_crest_env_mph": 0.0631,
-                "snd_crest_nne_mph": 0.8094,
-                "snd_crest_sw_mph": 0.0001,
-                "snd_crest_nw_mph": 0.4449,
-                "wave_amp_scaled": 0.0092,
-                "slab_crest_scaled": 0.0098,
-                "post_frontal_scaled": 0.0206,
-                "trapped_wave_scaled": 0.067
+                "nwp_gust_10m": 0.0023,
+                "nwp_speed_80m": 0.0046,
+                "geo_wspd_mph": 0.1171,
+                "snd_max_wspd_3200_4400m": 0.0031,
+                "kinematic_crest_env_mph": 0.0633,
+                "snd_crest_nne_mph": 0.8096,
+                "snd_crest_nw_mph": 0.4488,
+                "snd_bufkit_gust_mph": 0.0024,
+                "wave_amp_scaled": 0.0114,
+                "slab_crest_scaled": 0.0103,
+                "post_frontal_scaled": 0.019,
+                "trapped_wave_scaled": 0.0668
               },
               "high_regime_hinge": {
                 "n_cal_high": 1566,
@@ -566,286 +1292,962 @@
                 "hinge_hi": 58.0,
                 "lift_mph": 0.0
               },
+              "bias_off": null,
               "cqr": {
                 "low": {
-                  "n_cal": 39197,
-                  "k_lo": 0.1203,
-                  "k_hi": 0.1544
+                  "n_cal": 38994,
+                  "k_lo": 0.1086,
+                  "k_hi": 0.1536
                 },
                 "high": {
-                  "n_cal": 15113,
-                  "k_lo": 0.2957,
-                  "k_hi": 0.0397
+                  "n_cal": 15377,
+                  "k_lo": 0.2994,
+                  "k_hi": 0.0255
                 },
                 "storm": {
-                  "n_cal": 3282,
-                  "k_lo": 0.7678,
-                  "k_hi": 0.4469
+                  "n_cal": 3234,
+                  "k_lo": 0.6939,
+                  "k_hi": 0.4062
                 },
                 "extreme": {
-                  "n_cal": 1494,
+                  "n_cal": 1488,
                   "k_lo": 0.82,
-                  "k_hi": 0.2715
+                  "k_hi": 0.2306
                 }
               },
               "top_12_features": [
                 {
                   "feature": "nwp_temp_2m",
-                  "splits": 747
+                  "splits": 744
                 },
                 {
                   "feature": "nwp_mslp",
-                  "splits": 718
+                  "splits": 733
                 },
                 {
                   "feature": "nwp_dlwrf",
-                  "splits": 697
+                  "splits": 716
                 },
                 {
                   "feature": "wind_anchor_mph",
-                  "splits": 673
-                },
-                {
-                  "feature": "snd_u_ne_3850m_delta_6h",
-                  "splits": 542
+                  "splits": 605
                 },
                 {
                   "feature": "mslp_tendency_6h",
-                  "splits": 507
+                  "splits": 572
                 },
                 {
                   "feature": "geo_grad_t2m_f_per_100km",
-                  "splits": 506
+                  "splits": 527
                 },
                 {
-                  "feature": "snd_ne_shear_5500_3850",
-                  "splits": 497
+                  "feature": "snd_u_ne_3850m_delta_6h",
+                  "splits": 501
                 },
                 {
                   "feature": "temp_tendency_3h",
-                  "splits": 473
-                },
-                {
-                  "feature": "snd_wspd_3850m_delta_6h",
-                  "splits": 466
+                  "splits": 492
                 },
                 {
                   "feature": "nwp_temp_80m",
-                  "splits": 461
+                  "splits": 441
                 },
                 {
-                  "feature": "geo_wspd_win6_max",
-                  "splits": 434
+                  "feature": "snd_ne_shear_5500_3850",
+                  "splits": 440
+                },
+                {
+                  "feature": "snd_n_below_crest",
+                  "splits": 435
+                },
+                {
+                  "feature": "geo_to_sfc_ratio",
+                  "splits": 427
                 }
-              ]
+              ],
+              "metrics": {
+                "n_test": 112759,
+                "bufkit_coverage_test_pct": 100.0,
+                "overall": {
+                  "n": 112759,
+                  "raw_mae": 11.53,
+                  "mos_mae": 6.44,
+                  "mos_bias": -1.69,
+                  "mos_rmse": 9.13,
+                  "pi80_cov": 0.745,
+                  "pi80_width": 17.17
+                },
+                "gust_ge_25": {
+                  "n": 31299,
+                  "raw_mae": 25.21,
+                  "mos_mae": 10.88,
+                  "mos_bias": -9.07,
+                  "mos_rmse": 13.45,
+                  "pi80_cov": 0.553,
+                  "pi80_width": 22.23
+                },
+                "gust_ge_40": {
+                  "n": 12930,
+                  "raw_mae": 39.51,
+                  "mos_mae": 15.07,
+                  "mos_bias": -13.54,
+                  "mos_rmse": 17.45,
+                  "pi80_cov": 0.452,
+                  "pi80_width": 26.47
+                },
+                "gust_ge_60": {
+                  "n": 2641,
+                  "raw_mae": 56.87,
+                  "mos_mae": 17.97,
+                  "mos_bias": -17.08,
+                  "mos_rmse": 20.41,
+                  "pi80_cov": 0.339,
+                  "pi80_width": 29.37
+                },
+                "events_ge_25": {
+                  "n_obs": 31299,
+                  "n_fc": 26079,
+                  "q50_pod": 0.622,
+                  "q50_far": 0.253,
+                  "q50_csi": 0.514,
+                  "q50_freq_bias": 0.833,
+                  "q90_pod": 0.943,
+                  "q90_far": 0.491,
+                  "q90_csi": 0.494
+                },
+                "events_ge_40": {
+                  "n_obs": 12930,
+                  "n_fc": 6822,
+                  "q50_pod": 0.429,
+                  "q50_far": 0.187,
+                  "q50_csi": 0.391,
+                  "q50_freq_bias": 0.528,
+                  "q90_pod": 0.812,
+                  "q90_far": 0.383,
+                  "q90_csi": 0.54
+                },
+                "events_ge_60": {
+                  "n_obs": 2641,
+                  "n_fc": 1032,
+                  "q50_pod": 0.256,
+                  "q50_far": 0.346,
+                  "q50_csi": 0.225,
+                  "q50_freq_bias": 0.391,
+                  "q90_pod": 0.677,
+                  "q90_far": 0.579,
+                  "q90_csi": 0.351
+                },
+                "by_lead_bucket": {
+                  "1_6h": {
+                    "n": 6223,
+                    "raw_mae": 10.66,
+                    "mos_mae": 5.23,
+                    "mos_bias": -1.14,
+                    "mos_rmse": 7.19,
+                    "pi80_cov": 0.814,
+                    "pi80_width": 16.69
+                  },
+                  "7_24h": {
+                    "n": 18453,
+                    "raw_mae": 11.01,
+                    "mos_mae": 5.47,
+                    "mos_bias": -1.43,
+                    "mos_rmse": 7.54,
+                    "pi80_cov": 0.782,
+                    "pi80_width": 16.48
+                  },
+                  "25_48h": {
+                    "n": 24104,
+                    "raw_mae": 11.22,
+                    "mos_mae": 5.99,
+                    "mos_bias": -1.81,
+                    "mos_rmse": 8.43,
+                    "pi80_cov": 0.741,
+                    "pi80_width": 16.28
+                  },
+                  "49_120h": {
+                    "n": 61476,
+                    "raw_mae": 12.01,
+                    "mos_mae": 7.1,
+                    "mos_bias": -1.8,
+                    "mos_rmse": 10.04,
+                    "pi80_cov": 0.726,
+                    "pi80_width": 17.86
+                  }
+                }
+              }
+            },
+            "KFLG": {
+              "is_extreme": false,
+              "spec_alpha": 0.5,
+              "n_features": 125,
+              "n_train": 447900,
+              "n_cal": 68368,
+              "cqr_edges": [
+                10.0,
+                20.0,
+                32.0
+              ],
+              "cqr_min_spread": 1.5,
+              "anchor_active_weights": {
+                "a": -2.8867,
+                "nwp_gust_nbhd_max": 0.0985,
+                "nwp_speed_80m": 0.6021,
+                "geo_wspd_mph": 0.0556,
+                "snd_crest_nne_mph": 0.0382,
+                "snd_crest_sw_mph": 0.0046,
+                "wave_amp_scaled": 0.0022
+              },
+              "tail_active_weights": null,
+              "high_regime_hinge": null,
+              "bias_off": {
+                "calm": -0.096,
+                "mid": 0.021,
+                "hi": 0.874,
+                "taper_mph": 5.0
+              },
+              "cqr": {
+                "low": {
+                  "n_cal": 45786,
+                  "k_lo": 0.0088,
+                  "k_hi": 0.2672
+                },
+                "high": {
+                  "n_cal": 18341,
+                  "k_lo": 0.0548,
+                  "k_hi": 0.2612
+                },
+                "storm": {
+                  "n_cal": 4228,
+                  "k_lo": 0.1206,
+                  "k_hi": 0.0894
+                },
+                "extreme": {
+                  "n_cal": 13,
+                  "k_lo": 0.1206,
+                  "k_hi": 0.0894
+                }
+              },
+              "top_12_features": [
+                {
+                  "feature": "wind_anchor_mph",
+                  "splits": 379
+                },
+                {
+                  "feature": "nwp_pres_80m",
+                  "splits": 312
+                },
+                {
+                  "feature": "nwp_gust_nbhd_spread",
+                  "splits": 302
+                },
+                {
+                  "feature": "nwp_lapse_80m_2m",
+                  "splits": 302
+                },
+                {
+                  "feature": "nwp_swrad",
+                  "splits": 302
+                },
+                {
+                  "feature": "canyon_channel_cos",
+                  "splits": 291
+                },
+                {
+                  "feature": "nwp_rh_2m",
+                  "splits": 291
+                },
+                {
+                  "feature": "nwp_temp_2m",
+                  "splits": 285
+                },
+                {
+                  "feature": "nwp_pwat",
+                  "splits": 283
+                },
+                {
+                  "feature": "ratio_80_10",
+                  "splits": 282
+                },
+                {
+                  "feature": "nwp_temp_80m",
+                  "splits": 279
+                },
+                {
+                  "feature": "nwp_mslp",
+                  "splits": 278
+                }
+              ],
+              "metrics": {
+                "n_test": 171106,
+                "bufkit_coverage_test_pct": 100.0,
+                "overall": {
+                  "n": 171106,
+                  "raw_mae": 9.3,
+                  "mos_mae": 3.39,
+                  "mos_bias": -1.19,
+                  "mos_rmse": 5.15,
+                  "pi80_cov": 0.811,
+                  "pi80_width": 10.21
+                },
+                "gust_ge_25": {
+                  "n": 7514,
+                  "raw_mae": 11.29,
+                  "mos_mae": 11.74,
+                  "mos_bias": -11.5,
+                  "mos_rmse": 13.25,
+                  "pi80_cov": 0.431,
+                  "pi80_width": 18.17
+                },
+                "gust_ge_40": {
+                  "n": 183,
+                  "raw_mae": 8.58,
+                  "mos_mae": 23.44,
+                  "mos_bias": -23.44,
+                  "mos_rmse": 24.3,
+                  "pi80_cov": 0.0,
+                  "pi80_width": 19.13
+                },
+                "gust_ge_60": {
+                  "n": 0,
+                  "raw_mae": null,
+                  "mos_mae": null,
+                  "mos_bias": null,
+                  "mos_rmse": null,
+                  "pi80_cov": null,
+                  "pi80_width": null
+                },
+                "events_ge_25": {
+                  "n_obs": 7514,
+                  "n_fc": 1340,
+                  "q50_pod": 0.115,
+                  "q50_far": 0.353,
+                  "q50_csi": 0.109,
+                  "q50_freq_bias": 0.178,
+                  "q90_pod": 0.699,
+                  "q90_far": 0.698,
+                  "q90_csi": 0.267
+                },
+                "events_ge_40": {
+                  "n_obs": 183,
+                  "n_fc": 0,
+                  "q50_pod": 0.0,
+                  "q50_far": 0.0,
+                  "q50_csi": 0.0,
+                  "q50_freq_bias": 0.0,
+                  "q90_pod": 0.033,
+                  "q90_far": 0.897,
+                  "q90_csi": 0.026
+                },
+                "events_ge_60": {
+                  "n_obs": 0,
+                  "n_fc": 0,
+                  "q50_pod": null,
+                  "q50_far": null,
+                  "q50_csi": null,
+                  "q50_freq_bias": null,
+                  "q90_pod": null,
+                  "q90_far": null,
+                  "q90_csi": null
+                },
+                "by_lead_bucket": {
+                  "1_6h": {
+                    "n": 9178,
+                    "raw_mae": 10.18,
+                    "mos_mae": 3.03,
+                    "mos_bias": -0.25,
+                    "mos_rmse": 4.49,
+                    "pi80_cov": 0.864,
+                    "pi80_width": 10.93
+                  },
+                  "7_24h": {
+                    "n": 27037,
+                    "raw_mae": 9.89,
+                    "mos_mae": 3.14,
+                    "mos_bias": -0.56,
+                    "mos_rmse": 4.7,
+                    "pi80_cov": 0.838,
+                    "pi80_width": 10.55
+                  },
+                  "25_48h": {
+                    "n": 34838,
+                    "raw_mae": 9.33,
+                    "mos_mae": 3.14,
+                    "mos_bias": -1.07,
+                    "mos_rmse": 4.76,
+                    "pi80_cov": 0.826,
+                    "pi80_width": 10.01
+                  },
+                  "49_120h": {
+                    "n": 96973,
+                    "raw_mae": 8.98,
+                    "mos_mae": 3.6,
+                    "mos_bias": -1.53,
+                    "mos_rmse": 5.47,
+                    "pi80_cov": 0.792,
+                    "pi80_width": 10.15
+                  }
+                }
+              }
             }
           }
         },
         "roll3h": {
           "label": "3-Hour Rolling Peak",
           "window_hours": 3,
-          "n_train": 65003,
-          "n_cal": 9892,
-          "n_test": 18748,
+          "n_train": 101510,
+          "n_cal": 15636,
+          "n_test": 32221,
           "bufkit_coverage_test_pct": 100.0,
           "split_meta": {
             "embargo_hours": 120.0,
             "n_cal_blocks": 12,
-            "test_start_utc": "2026-08-29T06:00:00+00:00"
+            "test_start_utc": "2026-08-28T18:00:00+00:00"
           },
           "overall": {
-            "n": 18748,
-            "raw_mae": 14.32,
-            "mos_mae": 6.63,
-            "mos_bias": -0.54,
-            "mos_rmse": 9.38,
-            "pi80_cov": 0.755,
-            "pi80_width": 18.66
+            "n": 32221,
+            "raw_mae": 11.5,
+            "mos_mae": 5.83,
+            "mos_bias": -1.47,
+            "mos_rmse": 8.37,
+            "pi80_cov": 0.768,
+            "pi80_width": 16.52
+          },
+          "gust_ge_25": {
+            "n": 10089,
+            "raw_mae": 21.74,
+            "mos_mae": 8.51,
+            "mos_bias": -5.22,
+            "mos_rmse": 11.05,
+            "pi80_cov": 0.643,
+            "pi80_width": 21.72
           },
           "gust_ge_40": {
-            "n": 3087,
-            "raw_mae": 42.14,
+            "n": 3255,
+            "raw_mae": 40.43,
             "mos_mae": 11.93,
-            "mos_bias": -8.56,
-            "mos_rmse": 14.36,
-            "pi80_cov": 0.627,
-            "pi80_width": 28.89
+            "mos_bias": -8.76,
+            "mos_rmse": 14.4,
+            "pi80_cov": 0.599,
+            "pi80_width": 28.19
           },
           "gust_ge_60": {
             "n": 984,
             "raw_mae": 57.06,
-            "mos_mae": 12.7,
-            "mos_bias": -10.36,
-            "mos_rmse": 15.4,
-            "pi80_cov": 0.609,
-            "pi80_width": 31.9
+            "mos_mae": 12.81,
+            "mos_bias": -10.47,
+            "mos_rmse": 15.52,
+            "pi80_cov": 0.571,
+            "pi80_width": 31.16
+          },
+          "events_ge_25": {
+            "n_obs": 10089,
+            "n_fc": 9445,
+            "q50_pod": 0.737,
+            "q50_far": 0.213,
+            "q50_csi": 0.615,
+            "q50_freq_bias": 0.936,
+            "q90_pod": 0.929,
+            "q90_far": 0.44,
+            "q90_csi": 0.537
           },
           "events_ge_40": {
-            "n_obs": 3087,
-            "n_fc": 2644,
-            "q50_pod": 0.671,
-            "q50_far": 0.216,
-            "q50_csi": 0.566,
-            "q50_freq_bias": 0.856,
-            "q90_pod": 0.883,
-            "q90_far": 0.457,
-            "q90_csi": 0.506
+            "n_obs": 3255,
+            "n_fc": 2726,
+            "q50_pod": 0.646,
+            "q50_far": 0.229,
+            "q50_csi": 0.542,
+            "q50_freq_bias": 0.837,
+            "q90_pod": 0.856,
+            "q90_far": 0.488,
+            "q90_csi": 0.471
           },
           "events_ge_60": {
             "n_obs": 984,
             "n_fc": 652,
-            "q50_pod": 0.467,
-            "q50_far": 0.294,
-            "q50_csi": 0.391,
+            "q50_pod": 0.465,
+            "q50_far": 0.298,
+            "q50_csi": 0.389,
             "q50_freq_bias": 0.663,
-            "q90_pod": 0.845,
-            "q90_far": 0.545,
-            "q90_csi": 0.419
+            "q90_pod": 0.833,
+            "q90_far": 0.554,
+            "q90_csi": 0.41
           },
           "by_lead_bucket": {
             "1_6h": {
-              "n": 1035,
-              "raw_mae": 12.78,
-              "mos_mae": 5.29,
-              "mos_bias": -0.14,
-              "mos_rmse": 7.2,
-              "pi80_cov": 0.823,
-              "pi80_width": 17.96
+              "n": 1753,
+              "raw_mae": 10.45,
+              "mos_mae": 4.64,
+              "mos_bias": -0.73,
+              "mos_rmse": 6.4,
+              "pi80_cov": 0.842,
+              "pi80_width": 16.38
             },
             "7_24h": {
-              "n": 3069,
-              "raw_mae": 13.34,
-              "mos_mae": 5.44,
-              "mos_bias": -0.2,
-              "mos_rmse": 7.38,
-              "pi80_cov": 0.798,
-              "pi80_width": 18.04
+              "n": 5191,
+              "raw_mae": 10.88,
+              "mos_mae": 4.79,
+              "mos_bias": -0.91,
+              "mos_rmse": 6.67,
+              "pi80_cov": 0.821,
+              "pi80_width": 16.31
             },
             "25_48h": {
-              "n": 4008,
-              "raw_mae": 13.72,
-              "mos_mae": 6.0,
-              "mos_bias": -0.6,
-              "mos_rmse": 8.27,
-              "pi80_cov": 0.761,
-              "pi80_width": 17.93
+              "n": 6751,
+              "raw_mae": 11.17,
+              "mos_mae": 5.32,
+              "mos_bias": -1.39,
+              "mos_rmse": 7.47,
+              "pi80_cov": 0.777,
+              "pi80_width": 16.04
             },
             "49_120h": {
-              "n": 10220,
-              "raw_mae": 15.16,
-              "mos_mae": 7.44,
-              "mos_bias": -0.67,
-              "mos_rmse": 10.54,
-              "pi80_cov": 0.729,
-              "pi80_width": 19.3
+              "n": 17868,
+              "raw_mae": 11.99,
+              "mos_mae": 6.49,
+              "mos_bias": -1.76,
+              "mos_rmse": 9.32,
+              "pi80_cov": 0.741,
+              "pi80_width": 16.82
             }
           },
           "stations": {
             "ASBTP": {
               "is_extreme": true,
               "spec_alpha": 0.62,
-              "n_features": 125,
-              "n_train": 65003,
-              "n_cal": 9892,
+              "n_features": 127,
+              "n_train": 64997,
+              "n_cal": 9893,
+              "cqr_edges": [
+                20.0,
+                32.0,
+                45.0
+              ],
+              "cqr_min_spread": 2.5,
               "anchor_active_weights": {
                 "a": 8.0,
-                "nwp_gust_nbhd_max": 0.0205,
-                "nwp_speed_80m": 0.0262,
-                "geo_wspd_mph": 0.1604,
-                "kinematic_crest_env_mph": 0.1073,
-                "snd_crest_nne_mph": 0.9918,
-                "snd_crest_nw_mph": 0.5748
+                "nwp_gust_nbhd_max": 0.0234,
+                "nwp_speed_80m": 0.0271,
+                "geo_wspd_mph": 0.1593,
+                "kinematic_crest_env_mph": 0.1071,
+                "snd_crest_nne_mph": 0.9957,
+                "snd_crest_nw_mph": 0.5734
               },
               "tail_active_weights": {
                 "a": 10.0,
-                "gate": 44.48,
+                "gate": 44.38,
                 "max_w": 0.64,
-                "geo_wspd_mph": 0.1631,
-                "kinematic_crest_env_mph": 0.1267,
-                "snd_crest_nne_mph": 0.8744,
-                "snd_crest_nw_mph": 0.5163,
-                "slab_crest_scaled": 0.0354,
-                "post_frontal_scaled": 0.0203,
-                "trapped_wave_scaled": 0.0866
+                "geo_wspd_mph": 0.1609,
+                "kinematic_crest_env_mph": 0.121,
+                "snd_crest_nne_mph": 0.8643,
+                "snd_crest_nw_mph": 0.5139,
+                "slab_crest_scaled": 0.3463,
+                "post_frontal_scaled": 0.0854,
+                "trapped_wave_scaled": 0.2795
               },
               "high_regime_hinge": {
-                "n_cal_high": 664,
+                "n_cal_high": 644,
                 "hinge_lo": 40.0,
                 "hinge_hi": 58.0,
                 "lift_mph": 0.0
               },
+              "bias_off": null,
               "cqr": {
                 "low": {
-                  "n_cal": 3725,
-                  "k_lo": 0.0661,
-                  "k_hi": 0.1543
+                  "n_cal": 3721,
+                  "k_lo": 0.0603,
+                  "k_hi": 0.146
                 },
                 "high": {
-                  "n_cal": 4512,
-                  "k_lo": 0.2413,
-                  "k_hi": 0.0306
+                  "n_cal": 4557,
+                  "k_lo": 0.2204,
+                  "k_hi": 0.0207
                 },
                 "storm": {
-                  "n_cal": 1041,
-                  "k_lo": 0.3829,
-                  "k_hi": 0.3814
+                  "n_cal": 1014,
+                  "k_lo": 0.3617,
+                  "k_hi": 0.3311
                 },
                 "extreme": {
-                  "n_cal": 614,
-                  "k_lo": 0.661,
-                  "k_hi": 0.3143
+                  "n_cal": 601,
+                  "k_lo": 0.6425,
+                  "k_hi": 0.2649
                 }
               },
               "top_12_features": [
                 {
                   "feature": "wind_anchor_mph",
-                  "splits": 766
+                  "splits": 777
                 },
                 {
                   "feature": "nwp_dlwrf",
-                  "splits": 698
-                },
-                {
-                  "feature": "snd_wdir_3850m_cos",
-                  "splits": 548
-                },
-                {
-                  "feature": "snd_ne_shear_5500_3850",
-                  "splits": 516
-                },
-                {
-                  "feature": "snd_u_ne_3850m_delta_6h",
-                  "splits": 505
+                  "splits": 679
                 },
                 {
                   "feature": "nwp_mslp",
-                  "splits": 499
+                  "splits": 577
                 },
                 {
-                  "feature": "dir_shift_rate_abs",
-                  "splits": 494
+                  "feature": "snd_wdir_3850m_cos",
+                  "splits": 554
                 },
                 {
-                  "feature": "geo_grad_t2m_f_per_100km",
-                  "splits": 474
+                  "feature": "geo_wspd_delta_6h",
+                  "splits": 507
                 },
                 {
                   "feature": "mslp_tendency_6h",
-                  "splits": 472
+                  "splits": 494
+                },
+                {
+                  "feature": "snd_ne_shear_5500_3850",
+                  "splits": 482
+                },
+                {
+                  "feature": "snd_u_ne_3850m_delta_6h",
+                  "splits": 477
+                },
+                {
+                  "feature": "snd_wspd_3850m_delta_6h",
+                  "splits": 470
                 },
                 {
                   "feature": "lead_hours",
+                  "splits": 457
+                },
+                {
+                  "feature": "geo_grad_t2m_f_per_100km",
                   "splits": 453
                 },
                 {
-                  "feature": "temp_tendency_3h",
-                  "splits": 449
+                  "feature": "geo_to_sfc_ratio",
+                  "splits": 447
+                }
+              ],
+              "metrics": {
+                "n_test": 18822,
+                "bufkit_coverage_test_pct": 100.0,
+                "overall": {
+                  "n": 18822,
+                  "raw_mae": 14.29,
+                  "mos_mae": 6.63,
+                  "mos_bias": -0.47,
+                  "mos_rmse": 9.43,
+                  "pi80_cov": 0.747,
+                  "pi80_width": 18.4
+                },
+                "gust_ge_25": {
+                  "n": 7961,
+                  "raw_mae": 24.76,
+                  "mos_mae": 8.63,
+                  "mos_bias": -4.67,
+                  "mos_rmse": 11.18,
+                  "pi80_cov": 0.634,
+                  "pi80_width": 22.2
+                },
+                "gust_ge_40": {
+                  "n": 3087,
+                  "raw_mae": 42.14,
+                  "mos_mae": 11.91,
+                  "mos_bias": -8.57,
+                  "mos_rmse": 14.41,
+                  "pi80_cov": 0.615,
+                  "pi80_width": 28.6
+                },
+                "gust_ge_60": {
+                  "n": 984,
+                  "raw_mae": 57.06,
+                  "mos_mae": 12.81,
+                  "mos_bias": -10.47,
+                  "mos_rmse": 15.52,
+                  "pi80_cov": 0.571,
+                  "pi80_width": 31.16
+                },
+                "events_ge_25": {
+                  "n_obs": 7961,
+                  "n_fc": 8199,
+                  "q50_pod": 0.797,
+                  "q50_far": 0.226,
+                  "q50_csi": 0.647,
+                  "q50_freq_bias": 1.03,
+                  "q90_pod": 0.949,
+                  "q90_far": 0.442,
+                  "q90_csi": 0.541
+                },
+                "events_ge_40": {
+                  "n_obs": 3087,
+                  "n_fc": 2690,
+                  "q50_pod": 0.676,
+                  "q50_far": 0.225,
+                  "q50_csi": 0.565,
+                  "q50_freq_bias": 0.871,
+                  "q90_pod": 0.878,
+                  "q90_far": 0.459,
+                  "q90_csi": 0.503
+                },
+                "events_ge_60": {
+                  "n_obs": 984,
+                  "n_fc": 652,
+                  "q50_pod": 0.465,
+                  "q50_far": 0.298,
+                  "q50_csi": 0.389,
+                  "q50_freq_bias": 0.663,
+                  "q90_pod": 0.833,
+                  "q90_far": 0.554,
+                  "q90_csi": 0.41
+                },
+                "by_lead_bucket": {
+                  "1_6h": {
+                    "n": 1039,
+                    "raw_mae": 12.75,
+                    "mos_mae": 5.26,
+                    "mos_bias": 0.0,
+                    "mos_rmse": 7.2,
+                    "pi80_cov": 0.81,
+                    "pi80_width": 17.66
+                  },
+                  "7_24h": {
+                    "n": 3081,
+                    "raw_mae": 13.31,
+                    "mos_mae": 5.37,
+                    "mos_bias": -0.1,
+                    "mos_rmse": 7.37,
+                    "pi80_cov": 0.797,
+                    "pi80_width": 17.78
+                  },
+                  "25_48h": {
+                    "n": 4024,
+                    "raw_mae": 13.68,
+                    "mos_mae": 6.0,
+                    "mos_bias": -0.56,
+                    "mos_rmse": 8.29,
+                    "pi80_cov": 0.753,
+                    "pi80_width": 17.69
+                  },
+                  "49_120h": {
+                    "n": 10260,
+                    "raw_mae": 15.13,
+                    "mos_mae": 7.47,
+                    "mos_bias": -0.61,
+                    "mos_rmse": 10.62,
+                    "pi80_cov": 0.721,
+                    "pi80_width": 19.05
+                  }
+                }
+              }
+            },
+            "KFLG": {
+              "is_extreme": false,
+              "spec_alpha": 0.5,
+              "n_features": 125,
+              "n_train": 36513,
+              "n_cal": 5743,
+              "cqr_edges": [
+                10.0,
+                20.0,
+                32.0
+              ],
+              "cqr_min_spread": 1.5,
+              "anchor_active_weights": {
+                "a": -2.4571,
+                "nwp_gust_10m": 0.0336,
+                "nwp_gust_nbhd_max": 0.2461,
+                "nwp_speed_80m": 0.6904,
+                "geo_wspd_mph": 0.084,
+                "snd_crest_nne_mph": 0.1712,
+                "snd_bufkit_gust_mph": 0.0312
+              },
+              "tail_active_weights": null,
+              "high_regime_hinge": null,
+              "bias_off": {
+                "calm": -0.852,
+                "mid": -1.977,
+                "hi": 0.461,
+                "taper_mph": 5.0
+              },
+              "cqr": {
+                "low": {
+                  "n_cal": 2476,
+                  "k_lo": 0.0,
+                  "k_hi": 0.144
+                },
+                "high": {
+                  "n_cal": 1505,
+                  "k_lo": 0.1347,
+                  "k_hi": 0.2915
+                },
+                "storm": {
+                  "n_cal": 1508,
+                  "k_lo": 0.4717,
+                  "k_hi": 0.344
+                },
+                "extreme": {
+                  "n_cal": 254,
+                  "k_lo": 0.82,
+                  "k_hi": 0.0
+                }
+              },
+              "top_12_features": [
+                {
+                  "feature": "nwp_pwat",
+                  "splits": 494
                 },
                 {
-                  "feature": "snd_ne_trapped_wave_idx",
-                  "splits": 446
+                  "feature": "month_sin",
+                  "splits": 442
+                },
+                {
+                  "feature": "nwp_pres_80m",
+                  "splits": 408
+                },
+                {
+                  "feature": "nwp_mslp",
+                  "splits": 348
+                },
+                {
+                  "feature": "nwp_dlwrf",
+                  "splits": 331
+                },
+                {
+                  "feature": "month_cos",
+                  "splits": 329
+                },
+                {
+                  "feature": "wind_anchor_mph",
+                  "splits": 323
+                },
+                {
+                  "feature": "nwp_swrad",
+                  "splits": 315
+                },
+                {
+                  "feature": "nwp_gust_nbhd_spread",
+                  "splits": 303
+                },
+                {
+                  "feature": "nwp_temp_80m",
+                  "splits": 286
+                },
+                {
+                  "feature": "geo_grad_t2m_f_per_100km",
+                  "splits": 283
+                },
+                {
+                  "feature": "snd_wdir_3850m_sin",
+                  "splits": 279
                 }
-              ]
+              ],
+              "metrics": {
+                "n_test": 13399,
+                "bufkit_coverage_test_pct": 100.0,
+                "overall": {
+                  "n": 13399,
+                  "raw_mae": 7.58,
+                  "mos_mae": 4.72,
+                  "mos_bias": -2.88,
+                  "mos_rmse": 6.61,
+                  "pi80_cov": 0.798,
+                  "pi80_width": 13.87
+                },
+                "gust_ge_25": {
+                  "n": 2128,
+                  "raw_mae": 10.43,
+                  "mos_mae": 8.06,
+                  "mos_bias": -7.28,
+                  "mos_rmse": 10.52,
+                  "pi80_cov": 0.677,
+                  "pi80_width": 19.92
+                },
+                "gust_ge_40": {
+                  "n": 168,
+                  "raw_mae": 9.16,
+                  "mos_mae": 12.36,
+                  "mos_bias": -12.15,
+                  "mos_rmse": 14.29,
+                  "pi80_cov": 0.31,
+                  "pi80_width": 20.64
+                },
+                "gust_ge_60": {
+                  "n": 0,
+                  "raw_mae": null,
+                  "mos_mae": null,
+                  "mos_bias": null,
+                  "mos_rmse": null,
+                  "pi80_cov": null,
+                  "pi80_width": null
+                },
+                "events_ge_25": {
+                  "n_obs": 2128,
+                  "n_fc": 1246,
+                  "q50_pod": 0.512,
+                  "q50_far": 0.126,
+                  "q50_csi": 0.477,
+                  "q50_freq_bias": 0.586,
+                  "q90_pod": 0.853,
+                  "q90_far": 0.429,
+                  "q90_csi": 0.52
+                },
+                "events_ge_40": {
+                  "n_obs": 168,
+                  "n_fc": 36,
+                  "q50_pod": 0.101,
+                  "q50_far": 0.528,
+                  "q50_csi": 0.091,
+                  "q50_freq_bias": 0.214,
+                  "q90_pod": 0.44,
+                  "q90_far": 0.826,
+                  "q90_csi": 0.143
+                },
+                "events_ge_60": {
+                  "n_obs": 0,
+                  "n_fc": 0,
+                  "q50_pod": null,
+                  "q50_far": null,
+                  "q50_csi": null,
+                  "q50_freq_bias": null,
+                  "q90_pod": null,
+                  "q90_far": null,
+                  "q90_csi": null
+                },
+                "by_lead_bucket": {
+                  "1_6h": {
+                    "n": 714,
+                    "raw_mae": 7.11,
+                    "mos_mae": 3.72,
+                    "mos_bias": -1.8,
+                    "mos_rmse": 5.04,
+                    "pi80_cov": 0.888,
+                    "pi80_width": 14.52
+                  },
+                  "7_24h": {
+                    "n": 2110,
+                    "raw_mae": 7.32,
+                    "mos_mae": 3.95,
+                    "mos_bias": -2.09,
+                    "mos_rmse": 5.48,
+                    "pi80_cov": 0.855,
+                    "pi80_width": 14.18
+                  },
+                  "25_48h": {
+                    "n": 2727,
+                    "raw_mae": 7.45,
+                    "mos_mae": 4.31,
+                    "mos_bias": -2.61,
+                    "mos_rmse": 6.06,
+                    "pi80_cov": 0.812,
+                    "pi80_width": 13.6
+                  },
+                  "49_120h": {
+                    "n": 7608,
+                    "raw_mae": 7.74,
+                    "mos_mae": 5.17,
+                    "mos_bias": -3.31,
+                    "mos_rmse": 7.22,
+                    "pi80_cov": 0.768,
+                    "pi80_width": 13.81
+                  }
+                }
+              }
             }
           }
         }
