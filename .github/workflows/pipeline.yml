@@ -18,7 +18,7 @@ on:
       targets:
         description: "Comma-separated target windows to train & overlay"
         required: false
-        default: "subhourly,roll1h,roll3h,roll6h"
+        default: "subhourly,roll3h"
         type: string
       primary_target:
         description: "Default active target curve & PI80 band on dashboard"
@@ -27,9 +27,7 @@ on:
         type: choice
         options:
           - roll3h
-          - roll1h
           - subhourly
-          - roll6h
       models:
         description: "NWP models to run (both, hrrr, gfs)"
         required: false
@@ -90,7 +88,7 @@ jobs:
             mos-data-v5_wave_centerline-
             mos-data-v4_bufkit_gfs_fix-
 
-      - name: Run Clean-Slate Multi-Window Wind MOS Pipeline
+      - name: Run Multi-Station Wind MOS Pipeline
         env:
           SYNOPTIC_TOKEN: ${{ secrets.SYNOPTIC_TOKEN }}
           LGBM_N_JOBS: "4"
@@ -98,7 +96,7 @@ jobs:
           ARGS=(
             "--models" "${{ inputs.models || 'both' }}"
             "--days" "${{ inputs.days || '730' }}"
-            "--targets" "${{ inputs.targets || 'subhourly,roll1h,roll3h,roll6h' }}"
+            "--targets" "${{ inputs.targets || 'subhourly,roll3h' }}"
             "--primary-target" "${{ inputs.primary_target || 'roll3h' }}"
             "--replay-days" "${{ inputs.replay_days || '14' }}"
           )
@@ -134,7 +132,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "Update clean-slate multi-window MOS forecasts & metrics [skip ci]"
+            git commit -m "Update multi-station MOS forecasts & metrics [skip ci]"
             git pull --rebase origin main
             git push origin main
           fi

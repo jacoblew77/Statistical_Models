@@ -168,7 +168,7 @@ _ALPHA_OR_SLASH_RE = re.compile(r"[A-Za-z/]")
 
 
 # =============================================================================
-# A. Progress, UTC Timestamp Normalization, & Parquet Cache Helpers
+# A. Progress, UTC Timestamp Normalization, & Parquet / Negative-404 Cache
 # =============================================================================
 
 def _to_utc_ns(values) -> pd.Series | pd.DatetimeIndex:
@@ -220,6 +220,26 @@ def save_cache(name: str, df: pd.DataFrame) -> None:
     df.to_parquet(path, index=False, compression="snappy")
     mb = path.stat().st_size / (1024 * 1024)
     print(f"[CACHE] Saved '{name}': {len(df):,} rows ({mb:.2f} MB)", flush=True)
+
+
+def _load_skip_inits(name: str, force_refresh: bool = False) -> set[pd.Timestamp]:
+    path = CACHE_DIR / f"{name}.json"
+    if force_refresh or not path.exists():
+        return set()
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, list) or not raw:
+            return set()
+        return set(_to_utc_ns(raw).dropna())
+    except Exception:
+        return set()
+
+
+def _save_skip_inits(name: str, skip_set: set[pd.Timestamp], cutoff_utc: pd.Timestamp) -> None:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cut = pd.Timestamp(cutoff_utc).tz_convert("UTC") if pd.Timestamp(cutoff_utc).tzinfo else pd.Timestamp(cutoff_utc, tz="UTC")
+    kept = sorted(pd.Timestamp(t).isoformat() for t in skip_set if pd.Timestamp(t) >= cut)
+    (CACHE_DIR / f"{name}.json").write_text(json.dumps(kept), encoding="utf-8")
 
 
 def merge_and_trim(
@@ -427,8 +447,6 @@ def sync_historical_obs(stations: list[dict], days_back: int = 730, force_refres
 
     raw_cache = load_cache("obs_hist", force_refresh=force_refresh)
 
-    # Group missing time windows per station so newly added stations fetch full history
-    # without re-fetching already-cached stations like ASBTP.
     fetch_plan: dict[tuple[pd.Timestamp, pd.Timestamp], list[str]] = {}
     for sid in stids:
         st_cache = (
@@ -771,7 +789,6 @@ def _extract_zarr_batches(
         ni, nl, ns = len(bi), len(leads_sel), len(geom["sids"])
         rad, rot = geom["rad"], geom["rot"]
 
-        # Load regional 4-point geostrophic stencil once per init batch
         l_geo = None
         if g_list:
             if contig:
@@ -788,7 +805,6 @@ def _extract_zarr_batches(
                 )
             l_geo = l_geo.transpose("init_time", "lead_time", "stencil")
 
-        # Fast single bounding box when station span <= 25x25; per-station local patches otherwise
         pt_arrs: dict[str, np.ndarray] = {vn: np.full((ni, nl, ns), np.nan, dtype=float) for vn in v_list}
         gust_nbhd_mx = np.full((ni, nl, ns), np.nan, dtype=float)
         spd80_nbhd_mx = np.full((ni, nl, ns), np.nan, dtype=float)
@@ -993,7 +1009,6 @@ def _extract_profile_grid(
     u_kt = -sk * np.sin(rad)
     v_kt = -sk * np.cos(rad)
 
-    p_i = np.interp(z_grid, z, p)
     t_i = np.interp(z_grid, z, tc)
     u_i = np.interp(z_grid, z, u_kt)
     v_i = np.interp(z_grid, z, v_kt)
@@ -1012,20 +1027,23 @@ def _extract_profile_grid(
                 out_l.append(int(round(float(v))) if as_int else round(float(v), ndigits))
         return out_l
 
+    def _rnum(val, ndigits: int = 1, as_int: bool = False):
+        if val is None or not np.isfinite(float(val)):
+            return None
+        return int(round(float(val))) if as_int else round(float(val), ndigits)
+
+    # Compact schema containing every field rendered by docs/index.html renderSoundingPanel()
     payload = {
-        "p": _pack(p_i, as_int=True),
         "t": _pack(t_i, ndigits=1),
         "td": _pack(td_i, ndigits=1),
         "kt": _pack(kt_i, as_int=True),
         "d": [int(round(float(v))) % 360 if (ok_lvl and np.isfinite(v)) else None for v, ok_lvl in zip(d_i, valid_z)],
         "meta": {
-            "inv_base": metrics.get("snd_inv_base_msl_m"),
-            "inv_rel": metrics.get("snd_inv_rel_crest_m"),
-            "dth": metrics.get("snd_slab_dtheta_500m_k"),
-            "fi": metrics.get("snd_vosper_fi"),
-            "sr": metrics.get("snd_scorer_ratio"),
-            "w38": metrics.get("snd_wspd_3850m"),
-            "bk_g": metrics.get("snd_bufkit_gust_mph"),
+            "inv_base": _rnum(metrics.get("snd_inv_base_msl_m"), as_int=True),
+            "dth": _rnum(metrics.get("snd_slab_dtheta_500m_k"), ndigits=1),
+            "fi": _rnum(metrics.get("snd_vosper_fi"), ndigits=2),
+            "sr": _rnum(metrics.get("snd_scorer_ratio"), ndigits=2),
+            "w38": _rnum(metrics.get("snd_wspd_3850m"), as_int=True),
         },
     }
     return json.dumps(payload, separators=(",", ":"))
@@ -1204,21 +1222,23 @@ def _sounding_metrics(p_in: np.ndarray, tc_in: np.ndarray, wd_in: np.ndarray, sk
     }
 
 
-def _parse_bufkit(
+def _parse_bufkit_dual(
     text: str,
     exp_init: pd.Timestamp | None,
     max_lead_h: float,
     strict: bool,
-    profiles_only: bool = False,
-) -> list[dict]:
+    want_features: bool = True,
+    want_profiles: bool = False,
+    replay_profile_stride_after_24h: int = 1,
+) -> tuple[list[dict], list[dict]]:
     if not text or "SNPARM" not in text:
-        return []
+        return [], []
     m_sn = _SNPARM_RE.search(text)
     if not m_sn:
-        return []
+        return [], []
     parms = [p.strip().upper() for p in m_sn.group(1).split(";") if p.strip()]
     if any(k not in parms for k in ("PRES", "TMPC", "DRCT", "SKNT", "HGHT")):
-        return []
+        return [], []
     nc = len(parms)
     ip, it, idr, isk, ih = (parms.index(k) for k in ("PRES", "TMPC", "DRCT", "SKNT", "HGHT"))
     idw = parms.index("DWPC") if "DWPC" in parms else None
@@ -1277,13 +1297,16 @@ def _parse_bufkit(
                 in_tbl = False
     _flush()
     if not blocks:
-        return []
+        return [], []
 
     f_init = blocks[0][0]
     if exp_init is not None and strict and abs((f_init - exp_init).total_seconds()) > 3600.0:
-        return []
+        return [], []
 
-    rows = []
+    feat_rows: list[dict] = []
+    prof_rows: list[dict] = []
+    stride = max(1, int(replay_profile_stride_after_24h))
+
     for vt, vals in blocks:
         lh = round((vt - f_init).total_seconds() / 3600.0, 2)
         if lh < -0.1 or lh > max_lead_h + 0.1:
@@ -1296,42 +1319,47 @@ def _parse_bufkit(
         m = _sounding_metrics(mat[:, ip], mat[:, it], mat[:, idr], mat[:, isk], mat[:, ih])
         if not m:
             continue
-        if profiles_only:
+        lh_int = int(round(lh))
+        if want_features:
+            feat_rows.append({"init_time_utc": f_init, "valid_time_utc": vt, "lead_hours": float(lh_int), **m})
+        if want_profiles and (lh_int <= 24 or (lh_int % stride) == 0):
             td_col = mat[:, idw] if idw is not None else None
             pjson = _extract_profile_grid(mat[:, ip], mat[:, it], td_col, mat[:, idr], mat[:, isk], mat[:, ih], m)
             if pjson:
-                rows.append({
+                prof_rows.append({
                     "init_time_utc": f_init,
                     "valid_time_utc": vt,
-                    "lead_hours": float(round(lh)),
+                    "lead_hours": float(lh_int),
                     "profile_json": pjson,
                 })
-        else:
-            rows.append({"init_time_utc": f_init, "valid_time_utc": vt, "lead_hours": float(round(lh)), **m})
-    return rows
+    return feat_rows, prof_rows
 
 
-def _dl_text(url: str) -> str | None:
+def _dl_text_status(url: str) -> tuple[str | None, bool]:
+    """
+    Download plain-text BUFKIT file and return `(text, had_transient_error)`.
+    `had_transient_error=False` with `text=None` indicates a definitive HTTP 404.
+    """
     delay = 1.5
     for attempt in range(3):
         try:
             if url.startswith("ftp://"):
-                with urllib.request.urlopen(url, timeout=20) as r:
-                    return r.read().decode("latin-1", errors="ignore")
-            resp = _http_session().get(url, timeout=20)
+                with urllib.request.urlopen(url, timeout=12) as r:
+                    return r.read().decode("latin-1", errors="ignore"), False
+            resp = _http_session().get(url, timeout=18)
             if resp.status_code == 404:
-                return None
+                return None, False
             if resp.status_code in {429, 500, 502, 503, 504} and attempt < 2:
                 time.sleep(delay)
                 delay *= 2.0
                 continue
             resp.raise_for_status()
-            return resp.text
+            return resp.text, False
         except Exception:
             if attempt < 2:
                 time.sleep(delay)
                 delay *= 2.0
-    return None
+    return None, True
 
 
 def _fetch_bufkit_cycle(
@@ -1340,7 +1368,17 @@ def _fetch_bufkit_cycle(
     max_lead_h: float,
     is_live: bool,
     profiles_only: bool = False,
-) -> list[dict]:
+    also_profiles: bool = False,
+) -> tuple[list[dict], list[dict], bool]:
+    """
+    Fetch one BUFKIT cycle and return `(feature_rows, profile_rows, permanent_archive_miss)`.
+    In live mode, enforces `strict=True` against each probed lag timestamp `pts` so stale 24h-old
+    rolling FTP/HTTP files are never mistaken for the current cycle.
+    """
+    want_feat = not profiles_only
+    want_prof = profiles_only or also_profiles
+    prof_stride = 3 if (want_prof and not is_live and model_key == "gfs") else 1
+
     def _arch_urls(ts: pd.Timestamp) -> list[str]:
         b = f"https://mtarchive.geol.iastate.edu/{ts:%Y/%m/%d}/bufkit/{ts:%H}"
         return [f"{b}/hrrr/hrrr_kflg.buf", f"{b}/hrrr/hrrr_flg.buf"] if model_key == "hrrr" else [
@@ -1349,34 +1387,82 @@ def _fetch_bufkit_cycle(
 
     if not is_live:
         if model_key == "hrrr" and (init_utc.hour % 6) != 0:
-            return []
+            return [], [], True
+        had_transient = False
         for u in _arch_urls(init_utc):
-            rows = _parse_bufkit(_dl_text(u) or "", init_utc, max_lead_h, strict=True, profiles_only=profiles_only)
-            if _has_full_hrrr_horizon(rows, model_key):
-                return rows
-        return []
+            txt, err = _dl_text_status(u)
+            if err:
+                had_transient = True
+                continue
+            if not txt:
+                continue
+            f_rows, p_rows = _parse_bufkit_dual(
+                txt,
+                init_utc,
+                max_lead_h,
+                strict=True,
+                want_features=want_feat,
+                want_profiles=want_prof,
+                replay_profile_stride_after_24h=prof_stride,
+            )
+            chk = p_rows if profiles_only else f_rows
+            if _has_full_hrrr_horizon(chk, model_key):
+                return f_rows, p_rows, False
+        return [], [], (not had_transient)
 
-    # Live mode: probe ONLY synoptic 6-hourly cycles (00Z/06Z/12Z/18Z) and require >=36h for HRRR
+    # Live mode: probe synoptic 6-hourly cycles (lag 0h, then lag 6h) with strict=True against `pts`
+    # and prefer fast HTTPS feeds before FTP so a stale 24h-old PSU /00/ file is never accepted.
     for lag in (0, 6):
         pts = init_utc - pd.Timedelta(hours=lag)
         if model_key == "hrrr" and (pts.hour % 6) != 0:
             continue
         urls = _arch_urls(pts) + (
             [
-                f"ftp://ftp.meteo.psu.edu/pub/bufkit/HRRR/{pts:%H}/hrrr_kflg.buf",
                 "https://meteor.geol.iastate.edu/~ckarsten/bufkit/data/hrrr/hrrr_kflg.buf",
+                f"ftp://ftp.meteo.psu.edu/pub/bufkit/HRRR/{pts:%H}/hrrr_kflg.buf",
             ]
             if model_key == "hrrr"
             else [
-                f"ftp://ftp.meteo.psu.edu/pub/bufkit/GFS/{pts:%H}/gfs3_kflg.buf",
                 "https://meteor.geol.iastate.edu/~ckarsten/bufkit/data/gfs/gfs3_kflg.buf",
+                f"ftp://ftp.meteo.psu.edu/pub/bufkit/GFS/{pts:%H}/gfs3_kflg.buf",
             ]
         )
         for u in urls:
-            rows = _parse_bufkit(_dl_text(u) or "", pts, max_lead_h + 6.0, strict=False, profiles_only=profiles_only)
-            if _has_full_hrrr_horizon(rows, model_key):
-                return rows
-    return []
+            txt, _ = _dl_text_status(u)
+            if not txt:
+                continue
+            f_rows, p_rows = _parse_bufkit_dual(
+                txt,
+                pts,
+                max_lead_h + 6.0,
+                strict=True,
+                want_features=want_feat,
+                want_profiles=want_prof,
+                replay_profile_stride_after_24h=1,
+            )
+            chk = p_rows if profiles_only else f_rows
+            if _has_full_hrrr_horizon(chk, model_key):
+                return f_rows, p_rows, False
+    return [], [], False
+
+
+def _rows_to_bufkit_df(rows: list[dict], profiles_only: bool) -> pd.DataFrame:
+    empty_cols = (
+        ["init_time_utc", "valid_time_utc", "lead_hours", "profile_json"]
+        if profiles_only
+        else (["init_time_utc", "valid_time_utc", "lead_hours"] + BUFKIT_FEATURE_COLS)
+    )
+    if not rows:
+        return pd.DataFrame(columns=empty_cols)
+    out = (
+        pd.DataFrame(rows)
+        .drop_duplicates(["init_time_utc", "lead_hours"], keep="last")
+        .sort_values(["init_time_utc", "lead_hours"])
+        .reset_index(drop=True)
+    )
+    out["init_time_utc"] = _to_utc_ns(out["init_time_utc"])
+    out["valid_time_utc"] = _to_utc_ns(out["valid_time_utc"])
+    return out
 
 
 def fetch_bufkit_inits(
@@ -1386,40 +1472,48 @@ def fetch_bufkit_inits(
     workers: int = 4,
     is_live: bool = False,
     profiles_only: bool = False,
-) -> pd.DataFrame:
+    return_perm_misses: bool = False,
+) -> pd.DataFrame | tuple[pd.DataFrame, set[pd.Timestamp]]:
     uniq = sorted({(pd.Timestamp(t).tz_convert("UTC") if pd.Timestamp(t).tzinfo else pd.Timestamp(t, tz="UTC")).as_unit("ns") for t in inits})
     if model_key == "hrrr" and not is_live:
         uniq = [t for t in uniq if (t.hour % 6) == 0]
-    empty_cols = ["init_time_utc", "valid_time_utc", "lead_hours", "profile_json"] if profiles_only else (["init_time_utc", "valid_time_utc", "lead_hours"] + BUFKIT_FEATURE_COLS)
     if not uniq:
-        return pd.DataFrame(columns=empty_cols)
-    t0, tot, done, matched, all_rows = time.monotonic(), len(uniq), 0, 0, []
+        empty_df = _rows_to_bufkit_df([], profiles_only=profiles_only)
+        return (empty_df, set()) if return_perm_misses else empty_df
+
+    t0, tot, done, matched = time.monotonic(), len(uniq), 0, 0
+    all_rows: list[dict] = []
+    perm_misses: set[pd.Timestamp] = set()
+    perm_age_cut = pd.Timestamp(datetime.now(timezone.utc)).as_unit("ns") - pd.Timedelta(days=7)
     every = max(1, tot // 6)
     kind = "PROFILES" if profiles_only else "BUFKIT"
     tag = f"{model_key.upper()}_{kind}_{'LIVE' if is_live else 'HIST'}"
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futs = [pool.submit(_fetch_bufkit_cycle, model_key, ts, max_lead_h, is_live, profiles_only) for ts in uniq]
-        for f in as_completed(futs):
+        fut_map = {
+            pool.submit(_fetch_bufkit_cycle, model_key, ts, max_lead_h, is_live, profiles_only, False): ts
+            for ts in uniq
+        }
+        for f in as_completed(fut_map):
+            ts = fut_map[f]
             done += 1
-            rows = f.result() or []
+            f_rows, p_rows, perm_miss = f.result()
+            rows = p_rows if profiles_only else f_rows
             if rows:
                 matched += 1
                 all_rows.extend(rows)
+            elif (not is_live) and perm_miss and ts <= perm_age_cut:
+                perm_misses.add(ts)
             if tot > 1 and (done == 1 or done % every == 0 or done == tot):
                 log_progress(tag, done, tot, t0, detail=f"{done}/{tot} cycles | matched={matched}")
 
-    if not all_rows:
-        return pd.DataFrame(columns=empty_cols)
-    out = pd.DataFrame(all_rows).drop_duplicates(["init_time_utc", "lead_hours"], keep="last").sort_values(["init_time_utc", "lead_hours"]).reset_index(drop=True)
-    out["init_time_utc"] = _to_utc_ns(out["init_time_utc"])
-    out["valid_time_utc"] = _to_utc_ns(out["valid_time_utc"])
+    out = _rows_to_bufkit_df(all_rows, profiles_only=profiles_only)
     print(f"[{tag}] Matched {matched}/{tot} cycles -> {len(out):,} sounding-hours in {time.monotonic() - t0:.1f}s.", flush=True)
-    return out
+    return (out, perm_misses) if return_perm_misses else out
 
 
 def fetch_live_bufkit_profiles(model_key: str, init_utc: pd.Timestamp) -> pd.DataFrame:
-    """Fetch vertical BUFKIT sounding profiles for the active live HRRR/GFS forecast cycle."""
+    """Fallback standalone fetcher for live BUFKIT profiles if not already bundled in `fetch_live_model`."""
     key = model_key.lower()
     spec = MODEL_SPECS[key]
     return fetch_bufkit_inits(key, [init_utc], float(spec["max_lead_hours"]), workers=1, is_live=True, profiles_only=True)
@@ -1431,14 +1525,17 @@ def sync_bufkit_profiles(
     replay_days: int = 14,
     force_refresh: bool = False,
 ) -> pd.DataFrame:
-    """Incrementally cache 26-level vertical BUFKIT profiles (48h-only for HRRR) for the 14-day replay window."""
+    """Incrementally cache compact 26-level BUFKIT profiles (48h-only for HRRR) for the 14-day replay window."""
     key = model_key.lower()
     spec = MODEL_SPECS[key]
     now_utc = pd.Timestamp(datetime.now(timezone.utc)).as_unit("ns")
     ret_cut = now_utc - pd.Timedelta(days=max(4, int(replay_days) + 2))
 
-    cache_name = f"bufkit_profiles_{key}_v3"
+    cache_name = f"bufkit_profiles_{key}_v4"
+    skip_name = f"bufkit_profiles_skip_{key}_v1"
     cached = load_cache(cache_name, force_refresh=force_refresh)
+    skip_set = _load_skip_inits(skip_name, force_refresh=force_refresh)
+
     uniq_inits = sorted({(pd.Timestamp(t).tz_convert("UTC") if pd.Timestamp(t).tzinfo else pd.Timestamp(t, tz="UTC")).as_unit("ns") for t in target_inits})
     if key == "hrrr":
         uniq_inits = [t for t in uniq_inits if (t.hour % 6) == 0]
@@ -1446,9 +1543,16 @@ def sync_bufkit_profiles(
         return cached
 
     have = set(_to_utc_ns(cached["init_time_utc"]).dropna().unique()) if (not cached.empty and "init_time_utc" in cached.columns) else set()
-    missing = [t for t in uniq_inits if t not in have]
+    missing = [t for t in uniq_inits if t not in have and t not in skip_set]
 
-    new_df = fetch_bufkit_inits(key, missing, float(spec["max_lead_hours"]), workers=4, is_live=False, profiles_only=True) if missing else pd.DataFrame()
+    new_df, new_misses = (
+        fetch_bufkit_inits(key, missing, float(spec["max_lead_hours"]), workers=4, is_live=False, profiles_only=True, return_perm_misses=True)
+        if missing
+        else (pd.DataFrame(), set())
+    )
+    if new_misses or force_refresh:
+        _save_skip_inits(skip_name, skip_set | new_misses, ret_cut)
+
     merged = merge_and_trim(
         cached,
         [new_df] if not new_df.empty else [],
@@ -1492,6 +1596,9 @@ def join_bufkit(nwp_df: pd.DataFrame, bk_df: pd.DataFrame | None, model_key: str
     bk_dedup = bk[["init_time_utc", "valid_time_utc", "_li"] + scols].drop_duplicates(["init_time_utc", "_li"], keep="last")
     merged = pd.merge(work, bk_dedup.drop(columns=["valid_time_utc"]), on=["init_time_utc", "_li"], how="left")
 
+    # Live cross-cycle valid-time alignment (when newest Zarr cycle posts before newest BUFKIT cycle):
+    # Use strict 30-minute tolerance so overlapping hours match 1:1 and hours beyond the lagged
+    # BUFKIT horizon remain clean NaN with zero stale tail forward-filling.
     if is_live and float(merged[scols[0]].notna().mean()) < 0.50:
         bkv = (
             bk.sort_values(["valid_time_utc", "init_time_utc"])
@@ -1502,7 +1609,7 @@ def join_bufkit(nwp_df: pd.DataFrame, bk_df: pd.DataFrame | None, model_key: str
         bkv["valid_time_utc"] = _to_utc_ns(bkv["valid_time_utc"])
         base = merged.drop(columns=scols, errors="ignore").sort_values("valid_time_utc").reset_index(drop=True)
         base["valid_time_utc"] = _to_utc_ns(base["valid_time_utc"])
-        merged = pd.merge_asof(base, bkv, on="valid_time_utc", direction="nearest", tolerance=pd.Timedelta(hours=3))
+        merged = pd.merge_asof(base, bkv, on="valid_time_utc", direction="nearest", tolerance=pd.Timedelta(minutes=30))
 
     # Interpolate ONLY short interior gaps (<= 3h); never forward-fill past the end of a sounding
     merged = merged.sort_values(["station_id", "init_time_utc", "lead_hours"]).reset_index(drop=True)
@@ -1568,7 +1675,6 @@ def sync_model_history(
     old_raw_all, old_pd_all = inits_raw[m_old], inits_pd[m_old]
     rec_raw_all, rec_pd_all = inits_raw[m_rec], inits_pd[m_rec]
 
-    # Group stations that share identical missing Zarr init indices so cached stations are never re-fetched
     station_groups: dict[tuple[tuple[int, ...], tuple[int, ...]], list[str]] = {}
     for sid in sids:
         have_a = cached_any_by_sid[sid]
@@ -1584,10 +1690,7 @@ def sync_model_history(
         idx_1h = np.where((leads >= 0.0) & (leads <= float(spec["max_lead_hours"])))[0]
         idx_st = np.where((leads >= 0.0) & (leads <= float(spec["max_lead_hours"])) & (np.rint(leads).astype(int) % int(lead_stride) == 0))[0]
         bsz = int(spec["init_batch_core"])
-        tot_b = sum(
-            math.ceil(len(mo) / bsz) + math.ceil(len(mr) / bsz)
-            for (mo, mr) in station_groups
-        )
+        tot_b = sum(math.ceil(len(mo) / bsz) + math.ceil(len(mr) / bsz) for (mo, mr) in station_groups)
         tot_i = sum(len(mo) + len(mr) for (mo, mr) in station_groups)
         prog = {"tag": f"{key.upper()}_HIST", "t0": time.monotonic(), "b": 0, "tot_b": max(1, tot_b), "i": 0, "tot_i": max(1, tot_i), "every": max(1, max(1, tot_b) // 8)}
 
@@ -1615,7 +1718,10 @@ def sync_model_history(
     win_nwp = full_nwp[(full_nwp["station_id"].isin(sids)) & (full_nwp["init_time_utc"] >= start_utc)].copy()
 
     bk_name = f"bufkit_{key}_v5"
+    skip_name = f"bufkit_skip_{key}_v1"
     bk_cache = load_cache(bk_name, force_refresh=force_refresh)
+    skip_inits = _load_skip_inits(skip_name, force_refresh=force_refresh)
+
     purged_short = False
     if key == "hrrr" and not bk_cache.empty and {"init_time_utc", "lead_hours"}.issubset(bk_cache.columns):
         max_l_c = bk_cache.groupby("init_time_utc")["lead_hours"].transform("max")
@@ -1634,11 +1740,23 @@ def sync_model_history(
         c_set = set(_to_utc_ns(bk_cache["init_time_utc"]).dropna().unique())
         c_min, c_max = min(c_set), max(c_set)
         backfill_interior = days_back > replay_days + 5
-        miss_bk = [t for t in target_inits if t not in c_set and (backfill_interior or t >= c_max - pd.Timedelta(hours=12) or t <= c_min - pd.Timedelta(hours=12))]
+        miss_bk = [
+            t for t in target_inits
+            if t not in c_set
+            and t not in skip_inits
+            and (backfill_interior or t >= c_max - pd.Timedelta(hours=12) or t <= c_min - pd.Timedelta(hours=12))
+        ]
     else:
-        miss_bk = target_inits
+        miss_bk = [t for t in target_inits if t not in skip_inits]
 
-    new_bk = fetch_bufkit_inits(key, miss_bk, float(spec["max_lead_hours"]), workers=4, is_live=False) if miss_bk else pd.DataFrame()
+    new_bk, new_misses = (
+        fetch_bufkit_inits(key, miss_bk, float(spec["max_lead_hours"]), workers=4, is_live=False, return_perm_misses=True)
+        if miss_bk
+        else (pd.DataFrame(), set())
+    )
+    if new_misses or force_refresh:
+        _save_skip_inits(skip_name, skip_inits | new_misses, ret_cut)
+
     full_bk = merge_and_trim(bk_cache, [new_bk] if not new_bk.empty else [], ["init_time_utc", "lead_hours"], "init_time_utc", ret_cut, ["init_time_utc", "lead_hours"])
     if not new_bk.empty or purged_short or force_refresh:
         save_cache(bk_name, full_bk)
@@ -1646,8 +1764,16 @@ def sync_model_history(
     return join_bufkit(win_nwp, full_bk, model_key=key, is_live=False)
 
 
-def fetch_live_model(model_key: str, stations: list[dict]) -> tuple[pd.DataFrame, dict]:
-    """Fetch the freshest complete operational HRRR (48h) or GFS (120h) run + live BUFKIT profile."""
+def fetch_live_model(
+    model_key: str,
+    stations: list[dict],
+    include_profiles: bool = False,
+) -> tuple[pd.DataFrame, dict] | tuple[pd.DataFrame, dict, pd.DataFrame]:
+    """
+    Fetch the freshest complete operational HRRR (48h) or GFS (120h) run + live BUFKIT sounding.
+    When `include_profiles=True`, parses both MOS features and 26-level sounding profiles from a
+    single HTTP download so live runs never fetch the same `.buf` file twice.
+    """
     key = model_key.lower()
     spec = MODEL_SPECS[key]
     min_steps = 24 if key == "hrrr" else 48
@@ -1694,7 +1820,26 @@ def fetch_live_model(model_key: str, stations: list[dict]) -> tuple[pd.DataFrame
     if chosen_df.empty or chosen_ts is None:
         raise RuntimeError(f"No valid live {key.upper()} cycle found.")
 
-    bk_live = fetch_bufkit_inits(key, [chosen_ts], float(spec["max_lead_hours"]), workers=1, is_live=True)
+    t_bk0 = time.monotonic()
+    f_rows, p_rows, _ = _fetch_bufkit_cycle(
+        key,
+        chosen_ts,
+        float(spec["max_lead_hours"]),
+        is_live=True,
+        profiles_only=False,
+        also_profiles=include_profiles,
+    )
+    bk_live = _rows_to_bufkit_df(f_rows, profiles_only=False)
+    prof_live = _rows_to_bufkit_df(p_rows, profiles_only=True)
+    dt_bk = time.monotonic() - t_bk0
+    print(
+        f"[{key.upper()}_BUFKIT_LIVE] Matched {1 if not bk_live.empty else 0}/1 cycles -> "
+        f"{len(bk_live):,} sounding-hours"
+        + (f" (+ {len(prof_live):,} profile-hours)" if include_profiles else "")
+        + f" in {dt_bk:.1f}s.",
+        flush=True,
+    )
+
     if not bk_live.empty:
         chosen_df = join_bufkit(chosen_df, bk_live, model_key=key, is_live=True)
     bk_ok = bool("snd_wspd_3850m" in chosen_df.columns and float(chosen_df["snd_wspd_3850m"].notna().mean()) >= 0.50)
@@ -1709,4 +1854,7 @@ def fetch_live_model(model_key: str, stations: list[dict]) -> tuple[pd.DataFrame
         "bufkit_matched": bk_ok,
     }
     print(f"[{key.upper()}_LIVE] Ready: cycle={meta['run_cycle_z']} ({meta['run_init_utc']}) | bufkit={bk_ok}", flush=True)
-    return chosen_df.sort_values(["station_id", "lead_hours"]).reset_index(drop=True), meta
+    sorted_df = chosen_df.sort_values(["station_id", "lead_hours"]).reset_index(drop=True)
+    if include_profiles:
+        return sorted_df, meta, prof_live
+    return sorted_df, meta

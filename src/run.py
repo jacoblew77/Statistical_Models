@@ -5,7 +5,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 
@@ -13,7 +12,6 @@ from data import (
     HUMPHREYS_CREST_M,
     KFLG_ELEV_M,
     SOUNDING_LEVELS_M,
-    fetch_live_bufkit_profiles,
     fetch_live_model,
     fetch_recent_obs,
     sync_bufkit_profiles,
@@ -21,33 +19,16 @@ from data import (
     sync_model_history,
 )
 from model import (
-    BUNDLE_VERSION,
     TARGET_SPECS,
     build_features,
     build_target_obs_table,
+    bundle_covers_stations,
+    load_model_bundle,
     predict_multi_target,
     train_multi_target_mos,
 )
 
 REPLAY_HORIZONS = {"hrrr": 48, "gfs": 120}
-
-
-def _bundle_covers_stations(bundle_path: Path, station_ids: list[str], target_keys: list[str]) -> bool:
-    """Verify saved model bundle matches active schema version and contains trained artifacts for every station."""
-    if not bundle_path.exists():
-        return False
-    try:
-        bundle = joblib.load(bundle_path)
-        if bundle.get("version") != BUNDLE_VERSION:
-            return False
-        t_map = bundle.get("targets") or {}
-        for tk in target_keys:
-            st_map = t_map.get(tk) or {}
-            if not all(sid in st_map for sid in station_ids):
-                return False
-        return True
-    except Exception:
-        return False
 
 
 def _load_station_eval_metrics(model_dir: str, stations: list[dict], target_keys: list[str]) -> dict[str, dict]:
@@ -200,6 +181,7 @@ def export_dashboard_json(
     updated_iso = now_utc.isoformat()
     replay_cut = pd.Timestamp(now_utc - timedelta(days=max(2, int(replay_days))))
     epoch = pd.Timestamp("1970-01-01", tz="UTC")
+    station_ids = [s["id"] for s in stations]
 
     full_obs = (
         pd.concat([df for df in (hist_obs, recent_obs) if df is not None and not df.empty], ignore_index=True)
@@ -216,10 +198,9 @@ def export_dashboard_json(
     meta_out = {k: dict(v) for k, v in run_meta.items()}
 
     for mk in ("hrrr", "gfs"):
-        b_path = Path(model_dir) / f"gust_mos_{mk}.joblib"
-        if not b_path.exists():
+        bundle = load_model_bundle(model_dir, mk, station_ids)
+        if bundle is None:
             continue
-        bundle = joblib.load(b_path)
 
         # 1. Score live operational trajectory across active target windows for all stations
         ldf = live_nwp.get(mk)
@@ -294,7 +275,6 @@ def export_dashboard_json(
                     flush=True,
                 )
 
-    # Precompute hourly rolling-peak obs reference series for authentic target verification in replay UI
     obs_cut = replay_cut - pd.Timedelta(hours=18)
     obs_win = full_obs[full_obs["obs_time_utc"] >= obs_cut].copy()
     roll_obs_by_target = {
@@ -302,7 +282,7 @@ def export_dashboard_json(
         for tk in target_keys if TARGET_SPECS[tk]["window_hours"] > 0 and not obs_win.empty
     }
 
-    # Pack KFLG BUFKIT vertical sounding payloads ONCE and splice per-station headers cleanly
+    # Encode compact KFLG BUFKIT sounding payloads ONCE and splice per-station elevation headers
     live_snd_models_json = json.dumps(_pack_live_soundings(live_profiles, run_meta), separators=(",", ":"))
     replay_snd_models_json = json.dumps(_pack_replay_soundings(replay_profiles, replay_scored), separators=(",", ":"))
     levels_json = json.dumps(SOUNDING_LEVELS_M, separators=(",", ":"))
@@ -387,7 +367,6 @@ def export_dashboard_json(
             encoding="utf-8",
         )
 
-        # Fast single-encode sounding export with per-station elevation header
         live_hdr = json.dumps(
             {
                 "station_id": sid,
@@ -467,7 +446,7 @@ def main() -> None:
     primary_target = args.primary_target if args.primary_target in target_keys else target_keys[0]
 
     missing_bundles = any(
-        not _bundle_covers_stations(Path("models") / f"gust_mos_{m}.joblib", station_ids, target_keys)
+        not bundle_covers_stations("models", m, station_ids, target_keys)
         for m in models_to_run
     )
     do_train = bool(args.retrain or missing_bundles)
@@ -508,12 +487,12 @@ def main() -> None:
     run_meta: dict[str, dict] = {}
     live_profiles: dict[str, pd.DataFrame] = {}
     for m in models_to_run:
-        fc_df, meta = fetch_live_model(m, stations)
+        fc_df, meta, prof_df = fetch_live_model(m, stations, include_profiles=True)
         live_nwp[m] = fc_df
         run_meta[m] = meta
-        live_profiles[m] = fetch_live_bufkit_profiles(m, pd.Timestamp(meta["run_init_utc"]))
+        live_profiles[m] = prof_df
 
-    # Incrementally sync 14-day archived BUFKIT vertical profiles for the replay sounding viewer
+    # Incrementally sync compact 14-day archived BUFKIT vertical profiles for the replay sounding viewer
     replay_cut = pd.Timestamp(datetime.now(timezone.utc) - timedelta(days=max(2, int(args.replay_days))))
     replay_profiles: dict[str, pd.DataFrame] = {}
     with ThreadPoolExecutor(max_workers=len(models_to_run)) as pool:

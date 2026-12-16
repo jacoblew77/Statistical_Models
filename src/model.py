@@ -17,7 +17,7 @@ from data import log_progress
 # A. Easy-to-Edit Experiment & Hyperparameter Config
 # =============================================================================
 
-BUNDLE_VERSION = "v15_multi_station_universal"
+BUNDLE_VERSION = "v16_multi_station_scaled"
 
 TARGET_SPECS = {
     "subhourly": {"label": "Sub-Hourly (Raw Dots)", "window_hours": 0},
@@ -27,23 +27,36 @@ TARGET_SPECS = {
 TUNING = {
     # Extreme summit-ridge activation (ASBTP = 3,522 m; KFLG = 2,137 m)
     "extreme_elev_m": 3000.0,
-    # High-Wind Specialist quantile & upper-bin sample equalization
+    # High-Wind Specialist quantile & upper-bin sample equalization (extreme summit ridges)
     "specialist_gate_quantile": 0.58,
     "specialist_alpha_subhourly": 0.56,
     "specialist_alpha_rolling": 0.62,
     "specialist_bin_edges": (28.0, 42.0, 56.0, 70.0),
     "specialist_bin_power": 0.72,
     "specialist_max_weight_ratio": 28.0,
+    # Valley / ASOS / RWIS (< 3,000 m) mixed-PBL storm specialist & tail preservation
+    "valley_specialist_gate_quantile": 0.72,
+    "valley_specialist_alpha_subhourly": 0.55,
+    "valley_specialist_alpha_rolling": 0.57,
+    "valley_specialist_bin_edges": (20.0, 28.0, 36.0, 44.0),
+    "valley_specialist_bin_power": 0.60,
+    "valley_specialist_max_weight_ratio": 16.0,
+    "valley_tail_gate_quantile": 0.88,
+    "valley_tail_max_blend": 0.58,
+    "valley_cal_min_q50": 24.0,
+    "valley_cal_hinge_mph": (22.0, 36.0),
+    "valley_cal_quantile": {"subhourly": 0.54, "rolling": 0.55},
+    "valley_cal_max_lift_mph": {"hrrr": 5.0, "gfs": 6.5},
     # All-sector bounded-intercept non-negative Ridge anchor & high-wind tail lift
     "anchor_ridge_alpha": 90.0,
     "anchor_intercept_bounds": (-4.0, 8.0),
     "tail_gate_quantile": 0.84,
     "tail_ridge_alpha": 65.0,
     "tail_intercept_bounds": (-4.0, 10.0),
-    "tail_underpred_irls_boost": 1.45,  # Upweights under-predicted storm bursts on 2nd pass
+    "tail_underpred_irls_boost": 1.45,
     "tail_overpred_irls_damp": 0.85,
     "tail_max_blend": 0.64,
-    # Closed-loop calibration hinge above 40 mph (zero effect <= 40 mph to protect overall MAE & >=40 FAR)
+    # Closed-loop calibration hinge above 40 mph for extreme summit ridges
     "high_regime_cal_min_q50": 44.0,
     "high_regime_cal_hinge_mph": (40.0, 58.0),
     "high_regime_cal_quantile": {"subhourly": 0.54, "rolling": 0.56},
@@ -60,7 +73,7 @@ TUNING = {
     "cqr_max_mult": {"hrrr": 1.15, "gfs": 0.82},
     "max_upper_halfwidth_frac": {"hrrr": 0.35, "gfs": 0.37},
     "max_lower_halfwidth_frac": {"hrrr": 0.32, "gfs": 0.33},
-    # Model bundle compression (keeps multi-station bundles compact for GitHub pushes)
+    # Model bundle compression (per-station bundles stay ~6-14 MB each for GitHub pushes)
     "joblib_compress": 3,
 }
 
@@ -135,7 +148,71 @@ LEAD_BUCKETS = (("1_6h", 1.0, 6.0), ("7_24h", 7.0, 24.0), ("25_48h", 25.0, 48.0)
 
 
 # =============================================================================
-# B. Single-Pass De-Fragmented Feature Engineering
+# B. Per-Station Bundle Storage Helpers (GitHub-Safe Multi-Station Scaling)
+# =============================================================================
+
+def station_bundle_path(model_dir: str | Path, model_key: str, station_id: str) -> Path:
+    return Path(model_dir) / f"gust_mos_{model_key.lower()}_{station_id}.joblib"
+
+
+def bundle_covers_stations(
+    model_dir: str | Path,
+    model_key: str,
+    station_ids: list[str],
+    target_keys: list[str],
+) -> bool:
+    """Verify per-station `.joblib` bundles exist, match `BUNDLE_VERSION`, and cover all active targets."""
+    key = model_key.lower()
+    for sid in station_ids:
+        p = station_bundle_path(model_dir, key, sid)
+        if not p.exists():
+            return False
+        try:
+            sb_doc = joblib.load(p)
+            if sb_doc.get("version") != BUNDLE_VERSION or sb_doc.get("station_id") != sid:
+                return False
+            t_map = sb_doc.get("targets") or {}
+            if not all(tk in t_map for tk in target_keys):
+                return False
+        except Exception:
+            return False
+    return True
+
+
+def load_model_bundle(model_dir: str | Path, model_key: str, station_ids: list[str]) -> dict | None:
+    """Assemble unified in-memory model bundle across `station_ids` from per-station `.joblib` files."""
+    key = model_key.lower()
+    targets: dict[str, dict] = {}
+    target_keys: list[str] = []
+    loaded_any = False
+
+    for sid in station_ids:
+        p = station_bundle_path(model_dir, key, sid)
+        if not p.exists():
+            continue
+        sb_doc = joblib.load(p)
+        loaded_any = True
+        for tk, sb in (sb_doc.get("targets") or {}).items():
+            if tk not in target_keys:
+                target_keys.append(tk)
+            targets.setdefault(tk, {})[sid] = sb
+
+    if loaded_any:
+        return {
+            "model_key": key,
+            "version": BUNDLE_VERSION,
+            "target_keys": target_keys,
+            "targets": targets,
+        }
+
+    legacy_path = Path(model_dir) / f"gust_mos_{key}.joblib"
+    if legacy_path.exists():
+        return joblib.load(legacy_path)
+    return None
+
+
+# =============================================================================
+# C. Single-Pass De-Fragmented Feature Engineering
 # =============================================================================
 
 def _circ_diff(a: np.ndarray, b: float | np.ndarray) -> np.ndarray:
@@ -337,7 +414,6 @@ def build_features(nwp_df: pd.DataFrame, stations: list[dict], obs_df: pd.DataFr
     if _has_col(out, "nwp_pwat"):
         nc["nwp_pwat"] = _col(out, "nwp_pwat", 10.0)
 
-    # Geostrophic / 80m directional fallbacks ensure crest sector winds stay populated even on missing BUFKIT cycles
     cfb_arr = np.maximum(spd80_mx.to_numpy(dtype=float), geo_spd.to_numpy(dtype=float))
     cfb = pd.Series(cfb_arr, index=out.index)
     fb_nne = pd.Series(np.maximum(0.0, cfb_arr * np.cos(np.deg2rad(_circ_diff(geo_dir, 35.0)))), index=out.index)
@@ -357,7 +433,6 @@ def build_features(nwp_df: pd.DataFrame, stations: list[dict], obs_df: pd.DataFr
     snd_wave_amp = _col(out, "snd_any_wave_amp_idx", 0.0).clip(0.0, 4000.0)
     snd_trap_wave = _col(out, "snd_ne_trapped_wave_idx", 0.0).clip(0.0, 5000.0)
 
-    # Omni-directional & non-NNE (SW/NW) crest kinematic predictors
     kin_crest_env = np.maximum.reduce([
         nbhd_max.to_numpy(dtype=float),
         spd80_mx.to_numpy(dtype=float),
@@ -438,7 +513,6 @@ def build_features(nwp_df: pd.DataFrame, stations: list[dict], obs_df: pd.DataFr
             "snd_slab_at_crest_score": snd_slab,
         })
 
-    # Trajectory ramp & stride-invariant -3h/+3h/-6h tendencies
     step_df = pd.DataFrame({"station_id": out["station_id"], "init_time_utc": out["init_time_utc"], "lead_hours": out["lead_hours"], "g": gust10, "d": dir_s}, index=out.index)
     tgrp = step_df.groupby(["station_id", "init_time_utc"], sort=False)
     dt_p = (step_df["lead_hours"] - tgrp["lead_hours"].shift(1)).fillna(1.0).clip(lower=1.0).to_numpy(dtype=float)
@@ -519,10 +593,6 @@ def build_features(nwp_df: pd.DataFrame, stations: list[dict], obs_df: pd.DataFr
         "wind_anchor_mph": gust10.to_numpy(dtype=float).copy(),
     })
 
-    # Regime-aware wind gate signal:
-    # - Extreme summit ridges (>= 3,000 m): omni-directional surface + 3,850 m crest wave envelope
-    # - Valley / ASOS / RWIS (< 3,000 m): surface & PBL kinematics only so aloft jets above nocturnal
-    #   inversions never trigger the high-wind specialist on calm valley nights
     gate_ext = np.maximum.reduce([
         gust10.to_numpy(dtype=float),
         nbhd_max.to_numpy(dtype=float),
@@ -573,15 +643,10 @@ def active_feature_cols(df: pd.DataFrame) -> list[str]:
 
 
 # =============================================================================
-# C. Multi-Window Target Builder (subhourly & roll3h)
+# D. Multi-Window Target Builder (subhourly & roll3h)
 # =============================================================================
 
 def build_target_obs_table(obs_df: pd.DataFrame, target_key: str) -> pd.DataFrame:
-    """
-    Build the observation target table for `target_key`:
-      - `subhourly`: every cleaned sub-hourly report (`window_hours == 0`).
-      - `roll3h`: trailing 3-hour rolling maximum gust per station.
-    """
     if target_key not in TARGET_SPECS:
         raise ValueError(f"Unknown target_key '{target_key}'. Valid: {list(TARGET_SPECS)}")
 
@@ -619,22 +684,36 @@ def build_target_obs_table(obs_df: pd.DataFrame, target_key: str) -> pd.DataFram
 
 
 # =============================================================================
-# D. Quantile MOS + All-Sector Non-Neg Ridge Tail + Closed-Loop Calibration
+# E. Quantile MOS + Regime-Isolated Ridge Tail + Closed-Loop Calibration
 # =============================================================================
 
 def _make_lgbm(alpha: float, specialist: bool, is_extreme: bool) -> LGBMRegressor:
+    if is_extreme:
+        n_est = 450 if specialist else 320
+        n_leaves = 75 if specialist else 45
+        min_child = 8 if specialist else 25
+        reg_l = 1.2 if specialist else 1.5
+        m_bin = 191 if specialist else 127
+    else:
+        # Leaner trees for 5-min ASOS / 10-min RWIS prevent noise overfitting & keep bundles ~6-8 MB/station
+        n_est = 320 if specialist else 280
+        n_leaves = 45 if specialist else 35
+        min_child = 18 if specialist else 30
+        reg_l = 1.8 if specialist else 2.2
+        m_bin = 127
+
     return LGBMRegressor(
         objective="quantile",
         alpha=alpha,
-        n_estimators=450 if (specialist and is_extreme) else (360 if specialist else 320),
+        n_estimators=n_est,
         learning_rate=0.045,
-        num_leaves=75 if (specialist and is_extreme) else (55 if specialist else 45),
-        min_child_samples=8 if (specialist and is_extreme) else (18 if specialist else 25),
-        reg_lambda=1.2 if (specialist and is_extreme) else (1.5 if is_extreme else 2.0),
+        num_leaves=n_leaves,
+        min_child_samples=min_child,
+        reg_lambda=reg_l,
         colsample_bytree=0.78,
         subsample=0.85,
         subsample_freq=1,
-        max_bin=191 if (specialist and is_extreme) else 127,
+        max_bin=m_bin,
         n_jobs=int(os.environ.get("LGBM_N_JOBS", "-1")),
         random_state=42,
         verbose=-1,
@@ -647,25 +726,32 @@ def _num_arr(df: pd.DataFrame, col: str) -> np.ndarray:
     return np.zeros(len(df), dtype=float)
 
 
-def _anchor_matrix(df: pd.DataFrame, extra_tail: bool = False) -> np.ndarray:
+def _anchor_matrix(df: pd.DataFrame, extra_tail: bool = False, is_extreme: bool = True) -> np.ndarray:
+    """
+    Build linear kinematics matrix for bounded non-negative Ridge anchor & high-wind tail.
+    For valley/ASOS/RWIS stations (`is_extreme=False`), high-altitude 3,850 m crest/wave columns
+    are masked to zero so decoupled jets aloft never leak into valley floor linear baselines.
+    """
+    n = len(df)
+    z = np.zeros(n, dtype=float)
     cols = [
         _num_arr(df, "nwp_gust_10m"),
         _num_arr(df, "nwp_gust_nbhd_max"),
         _num_arr(df, "nwp_speed_80m"),
         _num_arr(df, "geo_wspd_mph"),
-        _num_arr(df, "snd_max_wspd_3200_4400m"),
-        _num_arr(df, "kinematic_crest_env_mph"),
-        _num_arr(df, "snd_crest_nne_mph"),
-        _num_arr(df, "snd_crest_sw_mph"),
-        _num_arr(df, "snd_crest_nw_mph"),
+        _num_arr(df, "snd_max_wspd_3200_4400m") if is_extreme else z,
+        _num_arr(df, "kinematic_crest_env_mph") if is_extreme else z,
+        _num_arr(df, "snd_crest_nne_mph") if is_extreme else z,
+        _num_arr(df, "snd_crest_sw_mph") if is_extreme else z,
+        _num_arr(df, "snd_crest_nw_mph") if is_extreme else z,
         _num_arr(df, "snd_bufkit_gust_mph"),
-        np.clip(_num_arr(df, "snd_any_wave_amp_idx") / 15.0, 0.0, 45.0),
+        np.clip(_num_arr(df, "snd_any_wave_amp_idx") / 15.0, 0.0, 45.0) if is_extreme else z,
     ]
     if extra_tail:
         cols.extend([
-            np.clip(_num_arr(df, "snd_slab_at_crest_score"), 0.0, 35.0),
-            np.clip(_num_arr(df, "post_frontal_wave_idx") / 45.0, 0.0, 40.0),
-            np.clip(_num_arr(df, "snd_ne_trapped_wave_idx") / 40.0, 0.0, 45.0),
+            np.clip(_num_arr(df, "snd_slab_at_crest_score"), 0.0, 35.0) if is_extreme else z,
+            np.clip(_num_arr(df, "post_frontal_wave_idx") / 45.0, 0.0, 40.0) if is_extreme else z,
+            np.clip(_num_arr(df, "snd_ne_trapped_wave_idx") / 40.0, 0.0, 45.0) if is_extreme else z,
         ])
     return np.nan_to_num(np.column_stack(cols), nan=0.0, posinf=180.0, neginf=0.0)
 
@@ -683,10 +769,6 @@ def _bin_weights(y: np.ndarray, base_w: np.ndarray, edges: tuple[float, ...], po
 
 
 def _sector_balanced_weights(df: pd.DataFrame, weights: np.ndarray) -> np.ndarray:
-    """
-    Balance high-wind (`obs >= 35 mph`) sample mass between NNE downslope waves and
-    non-NNE (SW/W/NW) synoptic ridge gales so NNE events never starve SW/NW crest slopes.
-    """
     y = df["obs_gust_mph"].to_numpy(dtype=float)
     nne = _num_arr(df, "snd_crest_nne_mph")
     non_nne = np.maximum(_num_arr(df, "snd_crest_sw_mph"), _num_arr(df, "snd_crest_nw_mph"))
@@ -713,11 +795,6 @@ def _fit_bounded_nonneg_ridge(
     bounds: tuple[float, float],
     asym_boost: tuple[float, float] | None = None,
 ) -> tuple[float, list[float]]:
-    """
-    Fit non-negative Ridge with an exact intercept bound `[lo_a, hi_a]`.
-    Whenever the unconstrained intercept exceeds `bounds`, clamp `a` and immediately refit
-    `fit_intercept=False` on `y - a` so zero prediction mass is lost and wind slopes stay active.
-    """
     lo_a, hi_a = float(bounds[0]), float(bounds[1])
 
     def _solve_once(weights: np.ndarray) -> tuple[float, np.ndarray]:
@@ -752,12 +829,20 @@ def _w_quantile(vals: np.ndarray, q: float, w: np.ndarray) -> float:
     return float(np.interp(float(np.clip(q, 0.0, 1.0)), (cw - 0.5 * wt) / float(cw[-1]), v))
 
 
-def _embargoed_split(df: pd.DataFrame, model_key: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
+def _embargoed_split(
+    df: pd.DataFrame,
+    model_key: str,
+    canon_inits: np.ndarray | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
+    """
+    Chronological 85/15 holdout + 12-block embargoed calibration split anchored to `canon_inits`
+    so adding or removing stations never shifts `test_start_utc` or calibration block boundaries.
+    """
     emb_h = 48.0 if model_key == "hrrr" else 120.0
     emb_td = pd.Timedelta(hours=emb_h)
     guard = pd.Timedelta(hours=6)
 
-    inits = np.sort(df["init_time_utc"].unique())
+    inits = np.sort(canon_inits) if (canon_inits is not None and len(canon_inits) >= 10) else np.sort(df["init_time_utc"].unique())
     i_test = max(6, int(len(inits) * 0.85))
     test_start = pd.Timestamp(inits[i_test])
     test_df = df[df["init_time_utc"] >= test_start].copy()
@@ -766,7 +851,9 @@ def _embargoed_split(df: pd.DataFrame, model_key: str) -> tuple[pd.DataFrame, pd
     pool_emb = pool_raw[pool_raw["valid_time_utc"] < test_start]
     pool = pool_emb.copy() if len(pool_emb) >= max(500, int(0.5 * len(pool_raw))) else pool_raw.copy()
 
-    pmin, pmax = pd.Timestamp(pool["init_time_utc"].min()), pd.Timestamp(pool["init_time_utc"].max())
+    pool_inits = inits[:i_test]
+    pmin = pd.Timestamp(pool_inits[0]) if len(pool_inits) > 0 else pd.Timestamp(pool["init_time_utc"].min())
+    pmax = pd.Timestamp(pool_inits[-1]) if len(pool_inits) > 0 else pd.Timestamp(pool["init_time_utc"].max())
     span_d = max(1.0, (pmax - pmin).total_seconds() / 86400.0)
     n_blocks = max(3, min(12, int(round((span_d * 0.165) / 6.0))))
     stride_td = (pmax - pmin) / n_blocks
@@ -819,25 +906,27 @@ def _fit_station_target(
     model_key: str,
     target_key: str,
 ) -> tuple[dict, dict]:
+    if len(cal) < 25 and len(tr) >= 100:
+        cal = tr.iloc[int(len(tr) * 0.85) :].copy()
+
     is_extreme = float(station.get("elevation_m", 2137.0)) >= float(TUNING["extreme_elev_m"])
     is_rolling = int(TARGET_SPECS[target_key]["window_hours"]) > 0
-    spec_alpha = (
-        float(TUNING["specialist_alpha_rolling"] if is_rolling else TUNING["specialist_alpha_subhourly"])
-        if is_extreme
-        else 0.50
-    )
+    if is_extreme:
+        spec_alpha = float(TUNING["specialist_alpha_rolling"] if is_rolling else TUNING["specialist_alpha_subhourly"])
+    else:
+        spec_alpha = float(TUNING["valley_specialist_alpha_rolling"] if is_rolling else TUNING["valley_specialist_alpha_subhourly"])
 
     y_tr = tr["obs_gust_mph"].to_numpy(dtype=float)
     base_w = (1.0 / np.maximum(1.0, tr["hour_obs_count"].to_numpy(dtype=float))) * (
         1.0 / np.maximum(1.0, tr["init_lead_density"].to_numpy(dtype=float))
     )
 
-    # 1. Sector-balanced, bounded-intercept non-negative Ridge wind anchor
-    Xa_tr = _anchor_matrix(tr, extra_tail=False)
+    # 1. Bounded-intercept non-negative Ridge wind anchor (all-sector crest+sfc on ridges; sfc/PBL-only in valleys)
+    Xa_tr = _anchor_matrix(tr, extra_tail=False, is_extreme=is_extreme)
     if is_extreme:
         sw_anc = _sector_balanced_weights(tr, base_w * _bin_weights(y_tr, base_w, (15.0, 30.0, 45.0, 60.0), 1.0, 26.0))
     else:
-        sw_anc = base_w * (1.0 + 0.5 * np.clip((y_tr - 20.0) / 20.0, 0.0, 1.5))
+        sw_anc = base_w * _bin_weights(y_tr, base_w, (12.0, 22.0, 32.0, 42.0), 0.65, 14.0)
 
     anc_a, anc_coefs = _fit_bounded_nonneg_ridge(
         Xa_tr,
@@ -851,7 +940,7 @@ def _fit_station_target(
     tr = tr.copy()
     cal = cal.copy()
     tr["wind_anchor_mph"] = np.clip(anc_a + Xa_tr @ np.asarray(anc_coefs), 0.0, None)
-    cal["wind_anchor_mph"] = np.clip(anc_a + _anchor_matrix(cal, False) @ np.asarray(anc_coefs), 0.0, None)
+    cal["wind_anchor_mph"] = np.clip(anc_a + _anchor_matrix(cal, False, is_extreme=is_extreme) @ np.asarray(anc_coefs), 0.0, None)
 
     cols = active_feature_cols(tr)
     y_res = y_tr - tr["wind_anchor_mph"].to_numpy(dtype=float)
@@ -861,63 +950,81 @@ def _fit_station_target(
         1.0 + 0.40 * np.clip((tr["lead_hours"].to_numpy(dtype=float) - 6.0) / 36.0, 0.0, 1.0),
     )
 
-    w_gen = base_w * lead_b * (_bin_weights(y_tr, base_w * lead_b, (25.0, 40.0, 55.0, 70.0), 0.45, 12.0) if is_extreme else 1.0)
+    if is_extreme:
+        w_gen = base_w * lead_b * _bin_weights(y_tr, base_w * lead_b, (25.0, 40.0, 55.0, 70.0), 0.45, 12.0)
+    else:
+        w_gen = base_w * lead_b * _bin_weights(y_tr, base_w * lead_b, (18.0, 28.0, 38.0), 0.32, 6.0)
+
     q50_m = _make_lgbm(0.50, False, is_extreme).fit(tr[cols], y_res, sample_weight=w_gen)
     q10_m = _make_lgbm(0.10, False, is_extreme).fit(tr[cols], y_res, sample_weight=w_gen)
     q90_m = _make_lgbm(0.90, False, is_extreme).fit(tr[cols], y_res, sample_weight=w_gen)
 
-    # 2. High-Wind Specialist (surface/PBL-gated at valley/ASOS/RWIS sites; crest+surface-gated at extreme ridges)
+    # 2. High-Wind Specialist (crest+surface-gated on extreme ridges; surface/PBL-gated on valley/ASOS/RWIS sites)
     sig_tr = tr["wind_gate_signal_mph"].to_numpy(dtype=float)
-    gate_q = float(TUNING["specialist_gate_quantile"])
+    gate_q = float(TUNING["specialist_gate_quantile"] if is_extreme else TUNING["valley_specialist_gate_quantile"])
     hw_cfg = {
-        "thresh": float(np.clip(np.quantile(sig_tr, gate_q), 10.0, 35.0)),
-        "center": float(np.clip(np.quantile(sig_tr, gate_q + 0.05), 11.0, 37.0)),
-        "scale": float(np.clip((np.quantile(sig_tr, 0.85) - np.quantile(sig_tr, 0.45)) / 3.0, 2.0, 6.0)),
+        "thresh": float(np.clip(np.quantile(sig_tr, gate_q), 10.0, 38.0)),
+        "center": float(np.clip(np.quantile(sig_tr, min(0.95, gate_q + 0.05)), 11.0, 40.0)),
+        "scale": float(np.clip((np.quantile(sig_tr, 0.88) - np.quantile(sig_tr, 0.48)) / 3.0, 2.0, 6.0)),
     }
     hw_m = sig_tr >= hw_cfg["thresh"]
     hw_tr = tr.loc[hw_m]
     hw50 = hw10 = hw90 = None
-    if len(hw_tr) >= 300:
+    if len(hw_tr) >= 250:
         yh = hw_tr["obs_gust_mph"].to_numpy(dtype=float)
         yr_h = yh - hw_tr["wind_anchor_mph"].to_numpy(dtype=float)
         bw_h = (base_w * lead_b)[hw_m]
-        edges = TUNING["specialist_bin_edges"]
-        pwr = float(TUNING["specialist_bin_power"])
-        mx_r = float(TUNING["specialist_max_weight_ratio"])
         if is_extreme:
+            edges = TUNING["specialist_bin_edges"]
+            pwr = float(TUNING["specialist_bin_power"])
+            mx_r = float(TUNING["specialist_max_weight_ratio"])
             w_hm = _sector_balanced_weights(hw_tr, bw_h * _bin_weights(yh, bw_h, edges, pwr, mx_r))
             w_hh = _sector_balanced_weights(hw_tr, bw_h * _bin_weights(yh, bw_h, edges, pwr + 0.06, mx_r + 4.0))
         else:
-            w_hm, w_hh = bw_h * 1.3, bw_h * 1.5
+            v_edges = TUNING["valley_specialist_bin_edges"]
+            v_pwr = float(TUNING["valley_specialist_bin_power"])
+            v_mx = float(TUNING["valley_specialist_max_weight_ratio"])
+            w_hm = bw_h * _bin_weights(yh, bw_h, v_edges, v_pwr, v_mx)
+            w_hh = bw_h * _bin_weights(yh, bw_h, v_edges, v_pwr + 0.05, v_mx + 4.0)
         hw50 = _make_lgbm(spec_alpha, True, is_extreme).fit(hw_tr[cols], yr_h, sample_weight=w_hm)
         hw10 = _make_lgbm(0.10, True, is_extreme).fit(hw_tr[cols], yr_h, sample_weight=w_hm)
         hw90 = _make_lgbm(0.90, True, is_extreme).fit(hw_tr[cols], yr_h, sample_weight=w_hh)
 
-    # 3. All-sector, asymmetrically boosted non-negative high-wind tail lift (extreme summit ridges only)
+    # 3. Bounded non-negative high-wind tail lift:
+    #    - Extreme summit ridges: all-sector crest + wave tail (top 16%)
+    #    - Valley / ASOS / RWIS: surface/PBL-only mixed-boundary-layer storm tail (top 12%, zero calm-night impact)
     tail_cfg = None
-    if is_extreme and len(sig_tr) >= 800:
-        tq = float(TUNING["tail_gate_quantile"])
-        g_lo, g_mid = float(np.quantile(sig_tr, tq)), float(np.quantile(sig_tr, min(0.97, tq + 0.07)))
+    if len(sig_tr) >= 800:
+        tq = float(TUNING["tail_gate_quantile"] if is_extreme else TUNING["valley_tail_gate_quantile"])
+        g_lo = float(np.quantile(sig_tr, tq))
+        g_mid = float(np.quantile(sig_tr, min(0.975, tq + (0.07 if is_extreme else 0.06))))
         tm = sig_tr >= g_lo
-        if int(np.sum(tm)) >= 150:
+        if int(np.sum(tm)) >= 120:
             sub_t = tr.loc[tm]
             yt = sub_t["obs_gust_mph"].to_numpy(dtype=float)
             bwt = base_w[tm]
-            swt = _sector_balanced_weights(sub_t, bwt * _bin_weights(yt, bwt, (32.0, 46.0, 60.0, 74.0), 0.90, 26.0))
-            Xt = _anchor_matrix(sub_t, extra_tail=True)
+            if is_extreme:
+                swt = _sector_balanced_weights(sub_t, bwt * _bin_weights(yt, bwt, (32.0, 46.0, 60.0, 74.0), 0.90, 26.0))
+                asym = (float(TUNING["tail_underpred_irls_boost"]), float(TUNING["tail_overpred_irls_damp"]))
+                max_w_tail = float(TUNING["tail_max_blend"])
+            else:
+                swt = bwt * _bin_weights(yt, bwt, (22.0, 30.0, 38.0, 45.0), 0.78, 18.0)
+                asym = (1.35, 0.90)
+                max_w_tail = float(TUNING["valley_tail_max_blend"])
+            Xt = _anchor_matrix(sub_t, extra_tail=True, is_extreme=is_extreme)
             ta, tcoefs = _fit_bounded_nonneg_ridge(
                 Xt,
                 yt,
                 swt,
                 alpha=float(TUNING["tail_ridge_alpha"]),
                 bounds=TUNING["tail_intercept_bounds"],
-                asym_boost=(float(TUNING["tail_underpred_irls_boost"]), float(TUNING["tail_overpred_irls_damp"])),
+                asym_boost=asym,
             )
             tail_cfg = {
                 "gate": round(g_lo, 2),
                 "center": round(g_mid, 2),
-                "scale": round(max(2.5, (g_mid - g_lo) * 0.85), 2),
-                "max_w": float(TUNING["tail_max_blend"]),
+                "scale": round(max(2.0 if not is_extreme else 2.5, (g_mid - g_lo) * 0.85), 2),
+                "max_w": max_w_tail,
                 "a": ta,
                 "coefs": tcoefs,
             }
@@ -933,8 +1040,8 @@ def _fit_station_target(
         "anchor": anc_cfg,
         "hw_gate": hw_cfg,
         "tail": tail_cfg,
-        "high_regime_hinge": None,
         "bias_off": None,
+        "high_regime_hinge": None,
         "cqr_edges": list(cqr_edges),
         "cqr_min_spread": cqr_min_spread,
         "q50": q50_m, "q10": q10_m, "q90": q90_m,
@@ -942,39 +1049,21 @@ def _fit_station_target(
         "cqr": {},
     }
 
-    # 4. Closed-loop calibration: >40 mph hinge (extreme ridges) or calm-safe 3-bin tapered de-centering (valley/ASOS/RWIS)
+    # 4. Closed-loop calibration (ordered identically to `_raw_quantiles`: bias_off -> high_regime_hinge)
     q50_c, q10_c, q90_c = _raw_quantiles(sb, cal)
     yc = cal["obs_gust_mph"].to_numpy(dtype=float)
     wc = (1.0 / np.maximum(1.0, cal["hour_obs_count"].to_numpy(dtype=float))) * (
         1.0 / np.maximum(1.0, cal["init_lead_density"].to_numpy(dtype=float))
     )
 
-    if is_extreme:
-        min_q = float(TUNING["high_regime_cal_min_q50"])
-        hi_m = q50_c >= min_q
-        n_hi_cal = int(np.sum(hi_m))
-        lift_mph = 0.0
-        if n_hi_cal >= 35:
-            q_cal_target = float(TUNING["high_regime_cal_quantile"]["rolling" if is_rolling else "subhourly"])
-            max_lift = float(TUNING["high_regime_cal_max_lift_mph"].get(model_key, 6.5))
-            raw_lift = _w_quantile((yc - q50_c)[hi_m], q_cal_target, wc[hi_m])
-            lift_mph = round(float(np.clip(raw_lift, 0.0, max_lift)), 3)
-        h_lo, h_hi = TUNING["high_regime_cal_hinge_mph"]
-        sb["high_regime_hinge"] = {
-            "n_cal_high": n_hi_cal,
-            "hinge_lo": float(h_lo),
-            "hinge_hi": float(h_hi),
-            "lift_mph": lift_mph,
-        }
-        q50_c, q10_c, q90_c = _raw_quantiles(sb, cal)
-    else:
+    if not is_extreme:
         err = yc - q50_c
         m_calm = q50_c < 8.0
         m_mid = (q50_c >= 8.0) & (q50_c < 20.0)
         m_hi = q50_c >= 20.0
-        calm_off = float(np.clip(_w_quantile(err[m_calm], 0.50, wc[m_calm]), -3.0, 2.5)) if int(np.sum(m_calm)) >= 60 else 0.0
-        mid_off = float(np.clip(_w_quantile(err[m_mid], 0.50, wc[m_mid]), -4.5, 4.5)) if int(np.sum(m_mid)) >= 60 else calm_off
-        hi_off = float(np.clip(_w_quantile(err[m_hi], 0.50, wc[m_hi]), -4.5, 4.5)) if int(np.sum(m_hi)) >= 60 else mid_off
+        calm_off = float(np.clip(_w_quantile(err[m_calm], 0.50, wc[m_calm]), -1.5, 1.5)) if int(np.sum(m_calm)) >= 60 else 0.0
+        mid_off = float(np.clip(_w_quantile(err[m_mid], 0.50, wc[m_mid]), -1.2, 2.0)) if int(np.sum(m_mid)) >= 60 else calm_off
+        hi_off = float(np.clip(_w_quantile(err[m_hi], 0.50, wc[m_hi]), 0.0, 3.5)) if int(np.sum(m_hi)) >= 40 else max(0.0, mid_off)
         sb["bias_off"] = {
             "calm": round(calm_off, 3),
             "mid": round(mid_off, 3),
@@ -982,6 +1071,27 @@ def _fit_station_target(
             "taper_mph": float(TUNING["valley_bias_taper_mph"]),
         }
         q50_c, q10_c, q90_c = _raw_quantiles(sb, cal)
+
+    min_q = float(TUNING["high_regime_cal_min_q50"] if is_extreme else TUNING["valley_cal_min_q50"])
+    hi_m = q50_c >= min_q
+    n_hi_cal = int(np.sum(hi_m))
+    lift_mph = 0.0
+    min_cal_n = 35 if is_extreme else 25
+    if n_hi_cal >= min_cal_n:
+        q_map = TUNING["high_regime_cal_quantile"] if is_extreme else TUNING["valley_cal_quantile"]
+        l_map = TUNING["high_regime_cal_max_lift_mph"] if is_extreme else TUNING["valley_cal_max_lift_mph"]
+        q_cal_target = float(q_map["rolling" if is_rolling else "subhourly"])
+        max_lift = float(l_map.get(model_key, 6.0))
+        raw_lift = _w_quantile((yc - q50_c)[hi_m], q_cal_target, wc[hi_m])
+        lift_mph = round(float(np.clip(raw_lift, 0.0, max_lift)), 3)
+    h_lo, h_hi = TUNING["high_regime_cal_hinge_mph"] if is_extreme else TUNING["valley_cal_hinge_mph"]
+    sb["high_regime_hinge"] = {
+        "n_cal_high": n_hi_cal,
+        "hinge_lo": float(h_lo),
+        "hinge_hi": float(h_hi),
+        "lift_mph": lift_mph,
+    }
+    q50_c, q10_c, q90_c = _raw_quantiles(sb, cal)
 
     # 5. Regime-adaptive 4-bin CQR (20/32/45 mph on extreme ridges; 10/20/32 mph on valley/ASOS/RWIS sites)
     mo = pd.to_datetime(cal["valid_time_utc"], utc=True).dt.month.to_numpy(dtype=int)
@@ -1045,8 +1155,8 @@ def _fit_station_target(
         "cqr_min_spread": cqr_min_spread,
         "anchor_active_weights": anc_named,
         "tail_active_weights": tail_named,
-        "high_regime_hinge": sb["high_regime_hinge"],
         "bias_off": sb["bias_off"],
+        "high_regime_hinge": sb["high_regime_hinge"],
         "cqr": cqr,
         "top_12_features": [{"feature": f, "splits": c} for f, c in top_feats],
     }
@@ -1055,7 +1165,8 @@ def _fit_station_target(
 
 def _raw_quantiles(sb: dict, feat_df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     work = feat_df.copy()
-    anc = np.clip(float(sb["anchor"]["a"]) + _anchor_matrix(work, False) @ np.asarray(sb["anchor"]["coefs"]), 0.0, None)
+    is_ext = bool(sb.get("is_extreme", True))
+    anc = np.clip(float(sb["anchor"]["a"]) + _anchor_matrix(work, False, is_extreme=is_ext) @ np.asarray(sb["anchor"]["coefs"]), 0.0, None)
     work["wind_anchor_mph"] = anc
 
     miss = {c: 0.0 for c in sb["cols"] if c not in work.columns}
@@ -1084,14 +1195,12 @@ def _raw_quantiles(sb: dict, feat_df: pd.DataFrame) -> tuple[np.ndarray, np.ndar
             tc["max_w"] / (1.0 + np.exp(-np.clip((sig - tc["center"]) / max(1.0, tc["scale"]), -20.0, 20.0))),
             0.0,
         )
-        lin = np.clip(float(tc["a"]) + _anchor_matrix(work, True) @ np.asarray(tc["coefs"]), 0.0, 120.0)
+        lin = np.clip(float(tc["a"]) + _anchor_matrix(work, True, is_extreme=is_ext) @ np.asarray(tc["coefs"]), 0.0, 120.0)
         q50_n = np.clip((1.0 - wt) * q50 + wt * np.maximum(q50, lin), 0.0, 120.0)
         lift = np.maximum(0.0, q50_n - q50)
         q50, q10, q90 = q50_n, np.clip(q10 + 0.55 * lift, 0.0, q50_n), np.maximum(q50_n, q90 + 0.95 * lift)
 
-    if sb.get("high_regime_hinge") is not None:
-        q50, q10, q90 = _apply_high_regime_hinge(sb["high_regime_hinge"], q50, q10, q90)
-
+    # Order strictly matches `_fit_station_target`: calm-safe `bias_off` first, `high_regime_hinge` second
     if sb.get("bias_off") is not None:
         bo = sb["bias_off"]
         if "mid" in bo:
@@ -1103,6 +1212,9 @@ def _raw_quantiles(sb: dict, feat_df: pd.DataFrame) -> tuple[np.ndarray, np.ndar
         q50 = np.clip(q50 + off, 0.0, 120.0)
         q10 = np.clip(q10 + off, 0.0, q50)
         q90 = np.maximum(q50, q90 + off)
+
+    if sb.get("high_regime_hinge") is not None:
+        q50, q10, q90 = _apply_high_regime_hinge(sb["high_regime_hinge"], q50, q10, q90)
 
     return q50, np.minimum(q10, q50), np.maximum(q90, q50)
 
@@ -1124,7 +1236,6 @@ def _predict_station_target(sb: dict, feat_df: pd.DataFrame) -> tuple[np.ndarray
     q10 = np.clip(q10_r - klo * spread, 0.0, q50)
     q90 = np.maximum(q50, q90_r + khi * spread)
 
-    # Physical half-width ceiling so coarse GFS multi-hour bands stay compact and readable
     mk = sb.get("model_key", "hrrr")
     max_up = np.maximum(14.0, float(TUNING["max_upper_halfwidth_frac"].get(mk, 0.37)) * q50)
     max_dn = np.maximum(12.0, float(TUNING["max_lower_halfwidth_frac"].get(mk, 0.33)) * q50)
@@ -1141,6 +1252,8 @@ def predict_multi_target(bundle: dict, feat_df: pd.DataFrame) -> dict[str, tuple
     out: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
 
     for t_key, st_map in (bundle.get("targets") or {}).items():
+        if not st_map:
+            continue
         p50, p10, p90 = np.zeros(n), np.zeros(n), np.zeros(n)
         for sid in np.unique(sids):
             m = sids == sid
@@ -1232,8 +1345,9 @@ def train_multi_target_mos(
     model_dir: str = "models",
 ) -> tuple[dict, dict]:
     """
-    Build physics features ONCE for `model_key`, then fit & evaluate all requested `target_keys`
-    (`subhourly`, `roll3h`) side by side on the identical holdout split with full per-station verification.
+    Build physics features ONCE for `model_key`, fit & evaluate all requested `target_keys`
+    (`subhourly`, `roll3h`) on the station-invariant NWP holdout timeline, and persist compact
+    per-station `.joblib` bundles (`models/gust_mos_{model_key}_{station_id}.joblib`).
     """
     Path(model_dir).mkdir(parents=True, exist_ok=True)
     key = model_key.lower()
@@ -1242,6 +1356,7 @@ def train_multi_target_mos(
 
     print(f"[{tag}] Building shared physics feature table across {len(nwp_hist_df):,} NWP rows...", flush=True)
     nwp_feat = build_features(nwp_hist_df, stations, obs_df=obs_df, is_live=False)
+    canon_inits = np.sort(nwp_feat["init_time_utc"].dropna().unique())
     lc = nwp_feat.groupby(["station_id", "init_time_utc"])["lead_hours"].transform("count")
     ls = np.maximum(6.0, nwp_feat.groupby(["station_id", "init_time_utc"])["lead_hours"].transform("max"))
     nwp_feat = pd.concat([nwp_feat, pd.DataFrame({"init_lead_density": lc / (ls / 24.0)}, index=nwp_feat.index)], axis=1)
@@ -1257,7 +1372,7 @@ def train_multi_target_mos(
         bad = ((df["obs_gust_mph"] <= 1.0) & (df["nwp_gust_10m"] >= 22.0)) | ((df["obs_gust_mph"] >= 98.0) & (df["nwp_gust_10m"] < 35.0) & aloft_low)
         df = df.loc[~bad].sort_values(["init_time_utc", "valid_time_utc"]).reset_index(drop=True)
 
-        tr_df, cal_df, te_df, split_meta = _embargoed_split(df, key)
+        tr_df, cal_df, te_df, split_meta = _embargoed_split(df, key, canon_inits=canon_inits)
         st_bundles: dict[str, dict] = {}
         st_summaries: dict[str, dict] = {}
 
@@ -1321,22 +1436,43 @@ def train_multi_target_mos(
             ),
         )
 
+    # Save individual per-station compressed bundles & remove legacy monolithic file
+    legacy_path = Path(model_dir) / f"gust_mos_{key}.joblib"
+    if legacy_path.exists():
+        legacy_path.unlink()
+
+    st_sizes_mb: dict[str, float] = {}
+    total_mb = 0.0
+    comp_lvl = int(TUNING["joblib_compress"])
+    for st in stations:
+        sid = st["id"]
+        st_doc = {
+            "model_key": key,
+            "station_id": sid,
+            "version": BUNDLE_VERSION,
+            "target_keys": target_keys,
+            "targets": {tk: targets_bundle[tk][sid] for tk in target_keys if sid in targets_bundle.get(tk, {})},
+        }
+        st_path = station_bundle_path(model_dir, key, sid)
+        joblib.dump(st_doc, st_path, compress=comp_lvl)
+        sz = st_path.stat().st_size / (1024 * 1024)
+        st_sizes_mb[sid] = round(sz, 2)
+        total_mb += sz
+
+    print(f"[{tag}] Saved {len(stations)} per-station bundles ({total_mb:.2f} MB total): {st_sizes_mb}", flush=True)
+
     bundle = {
         "model_key": key,
         "version": BUNDLE_VERSION,
         "target_keys": target_keys,
         "targets": targets_bundle,
     }
-    out_joblib = Path(model_dir) / f"gust_mos_{key}.joblib"
-    joblib.dump(bundle, out_joblib, compress=int(TUNING["joblib_compress"]))
-    mb_sz = out_joblib.stat().st_size / (1024 * 1024)
-    print(f"[{tag}] Saved compressed bundle -> {out_joblib} ({mb_sz:.2f} MB)", flush=True)
-
     model_report = {
         "model_key": key,
         "version": BUNDLE_VERSION,
-        "n_inits_total": int(nwp_feat["init_time_utc"].nunique()),
-        "bundle_size_mb": round(mb_sz, 2),
+        "n_inits_total": int(len(canon_inits)),
+        "bundle_size_mb": round(total_mb, 2),
+        "station_bundle_sizes_mb": st_sizes_mb,
         "targets": targets_metrics,
     }
     rep_path = Path(model_dir) / "eval_report.json"
