@@ -1,5 +1,5 @@
 {
-  "model_updated_utc": "2026-12-15T23:32:31.047648+00:00",
+  "model_updated_utc": "2026-12-16T00:11:01.137898+00:00",
   "default_model_key": "hrrr",
   "primary_target": "roll3h",
   "available_targets": [
@@ -43,7 +43,7 @@
       "elevation_m": 3522.0,
       "network_group": "MOUNTAIN_MESONET",
       "station_role": "summit_ridge",
-      "latest_obs_gust_mph": 25.8,
+      "latest_obs_gust_mph": 27.3,
       "peak_forecast_gust_mph": 55.1
     }
   ]
