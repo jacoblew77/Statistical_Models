@@ -1191,20 +1191,43 @@
         ctx.rect(padL, padT, pW, pH);
         ctx.clip();
 
-        // Shade layers meeting the stability threshold
-        for (const lyr of stabLayers) {
-          if (lyr.dthDz < STABLE_THRESH) continue;
-          const yTop = yOfZ(lyr.z1);
-          const yBot = yOfZ(lyr.z0);
-          const h = Math.max(1, yBot - yTop);
-          const norm = Math.min(1, (lyr.dthDz - STABLE_THRESH) / 10.0);
-          const alpha = lyr.dthDz >= 9.8
-            ? 0.24 + 0.16 * Math.min(1, (lyr.dthDz - 9.8) / 8.0)
-            : 0.10 + 0.14 * norm;
-          ctx.fillStyle = lyr.dthDz >= 9.8
-            ? `rgba(245, 158, 11, ${alpha.toFixed(3)})`
-            : `rgba(251, 191, 36, ${alpha.toFixed(3)})`;
-          ctx.fillRect(padL, yTop, pW, h + 0.5);
+        // Restore inversion & stable-layer shading across vertical profile layers
+        const zArr = levels;
+        const tArr = profile.t || [];
+        const pArr = profile.p || [];
+        for (let i = 0; i < zArr.length - 1; i++) {
+          const z0 = zArr[i];
+          const z1 = zArr[i + 1];
+          const t0 = tArr[i];
+          const t1 = tArr[i + 1];
+          if (!Number.isFinite(z0) || !Number.isFinite(z1) || !Number.isFinite(t0) || !Number.isFinite(t1)) {
+            continue;
+          }
+          const dzKm = Math.max(0.01, (z1 - z0) / 1000.0);
+          const lapseKPerKm = (t1 - t0) / dzKm; // > 0 K/km means temperature increases with height (inversion)
+
+          const p0 = Number.isFinite(pArr[i]) ? pArr[i] : 1013.25 * Math.pow(1 - 2.25577e-5 * z0, 5.25588);
+          const p1 = Number.isFinite(pArr[i + 1]) ? pArr[i + 1] : 1013.25 * Math.pow(1 - 2.25577e-5 * z1, 5.25588);
+          const th0 = (t0 + 273.15) * Math.pow(1000.0 / Math.max(50.0, p0), 0.2854);
+          const th1 = (t1 + 273.15) * Math.pow(1000.0 / Math.max(50.0, p1), 0.2854);
+          const dthDz = (th1 - th0) / dzKm;
+
+          const yTop = yOfZ(Math.max(z0, z1));
+          const yBot = yOfZ(Math.min(z0, z1));
+          const bandH = yBot - yTop;
+          if (bandH <= 0) continue;
+
+          if (lapseKPerKm > 0) {
+            // True temperature inversion (warming with height): highlight in warm amber/gold
+            const alpha = Math.min(0.36, 0.14 + 0.03 * lapseKPerKm);
+            ctx.fillStyle = `rgba(251, 191, 36, ${alpha.toFixed(3)})`;
+            ctx.fillRect(padL, yTop, pW, bandH);
+          } else if (dthDz > 4.0) {
+            // Stably stratified layer (d(theta)/dz > 4 K/km): subtle warm tint without obscuring traces
+            const alpha = Math.min(0.14, 0.03 + 0.008 * (dthDz - 4.0));
+            ctx.fillStyle = `rgba(245, 158, 11, ${alpha.toFixed(3)})`;
+            ctx.fillRect(padL, yTop, pW, bandH);
+          }
         }
 
         // Dry adiabats (-9.8 °C/km)
